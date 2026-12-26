@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -173,9 +175,8 @@ func (a Antigravity) common(s Session) []string {
 
 // HomeLinks: agy keeps configuration, conversations and credentials in
 // $HOME/.gemini and has no variable or flag that moves them (see the spike).
-// The session's home gets .gemini as a link into the account's directory, so
-// the account is the same in every session while each session keeps a home
-// of its own for everything else. agy 1.5.29 was seen to follow the link.
+// The session's home gets .gemini as a link into its config directory. agy
+// 1.5.29 was seen to follow the link.
 func (Antigravity) HomeLinks(s Session) map[string]string {
 	if s.ConfigDir == "" {
 		return nil
@@ -187,20 +188,61 @@ func (Antigravity) HomeLinks(s Session) map[string]string {
 // is the session's own.
 func (Antigravity) SkillsDir(s Session) string { return filepath.Join(s.Home, ".agents", "skills") }
 
-// PrivateDirs: agy stores conversations, their transcripts, attachments, an
-// index of them and its logs beside the login and the owner's settings.
-//
-// [RUN] agy 1.6.2 worked with a mount over each of the directories and with
-// the index as a link into cache/, resumed with an empty cache, and left
-// nothing of a conversation in the account's directory. history.jsonl, the
-// prompts typed in the terminal, is from its documentation.
-func (Antigravity) PrivateDirs(account string) (string, []string, map[string]string) {
-	return filepath.Join(account, ".gemini", "antigravity-cli"),
-		[]string{"brain", "cache", "conversations", "crashes", "implicit", "log", "media_cas", "presence"},
-		map[string]string{
-			"conversation_summaries.db": "cache/conversation_summaries.db",
-			"history.jsonl":             "cache/history.jsonl",
-		}
+// SeedConfig copies what the owner set up. Everything in here changes what the
+// CLI does for whoever uses it: hooks, plugins, tool servers, the command of the
+// status line, instructions. So no session may write to the account's.
+func (Antigravity) SeedConfig(account, private string) error {
+	names := []string{filepath.Join(".gemini", "config"), filepath.Join(".gemini", "GEMINI.md")}
+	for _, n := range []string{"settings.json", "keybindings.json", "installation_id", "jetski_state.pbtxt"} {
+		names = append(names, filepath.Join(agyDir, n))
+	}
+	return seedConfig(account, private, names...)
+}
+
+// agyDir is where the CLI keeps its login, conversations, logs and settings.
+var agyDir = filepath.Join(".gemini", "antigravity-cli")
+
+// CredentialFile: [RUN] agy 1.6.2 works with this one file of a signed-in
+// account in an otherwise empty directory.
+func (Antigravity) CredentialFile() string { return filepath.Join(agyDir, "antigravity-oauth-token") }
+
+// ValidCredential: the content is Google's own and not documented. The CLI
+// writes the file when somebody signs in.
+func (Antigravity) ValidCredential(data []byte) bool {
+	switch strings.TrimSpace(string(data)) {
+	case "", "{}", "null":
+		return false
+	}
+	return true
+}
+
+var agyRefreshToken = regexp.MustCompile(`"refresh_?[tT]oken"\s*:\s*"([^"]+)"`)
+
+// ReadCredential tells one login from another, by its refresh token if it can
+// be found: the CLI gets itself a new access token every hour, and that is
+// still the same login. No expiry, as Galactus cannot renew it.
+func (Antigravity) ReadCredential(data []byte) Credential {
+	if len(data) == 0 {
+		return Credential{}
+	}
+	id := ""
+	if m := agyRefreshToken.FindSubmatch(data); m != nil {
+		id = string(m[1])
+	} else {
+		sum := sha256.Sum256(data)
+		id = hex.EncodeToString(sum[:])
+	}
+	return Credential{Access: id, Refresh: id}
+}
+
+// SessionCredential is the whole login, as for Gemini CLI: Google's refresh
+// tokens work any number of times.
+func (Antigravity) SessionCredential(account, _ []byte) []byte { return account }
+
+func (Antigravity) DueCredential(data []byte) []byte { return data }
+
+func (Antigravity) ConversationDirs() (string, []string) {
+	return agyDir, []string{"brain", "cache", "conversations", "crashes", "implicit", "log", "media_cas", "presence"}
 }
 
 func (Antigravity) ConversationFiles(ref string) []string {

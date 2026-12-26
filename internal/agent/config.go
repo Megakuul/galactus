@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -70,35 +71,52 @@ const MaxCredentialSize = 256 << 10
 // seedConfig copies the named files and directories from account to
 // private. What does not exist is skipped. Symbolic links are recreated as
 // they are, not followed; anything that is neither file, directory nor link
-// is left out.
+// is left out. Nothing outside of account is read: agents could once write to
+// some accounts' directories, and what they left may still be there.
 func seedConfig(account, private string, names ...string) error {
+	root, err := os.OpenRoot(account)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for _, name := range names {
-		if err := copyTree(filepath.Join(account, name), filepath.Join(private, name)); err != nil {
+		if err := copyTree(root, name, filepath.Join(private, name)); err != nil {
 			return fmt.Errorf("agent: seeding the session's config with %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-// maxSeedFile bounds one file: conversations are moved out of directories that
-// agents could write to, where a file can claim any size.
-const maxSeedFile = 2 << 30
+const (
+	// maxSeedFile bounds one file, which can claim any size.
+	maxSeedFile = 2 << 30
+	// maxSeedNames bounds one directory, and maxSeedPath how deep they go.
+	maxSeedNames = 1 << 20
+	maxSeedPath  = 4096
+)
 
-func copyTree(src, dst string) error {
-	fi, err := os.Lstat(src)
-	if os.IsNotExist(err) {
+// copyTree copies name in root to dst, which nobody else can write to.
+func copyTree(root *os.Root, name, dst string) error {
+	if len(name) > maxSeedPath {
+		return fmt.Errorf("a path of more than %d bytes: %w", maxSeedPath, agentfile.ErrTooLarge)
+	}
+	fi, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		target, err := os.Readlink(src)
+		target, err := root.Readlink(name)
 		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return err
 		}
 		return os.Symlink(target, dst)
@@ -106,27 +124,24 @@ func copyTree(src, dst string) error {
 		if err := os.MkdirAll(dst, 0o700); err != nil {
 			return err
 		}
-		entries, err := os.ReadDir(src)
+		names, err := agentfile.Names(root, name, maxSeedNames)
 		if err != nil {
 			return err
 		}
-		for _, e := range entries {
-			if err := copyTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+		for _, n := range names {
+			if err := copyTree(root, filepath.Join(name, n), filepath.Join(dst, n)); err != nil {
 				return err
 			}
 		}
 		return nil
 	case fi.Mode().IsRegular():
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return err
-		}
-		in, fi, err := agentfile.OpenPath(src)
+		in, fi, err := agentfile.Open(root, name)
 		if err != nil {
 			return err
 		}
 		defer in.Close()
 		if fi.Size() > maxSeedFile {
-			return fmt.Errorf("%s has %d MiB, and at most %d are copied: %w", src, fi.Size()>>20, maxSeedFile>>20, agentfile.ErrTooLarge)
+			return fmt.Errorf("%s has %d MiB, and at most %d are copied: %w", name, fi.Size()>>20, maxSeedFile>>20, agentfile.ErrTooLarge)
 		}
 		mode := fs.FileMode(0o600)
 		if fi.Mode()&0o100 != 0 {

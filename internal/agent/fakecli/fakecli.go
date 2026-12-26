@@ -172,7 +172,7 @@ func Credential(kind, token string) (file, content string) {
 	case "gemini":
 		return "oauth_creds.json", fmt.Sprintf(`{"access_token":%q,"refresh_token":%q,"token_type":"Bearer"}`, token, "refresh-"+token)
 	}
-	return "fake-oauth-token.json", fmt.Sprintf(`{"fake":%q}`, token)
+	return "antigravity-oauth-token", fmt.Sprintf(`{"fake":%q}`, token)
 }
 
 // Expiring is like Credential, with an access token that expires then. The

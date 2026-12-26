@@ -78,15 +78,19 @@ func TestCodexUsageHostileDirectories(t *testing.T) {
 func TestAccountDirectoryHostileFiles(t *testing.T) {
 	for kind, plant := range hostilePlants {
 		dir := t.TempDir()
-		file := filepath.Join(dir, "f")
-		if err := plant(file); err != nil {
+		if err := plant(filepath.Join(dir, "f")); err != nil {
 			t.Skip(err)
 		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
 		soon(t, "reading a "+kind, func() {
-			if found, err := contains(file, []string{"x"}); !found && err == nil {
+			if found, err := contains(root, "f", []string{"x"}); !found && err == nil {
 				t.Errorf("%s: counted as a file that mentions nothing", kind)
 			}
-			err := copyTree(file, filepath.Join(dir, "copy"))
+			err := copyTree(root, "f", filepath.Join(dir, "copy"))
 			if kind == "sparse" && err == nil {
 				t.Error("copied a terabyte")
 			}

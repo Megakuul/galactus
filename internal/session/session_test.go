@@ -745,7 +745,7 @@ func TestLogin(t *testing.T) {
 			}
 			acc, _ := h.accounts.Get(ctx, k.account)
 			file := map[core.AgentKind]string{core.AgentClaude: ".credentials.json", core.AgentCodex: "auth.json", core.AgentGemini: ".gemini/oauth_creds.json",
-				core.AgentAntigravity: ".gemini/antigravity-cli/fake-oauth-token.json"}[k.kind]
+				core.AgentAntigravity: ".gemini/antigravity-cli/antigravity-oauth-token"}[k.kind]
 			b, err := os.ReadFile(filepath.Join(acc.ConfigDir, file))
 			if err != nil || !strings.Contains(string(b), "the-code") {
 				t.Errorf("credentials must land in the account's config directory: %v", err)

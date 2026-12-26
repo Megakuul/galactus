@@ -425,8 +425,8 @@ project.
   user.
 - **Proof:** `ls` of the projects folder in a session shows one project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
-- **Note:** Antigravity sessions share the settings folder of their account,
-  writable. Open.
+- **Note:** Settings and conversations are each session's own for every agent. What an
+  agent wrote into an Antigravity account's settings before 2026-12-26 is still there.
 
 ### R4.2 Every project on GitHub
 

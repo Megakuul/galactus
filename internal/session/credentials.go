@@ -33,8 +33,9 @@ import (
 // galactusd renews the login ahead of its expiry and hands the new access
 // token to the running sessions.
 //
-// An adapter without agent.PrivateConfig (Antigravity) works in the account's
-// own directory; there only the checks are kept apart from each other.
+// Google's logins (Gemini CLI, Antigravity) are an exception: their refresh
+// tokens work any number of times, so sessions get the whole login and renew
+// their access by themselves.
 
 const (
 	// renewAhead is how long before its expiry a login is renewed. Claude

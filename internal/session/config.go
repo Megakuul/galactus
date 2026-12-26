@@ -11,7 +11,6 @@ import (
 
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/agentfile"
-	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // The CLI config directory of a session (finding H2 of the security
@@ -37,17 +36,25 @@ var credSync = 5 * time.Second
 // credMu serialises reading and writing credential files.
 var credMu sync.Mutex
 
-// prepareConfig decides where the session's CLI keeps its files and, for a
-// private directory, creates and seeds it on first use.
-func (r *run) prepareConfig() error {
+// prepareConfig makes the directory in which the session's CLI keeps its
+// files, and fills it on first use. ref is the conversation the session goes on
+// with, if any.
+func (r *run) prepareConfig(ref string) error {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
-		// The CLI needs the account's directory as it is (Antigravity: its
-		// credential store is not known well enough to carry files).
-		r.configDir = r.account.ConfigDir
-		return os.MkdirAll(r.configDir, 0o700)
+		return fmt.Errorf("%s cannot work on a config directory of the session", r.adapter.Kind())
 	}
 	r.configDir = filepath.Join(r.base, "config")
+	if err := r.seedConfigDir(pc, ref); err != nil {
+		return err
+	}
+	if oc, ok := r.adapter.(agent.OldConversations); ok {
+		return agent.AdoptPrivateDirs(oc, filepath.Join(r.base, "private"), r.configDir)
+	}
+	return nil
+}
+
+func (r *run) seedConfigDir(pc agent.PrivateConfig, ref string) error {
 	if _, err := os.Stat(r.configDir); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
@@ -63,6 +70,12 @@ func (r *run) prepareConfig() error {
 	if err := pc.SeedConfig(r.account.ConfigDir, tmp); err != nil {
 		os.RemoveAll(tmp)
 		return err
+	}
+	if oc, ok := r.adapter.(agent.OldConversations); ok && ref != "" {
+		if err := agent.AdoptConversation(oc, r.account.ConfigDir, tmp, ref); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
 	}
 	return os.Rename(tmp, r.configDir)
 }
@@ -83,29 +96,6 @@ func (r *run) syncCredentials() {
 	if err := syncCredential(pc, r.acct().ConfigDir, r.config()); err != nil {
 		r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
 	}
-}
-
-// bindPrivateDirs has the CLI of a provider without private configuration
-// write its conversations below the session's directory (agent.PrivateDirs).
-// ref is the conversation it goes on with, if any. Without a sandbox there
-// are no mounts, and they stay in the account's directory.
-func (r *run) bindPrivateDirs(ref string) error {
-	pd, ok := r.adapter.(agent.PrivateDirs)
-	if !ok || !r.m.sb.Enabled() {
-		return nil
-	}
-	mounts, err := agent.PreparePrivateDirs(pd, r.config(), filepath.Join(r.base, "private"), ref)
-	if err != nil {
-		return fmt.Errorf("the session's own %s directories: %w", r.adapter.Kind(), err)
-	}
-	var binds []sandbox.Bind
-	for _, m := range mounts {
-		binds = append(binds, sandbox.Bind{Source: m[0], Target: m[1]})
-	}
-	r.mu.Lock()
-	r.binds = binds
-	r.mu.Unlock()
-	return nil
 }
 
 type credFile struct {

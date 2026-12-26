@@ -738,15 +738,12 @@ conversation after an interrupt in the middle of a tool call.
 
 ### What the adapter does with it
 
-- Memories: the directories for conversations and the like are the session's
-  own, mounted over those of the account (`internal/agent/privatedirs.go`).
-  Seen with agy against a mock API. Not checked: the prompt history of the
-  interactive mode (`history.jsonl`).
+- Memories: everything below `$HOME/.gemini` is the session's own.
 - Headless turn: `agy --print <prompt> --output-format stream-json
   --dangerously-skip-permissions --settings <install dir>/antigravity-settings.json
   [--add-dir <install dir>/antigravity-hooks] [--model <slug>]
   [--effort <level>] [--conversation <id>]`, stdin closed, started directly
-  with `$HOME/.gemini` linked into the account directory (see "Config
+  with `$HOME/.gemini` linked into the session's config directory (see "Config
   home"). Slash commands stay enabled, as in the raw CLI.
 - Attach: the same options without `--print` and `--output-format`. It needs
   a conversation: one started on the terminal would get an ID Galactus is

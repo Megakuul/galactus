@@ -1347,7 +1347,7 @@ Finished and committed:
   overloaded provider was not seen.
   Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
   commit signing on the control plane): the sandboxed parts of `TestStartWithFiles`
-  and `TestProjectChatReadsSessions`, `TestAntigravityPrivateDirs`,
+  and `TestProjectChatReadsSessions`, `TestAntigravityOldSession`,
   `TestSharedNixStore`, `TestSharedGoCaches`, `TestRealSandbox`,
   `TestSandboxedSession`, `TestEgressAllowlist`, `TestSessionNetworkModes`,
   `TestConfigIsolation`, and `TestNixStoreOnDisk` (too little room). The judge's own
@@ -1357,8 +1357,7 @@ Finished and committed:
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
 Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
-repositories are not judged; the
-Antigravity judge uses the account's own settings directory; deployments a
+repositories are not judged; deployments a
 blocked user started go on and their nodes stay enrolled.
 
 Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
@@ -1409,13 +1408,20 @@ live server, on `hetzer` or on the owner's machines outside of a job.
 |---|---|---|
 | C1 workspace sync of `galactus run` | a hostile repository (12 ways to have a program run), links, swapped parent directories, paths that lead out | nothing ran, nothing was read outside |
 | H1 services on the host | loopback, private and link-local addresses from inside a real bubblewrap session, by name and by number | refused |
-| H2 one account directory | a session that looks for the settings and conversations of other sessions, for Claude, Codex and Gemini; the same without the sandbox as a control | refused, and readable in the control. Antigravity's settings folder is still shared |
+| H2 one account directory | a session that looks for the settings and conversations of other sessions, for Claude, Codex, Gemini and Antigravity (`TestConfigIsolation`) | refused. Antigravity's settings were shared until this review |
 | H3 pictures of any machine | screenshots without the consent of the machine's owner | refused |
 | M1 git in a checkout | hooks, filters, configuration and refs an agent planted | nothing ran in the control plane |
 | M2 the Nix store | another session's store, in real bubblewrap | not reachable. The part with the Nix daemon was skipped there: it needs a machine |
 
 The second review read what the first had not. How its fixes were tried:
 
+- **Antigravity's settings and login, one copy for each session:** `TestConfigIsolation`,
+  `TestAntigravityOldSession` (a session from before goes on with its conversation),
+  `TestAccountDirectoryLinks` (an account directory in which an agent replaced
+  directories by links: nothing is read, written or deleted behind them), and the real agy 1.6.2,
+  logged out. **Not run:** signing in to Antigravity in the console, and a real
+  account's session across the hour after which its access is renewed.
+- **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
   got the file's name and "Permission denied", and its own port only. The same
@@ -1478,7 +1484,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not tried:** real subscriptions, real Discord, a real machine whose helper
   is updated to know the message, the helper on Windows, the prompt history of
   agy's interactive mode, and how long rewriting a large database takes.
-- **Limit:** with the sandbox disabled, Antigravity still writes into the
+- **Limit:** Antigravity sessions from before 2026-12-24 wrote into the
   account's directory. Deletion removes the project's conversations and logs
   there, but not its entries in the index and the prompt history that all
   conversations of the account share.

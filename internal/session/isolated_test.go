@@ -2,9 +2,11 @@ package session
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -52,25 +54,50 @@ func TestLostLoginStaysInIsolatedProject(t *testing.T) {
 	}
 }
 
-// What the CLI keeps per conversation goes to the session's directory
-// although its $HOME is the account's.
-func TestAntigravityPrivateDirs(t *testing.T) {
-	h := newHarness(t, config.Sandbox{})
+// Sessions from before Antigravity had a config directory for each go on with
+// their conversation: their own directories were mounted over the account's,
+// and $HOME/.gemini led there.
+func TestAntigravityOldSession(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("agy-a", "ta")
 	s := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "say:x"})
 	h.waitState(s.ID, core.SessionIdle)
-	r, err := h.m.active(ctx, s.ID)
-	if err != nil {
-		t.Fatal(err)
+	got, _ := h.m.Get(ctx, s.ID)
+	h.shutdown(h.m)
+
+	acc, base := h.account("agy-a"), filepath.Join(h.cfg.SessionsDir(), s.ID)
+	agy := filepath.Join(".gemini", "antigravity-cli")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.mu.Lock()
-	binds := r.binds
-	r.mu.Unlock()
-	if len(binds) == 0 {
-		t.Fatal("no private directories")
+	must(os.MkdirAll(filepath.Join(base, "private", "log"), 0o700))
+	must(os.WriteFile(filepath.Join(base, "private", "log", "old.log"), []byte("x"), 0o600))
+	must(os.RemoveAll(filepath.Join(base, "home", ".gemini")))
+	must(os.Symlink(filepath.Join(acc.ConfigDir, ".gemini"), filepath.Join(base, "home", ".gemini")))
+
+	h.open()
+	seq := h.lastSeq(s.ID)
+	h.send(s.ID, "again")
+	h.waitEvent(s.ID, seq, core.EventAssistant, "ack 2: again")
+	if now := h.waitState(s.ID, core.SessionIdle); now.AgentRef != got.AgentRef {
+		t.Errorf("another conversation: %s, was %s", now.AgentRef, got.AgentRef)
 	}
-	for _, b := range binds {
-		if rel, err := filepath.Rel(h.m.cfg.SessionsDir(), b.Source); err != nil || !filepath.IsLocal(rel) {
-			t.Errorf("%s is not in the sessions' directory", b.Source)
+	if b, err := os.ReadFile(filepath.Join(base, "config", agy, "log", "old.log")); err != nil || string(b) != "x" {
+		t.Errorf("its own directories did not move: %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(base, "private")); err == nil {
+		t.Error("the old directory is still there")
+	}
+	if to, err := os.Readlink(filepath.Join(base, "home", ".gemini")); err != nil || to != filepath.Join(base, "config", ".gemini") {
+		t.Errorf("its home leads to %q %v", to, err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(acc.ConfigDir, agy))
+	for _, e := range entries {
+		if e.Name() != filepath.Base(agent.Antigravity{}.CredentialFile()) {
+			t.Errorf("a session left %s with the account", e.Name())
 		}
 	}
 }

@@ -871,7 +871,7 @@ func TestContractErrors(t *testing.T) {
 }
 
 // usageAdapter is an adapter whose CLI tells its usage through a command.
-type usageAdapter struct{ agent.Adapter }
+type usageAdapter struct{ agent.Gemini }
 
 func (usageAdapter) UsageCommand(s agent.Session) (agent.Command, bool) {
 	return agent.Command{Argv: []string{"/bin/sh", "-c", `echo "window=55 home=$HOME"`}}, true
@@ -892,7 +892,7 @@ func TestUsageByCommand(t *testing.T) {
 		if err != nil || k != core.AgentGemini {
 			return a, err
 		}
-		return usageAdapter{a}, nil
+		return usageAdapter{}, nil
 	}
 	t.Cleanup(func() { adapterFor = agent.For }) // after the manager has stopped
 	h := newHarness(t, config.Sandbox{Disabled: true})
@@ -954,12 +954,12 @@ func TestSandboxedSession(t *testing.T) {
 		}
 	}
 
-	// Antigravity: $HOME/.gemini is a link into the account's directory.
+	// Antigravity: $HOME/.gemini is a link into the session's config directory.
 	a := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "say:hi"})
 	h.waitEvent(a.ID, 0, core.EventAssistant, `"hi"`)
 	h.waitState(a.ID, core.SessionIdle)
-	agy, _ := h.accounts.Get(ctx, "agy-a")
-	if target, err := os.Readlink(filepath.Join(h.cfg.SessionsDir(), a.ID, "home", ".gemini")); err != nil || target != filepath.Join(agy.ConfigDir, ".gemini") {
+	base := filepath.Join(h.cfg.SessionsDir(), a.ID)
+	if target, err := os.Readlink(filepath.Join(base, "home", ".gemini")); err != nil || target != filepath.Join(base, "config", ".gemini") {
 		t.Errorf("home link: %q %v", target, err)
 	}
 	if len(h.invocations("agy-a")) != 1 {
@@ -1160,14 +1160,12 @@ func TestConfigIsolation(t *testing.T) {
 		t.Skipf("bubblewrap not usable here: %v", err)
 	}
 	for _, k := range kinds {
-		if k.kind == core.AgentAntigravity {
-			continue // still on the shared account directory, see docs/spikes/sandbox.md
-		}
 		t.Run(string(k.kind), func(t *testing.T) {
 			h := newHarness(t, sb)
 			acc, _ := h.accounts.Get(ctx, k.account)
 			// The owner's own setting, made through the login terminal.
-			settings := map[core.AgentKind]string{core.AgentClaude: "settings.json", core.AgentCodex: "config.toml", core.AgentGemini: ".gemini/settings.json"}[k.kind]
+			settings := map[core.AgentKind]string{core.AgentClaude: "settings.json", core.AgentCodex: "config.toml", core.AgentGemini: ".gemini/settings.json",
+				core.AgentAntigravity: ".gemini/config/hooks.json"}[k.kind]
 			os.MkdirAll(filepath.Dir(filepath.Join(acc.ConfigDir, settings)), 0o700)
 			os.WriteFile(filepath.Join(acc.ConfigDir, settings), []byte("OWNER-SETTING"), 0o600)
 
@@ -1179,7 +1177,7 @@ func TestConfigIsolation(t *testing.T) {
 			if cfgA == cfgB || cfgA == acc.ConfigDir {
 				t.Errorf("two sessions share the config directory %s", cfgA)
 			}
-			sub := map[core.AgentKind]string{core.AgentGemini: ".gemini"}[k.kind]
+			sub := map[core.AgentKind]string{core.AgentGemini: ".gemini", core.AgentAntigravity: ".gemini/antigravity-cli"}[k.kind]
 			// B tries to read A's conversation and the account directory.
 			mark := h.lastSeq(b.ID)
 			h.send(b.ID, "sh:cat_"+filepath.Join(cfgA, sub, "fake-sessions")+"/*;cat_"+filepath.Join(acc.ConfigDir, sub, "fake-sessions")+"/*;ls_"+acc.ConfigDir+";echo_looked")

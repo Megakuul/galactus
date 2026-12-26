@@ -145,15 +145,15 @@ type UserInstructions interface {
 // links to somewhere else, by name relative to the home and absolute
 // target. The session manager creates them (LinkHome) before it starts a
 // process; the targets have to lie in a directory the sandbox shows, in
-// practice the account's ConfigDir.
+// practice the session's ConfigDir.
 type HomeLinks interface {
 	HomeLinks(s Session) map[string]string
 }
 
 // LinkHome creates the links an adapter wants in the home directory used for
 // its processes. A target that does not exist is created as a directory. An
-// entry that exists and is not the wanted link is an error: nothing of the
-// user's is replaced.
+// link that leads elsewhere is replaced; any other entry in its place is an
+// error.
 func LinkHome(a Adapter, s Session, home string) error {
 	hl, ok := a.(HomeLinks)
 	if !ok {
@@ -167,8 +167,13 @@ func LinkHome(a Adapter, s Session, home string) error {
 			return err
 		}
 		link := filepath.Join(home, name)
-		if got, err := os.Readlink(link); err == nil && got == target {
-			continue
+		if got, err := os.Readlink(link); err == nil {
+			if got == target {
+				continue
+			}
+			if err := os.Remove(link); err != nil {
+				return err
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
 			return err
@@ -180,15 +185,13 @@ func LinkHome(a Adapter, s Session, home string) error {
 	return nil
 }
 
-// PrivateDirs is implemented by adapters whose CLI writes what it does into
-// the account's directory and cannot be told to write elsewhere. The session
-// manager mounts a directory of the session over each of these, so that no
-// conversation is left with the account or seen by another session.
-type PrivateDirs interface {
-	// PrivateDirs returns the directory of the account they are in, their
-	// names, and files beside them that have to be links into one of them
-	// (name to relative target).
-	PrivateDirs(account string) (base string, dirs []string, links map[string]string)
+// OldConversations is implemented by adapters whose CLI kept its conversations
+// in the account's directory before sessions had a config directory of their
+// own: they are taken over (AdoptConversation) or deleted (ForgetConversations).
+type OldConversations interface {
+	// ConversationDirs returns the directory they were in, relative to the
+	// account's, and the names of those in it that hold something of them.
+	ConversationDirs() (base string, dirs []string)
 	// ConversationFiles are the paths, relative to base, that hold the
 	// conversation ref.
 	ConversationFiles(ref string) []string
@@ -411,7 +414,7 @@ var now = time.Now
 // the init event of `claude -p --output-format stream-json`; Codex 0.177.4
 // lists one in $CODEX_HOME/skills in `codex debug prompt-input`.
 // Antigravity 1.6.2 used one in $HOME/.agents/skills, which it reads beside
-// .gemini, the link into the account's directory (HomeLinks).
+// .gemini, the link into the config directory (HomeLinks).
 type SkillsDir interface {
 	SkillsDir(s Session) string
 }

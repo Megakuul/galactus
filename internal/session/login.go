@@ -39,6 +39,7 @@ func (m *Manager) setNeedsLogin(a core.Account, needs, tell bool) {
 }
 
 // loginEnded finds out what a login terminal that just closed has achieved.
+// The login itself is the account's already (adoptLogin).
 func (m *Manager) loginEnded(ctx context.Context, accountID string) {
 	closed := time.Now()
 	account, err := m.deps.Accounts.Get(ctx, accountID)
@@ -57,18 +58,6 @@ func (m *Manager) loginEnded(ctx context.Context, accountID string) {
 			break
 		}
 		// That was a check from before the login ended; ask once more.
-	}
-	// A login on a stage has cleared the mark already (adoptLogin); where the
-	// CLI works in the account's directory its word is all there is.
-	adapter, err := adapterFor(account.Provider)
-	if err != nil {
-		return
-	}
-	if _, private := adapter.(agent.PrivateConfig); private {
-		return
-	}
-	if account.NeedsLogin && account.Info.LoggedIn && !account.Info.CheckedAt.Before(closed) {
-		m.setNeedsLogin(account, false, false)
 	}
 }
 
@@ -301,34 +290,12 @@ func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
 func (r *run) changeAccount(next core.Picked, why loginState) error {
 	from, to := r.acct(), next.Account
 	r.stopProc(true)
-	if pc, ok := r.adapter.(agent.PrivateConfig); ok {
-		if err := r.replaceLogin(pc, to); err != nil {
-			return fmt.Errorf("moving to the %s: %w", accountName(to), err)
-		}
-	} else {
-		// The CLI works in the account's own directory, conversations
-		// included, so they stay behind.
-		home := filepath.Join(r.base, "home")
-		if hl, ok := r.adapter.(agent.HomeLinks); ok {
-			for name := range hl.HomeLinks(r.agentSession()) {
-				if _, err := os.Readlink(filepath.Join(home, name)); err == nil {
-					_ = os.Remove(filepath.Join(home, name))
-				}
-			}
-		}
-		if err := os.MkdirAll(to.ConfigDir, 0o700); err != nil {
-			return err
-		}
-		r.mu.Lock()
-		r.account, r.configDir = to, to.ConfigDir
-		r.mu.Unlock()
-		if err := agent.LinkHome(r.adapter, r.agentSession(), home); err != nil {
-			return err
-		}
-		if err := r.bindPrivateDirs(""); err != nil {
-			return err
-		}
-		r.freshConversation()
+	pc, ok := r.adapter.(agent.PrivateConfig)
+	if !ok {
+		return fmt.Errorf("%s sessions cannot change their account", r.adapter.Kind())
+	}
+	if err := r.replaceLogin(pc, to); err != nil {
+		return fmt.Errorf("moving to the %s: %w", accountName(to), err)
 	}
 	r.mu.Lock()
 	r.meta.HeadroomUsed = nil // it was the other account's

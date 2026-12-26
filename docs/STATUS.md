@@ -29,8 +29,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    configuration and are not set there. An agent checks work before delivery (D134); a command of yours that must pass cannot be set.
 3. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
    expect the same use per session on every plan (R2.6).
-4. **Antigravity sessions share their account's settings folder (R4.1).**
-5. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
+4. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
    of such a project, looks at its sessions that stopped and finishes them (D167); tried with a
    real Codex account in a test, not yet on this installation.
    [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.
@@ -46,8 +45,8 @@ checklist for the user. It counts where another document is older.
 the attacks below say, not a proof.
 
 - **The findings of 2026-12-21** (C1, H1 to H3, M1, M2) were attacked again on the
-  current code, in the real sandbox and with stand-ins. All hold, H2 except for
-  Antigravity's settings folder.
+  current code, in the real sandbox and with stand-ins. All hold. H2 did not for
+  Antigravity, whose sessions shared their account's settings; now each has a copy (D165).
 - **The second review** read what the first had not: machines and their helper,
   deployments, clusters, backups, logins, users, GitHub, Discord, public services, live
   screens, and secrets in logs. What it found is fixed (D165), the worst being
