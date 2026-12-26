@@ -74,8 +74,9 @@ the attacks below say, not a proof.
 - **A third look**, by somebody who had not written the fixes, tried them again and read what
   arrived since. It found that a small attached file could take all memory of the server,
   and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D180).
-- **The fixes reach** the servers of a cluster with the next look at them, once Galactus
-  itself runs this version; every service restarts once for it. Machines need the new helper.
+- **The fixes are live** in Galactus itself and in the helpers of all five machines (seen on
+  2026-12-26). The servers of a cluster get them with the next look at them, and every
+  service restarts once for it; that was seen with virtual servers only.
 
 Still true, and accepted:
 

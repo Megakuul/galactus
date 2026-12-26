@@ -1591,8 +1591,8 @@ The second review read what the first had not. How its fixes were tried:
   documentation sites and 30 of 38 sources of packages and tools would be refused.
 
 Only read, not attacked: passkeys, the GitHub App, Discord, backups, secrets in logs, live
-screens. Not run: the helper's own update on a real machine, Windows beyond
-building it, isolation with a GPU, and an old helper with the new control plane.
+screens. The helpers of all five real machines run versions with the
+fixes; how each got its version was not watched. Not run: Windows beyond building it, isolation with a GPU, and an old helper with the new control plane.
 In the sandbox of a session, where bubblewrap runs inside bubblewrap, `TestRestart`,
 `TestManySessions` and `TestFinishedSessionsClose` of `internal/e2e` fail and
 `TestSandboxInterrupt` hangs unless it runs alone, with and without these changes.
