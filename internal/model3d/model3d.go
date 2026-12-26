@@ -423,6 +423,13 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 		return Model{}, fmt.Errorf("%w: this was ordered at %s and may have been paid for (%d credits), but the model cannot be had: %s. Ordering it anew costs %d credits more", ErrMaybePaid,
 			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), same.Credits, same.Message, s.Maker.Credits(o))
 	default:
+		if same.State == Done && same.NoFile != "" {
+			// Its file is asked for once more, which whoever ordered waits for.
+			same.State, same.Percent = Running, 99
+			if err := s.put(ctx, *same); err != nil {
+				return Model{}, err
+			}
+		}
 		same.Reused = true
 		return *same, nil
 	}
@@ -599,6 +606,7 @@ func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
 	if !st.LoggedIn {
 		return st, nil
 	}
+	st.Partial = l.partial(s.Maker.OAuth().Scope)
 	if err != nil {
 		say(err.Error())
 		return st, nil

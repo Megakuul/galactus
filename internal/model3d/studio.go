@@ -29,7 +29,7 @@ func NewStudio() *Studio {
 	return &Studio{
 		auth: OAuth{
 			Authorize: oauth + "/oauth2/auth", Token: oauth + "/oauth2/token", Register: oauth + "/oauth2/register", Revoke: oauth + "/oauth2/revoke",
-			Resource: resource, Scope: "asset:read asset:download asset:upload asset:create task:read billing:read offline_access",
+			Resource: resource, Scope: "asset:read asset:download asset:upload asset:create asset:edit task:read billing:read offline_access",
 		},
 		mcp: &mcp{url: resource, pause: 2 * time.Second},
 	}
@@ -295,7 +295,11 @@ func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error)
 	case errors.Is(err, ErrBadToken):
 		return p, err
 	case errors.Is(err, ErrRefused) && !errors.Is(err, errLater):
-		p.State, p.Percent, p.Message = Done, 100, "Tripo made a model and does not hand out its file: "+err.Error()+". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again. If the model was deleted there, logging in anew under Settings > Integrations lets orders go on"
+		p.State, p.Percent = Done, 100
+		p.Message = "Tripo made a model and does not hand out its file: " + err.Error() + ". It is fetched without paying again once Tripo does"
+		if !errors.Is(err, errInput) {
+			p.Message += ". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that. If the model was deleted there, logging in anew under Settings > Integrations lets orders go on"
+		}
 		return p, nil
 	case err != nil:
 		return p, err
@@ -318,8 +322,7 @@ func (t *Studio) export(ctx context.Context, token string, at *studioTask) (stri
 		}
 		args, err := tl.arguments([]wish{
 			{names: []string{"source_model_id", "model_id"}, values: []any{at.Model}, need: true},
-			{names: []string{"format"}, values: []any{"glb", "GLB"}, need: true},
-			{names: []string{"texture_packaging"}, values: []any{"embedded"}},
+			{names: []string{"format"}, values: []any{"glb", "GLB"}, need: true}, // carries its textures by itself
 			// The same model is exported once, however often this is asked.
 			{names: []string{"idempotency_key"}, values: []any{fmt.Sprintf("galactus-export-%s-%d", at.Model, at.Tries)}},
 		})

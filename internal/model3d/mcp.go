@@ -181,7 +181,7 @@ func (c *mcp) callOnce(ctx context.Context, token, name string, args map[string]
 			b, _ := json.Marshal(res.Structured)
 			said = string(b)
 		}
-		return nil, fmt.Errorf("%w: %s", ErrRefused, clip(said, 600))
+		return nil, refusal(said)
 	}
 	if res.Structured != nil {
 		return res.Structured, nil
@@ -195,7 +195,34 @@ func (c *mcp) callOnce(ctx context.Context, token, name string, args map[string]
 	return nil, fmt.Errorf("%w: it answered %s with text only: %s", errShape, name, clip(said, 300))
 }
 
+// refusal makes an error of what a tool says when it does not work. Tripo says
+// it as JSON.
+func refusal(said string) error {
+	var r struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		Category  string `json:"category"`
+		Retryable bool   `json:"retryable"`
+	}
+	if json.Unmarshal([]byte(said), &r) != nil || r.Message == "" {
+		return fmt.Errorf("%w: %s", ErrRefused, clip(said, 600))
+	}
+	said = clip(r.Message, 600)
+	if r.Code != "" {
+		said += " (" + clip(r.Code, 80) + ")"
+	}
+	switch {
+	case r.Retryable:
+		return fmt.Errorf("%w: %s", errLater, said)
+	case r.Category == "input":
+		return fmt.Errorf("%w: %s", errInput, said)
+	}
+	return fmt.Errorf("%w: %s", ErrRefused, said)
+}
+
 var (
+	// errInput: what was sent is wrong, whatever the plan of the user.
+	errInput  = fmt.Errorf("%w what was sent", ErrRefused)
 	errNoTool = fmt.Errorf("%w: it has no tool", ErrRefused)
 	// errLater: it was certainly not taken, and may be later.
 	errLater = fmt.Errorf("%w for now", ErrRefused)
