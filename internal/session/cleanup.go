@@ -333,9 +333,11 @@ func (m *Manager) assess(ctx context.Context, v survey, s core.Session, set core
 	case p.cut != "":
 		return kept(p.cut)
 	}
-	if pending, err := m.followPending(ctx, v, s); err != nil {
+	pending, confirmed, err := m.followed(ctx, v, s, meta)
+	if err != nil {
 		return a, err
-	} else if pending {
+	}
+	if pending {
 		return kept("it is still checked for what you asked for")
 	}
 	handed := false
@@ -348,6 +350,12 @@ func (m *Manager) assess(ctx context.Context, v survey, s core.Session, set core
 	fromIdea := slices.ContainsFunc(line, func(id string) bool { return v.ideas[id] })
 	minutes := set.OtherMinutes
 	switch {
+	case confirmed:
+		minutes = set.IdeaMinutes
+		a.detail = "closed automatically: everything you asked for is done"
+		if handed {
+			a.detail += " and delivered"
+		}
 	case fromIdea && handed && !intervened:
 		minutes = set.IdeaMinutes
 		a.detail = "closed automatically: the idea is implemented and delivered"
@@ -698,9 +706,10 @@ func (m *Manager) later(id string, do func(ctx context.Context) error) {
 // and once its time is over its whole directory.
 func (m *Manager) tidy(ctx context.Context, s core.Session, set core.CleanupSettings) error {
 	if expired(s, set) {
-		return m.removeFiles(ctx, s.ID)
+		return m.whileClosed(ctx, s.ID, func() error { return m.removeFiles(ctx, s.ID) })
 	}
-	_, err := m.cleanCaches(ctx, s.ID, false)
+	// Not under a process: the user may have written to it again.
+	_, err := m.cleanCaches(ctx, s.ID, true)
 	return err
 }
 
@@ -829,7 +838,13 @@ func (m *Manager) sweepCheckouts(ctx context.Context, set core.CleanupSettings) 
 			if open || wait || (last.ID == "" && time.Since(changed) < orphanAge) || (last.ID != "" && !expired(last, set)) {
 				continue
 			}
-			if err := m.releaseLeftover(ctx, p.ID, key, last); err != nil {
+			release := func() error { return m.releaseLeftover(ctx, p.ID, key, last) }
+			if last.ID != "" {
+				err = m.whileClosed(ctx, last.ID, release)
+			} else {
+				err = release()
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("working tree %s: %w", key, err))
 			}
 			m.cleanup.mu.Lock()

@@ -135,11 +135,35 @@ export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questi
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, seen, shares, me], (q, a, s, d, c, t, looked) => (
-  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t }, { seen: looked })
-    .filter((x) => (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
+export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen, shares, me], (q, a, s, d, c, t, f, fst, dl, looked) => (
+  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
+    followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked })
+    .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
 /** Loads what `needs` is made of. */
-export const needNeeds = () => need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble');
+export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries').catch(() => {})]);
+
+// Whether a session that stopped goes on by itself is the server's to say. It
+// is asked again when that may have changed.
+const cannotGoOn = (s) => { const a = s && accounts.get(s.account_id); return !!a && (a.disabled || a.needs_login); };
+let stuckTimer = null;
+function recheckStuck() {
+  if (stuckTimer || !followUps.value) return;
+  stuckTimer = setTimeout(() => { stuckTimer = null; refresh('followUps'); }, 500);
+}
+let stuck = null;
+needs.subscribe((list) => {
+  const now = new Set(list.filter((n) => n.kind === 'failed' || n.kind === 'limited').map((n) => n.session.id));
+  const before = stuck;
+  if (!followUps.value) return;
+  stuck = now;
+  if (!before) return;
+  for (const n of list) {
+    if (!now.has(n.session?.id) || before.has(n.session.id) || n.kind === 'question') continue;
+    const failed = n.kind === 'failed';
+    notify({ id: `${failed ? 'fail' : 'limit'}:${n.session.id}:${n.session.updated_at}`, kind: 'session', title: failed ? 'Session failed' : 'Usage limit reached',
+      body: [sessionTitle(n.session), n.reason].filter(Boolean).join(': '), url: `/sessions/${n.session.id}`, tone: failed ? 'danger' : 'warning' });
+  }
+});
 
 /**
  * True once GET /overview has filled in what the home screen shows first.
@@ -155,6 +179,7 @@ export async function loadOverview() {
   // full load already brought is lost.
   if (!o.errors || !o.errors.questions) { questions.replace((o.questions || []).filter(isOpen)); resources.questions.state.set({ status: 'ready', error: null }); }
   if (!o.errors || !o.errors.accounts) { accounts.replace(o.accounts || []); resources.accounts.state.set({ status: 'ready', error: null }); }
+  if (o.follow_ups) { followUps.set(o.follow_ups); resources.followUps.state.set({ status: 'ready', error: null }); }
   if (resources.sessions.state.value.status !== 'ready') for (const s of o.sessions || []) sessions.upsert(s);
   if (resources.pullRequests.state.value.status !== 'ready') for (const p of o.pull_requests || []) if (p && p.pr && p.pr.url) pullRequests.upsert(p);
   if (resources.deployments.state.value.status !== 'ready') for (const d of [...((o.deployments && o.deployments.running) || []), ...((o.deployments && o.deployments.recent) || [])]) deployments.upsert(d);
@@ -173,6 +198,7 @@ export function clear() {
   autoIdeas.set(null);
   cleanup.set(null);
   followUps.set(null);
+  stuck = null;
   server.set(null);
   disk.set(null);
 }
@@ -449,17 +475,17 @@ sse.on('session.state', (s) => {
   // Closed, stopped for a blocked user, or continued by another session.
   if (prev ? prev.state !== s.state && (s.state === 'closed' || questions.value.some((q) => q.session_id === s.id)) : s.handoff_from) recheckQuestions();
   if (!prev || prev.state === s.state) return;
+  if ([s.state, prev.state].some((x) => x === 'failed' || x === 'limited') || (s.state === 'idle' && cannotGoOn(s))) recheckStuck();
   const title = sessionTitle(s);
   const url = `/sessions/${s.id}`;
   if (s.state === 'idle' && prev.state === 'running') notify({ id: `turn:${s.id}:${s.updated_at}`, kind: 'session', title: 'Turn finished', body: title, url, tone: 'ok' });
-  else if (s.state === 'failed') notify({ id: `fail:${s.id}:${s.updated_at}`, kind: 'session', title: 'Session failed', body: title, url, tone: 'danger' });
   else if (s.state === 'paused' && prev.state === 'running') notify({ id: `pause:${s.id}:${s.updated_at}`, kind: 'session', title: 'Session paused', body: title, url, tone: 'ok' });
-  else if (s.state === 'limited') notify({ id: `limit:${s.id}:${s.updated_at}`, kind: 'session', title: 'Usage limit reached', body: title, url, tone: 'warning' });
 });
 sse.on('question', (q) => {
   if (q.answered) {
     answers.set(q.id, Object.assign(answers.get(q.id) || {}, { question: q, text: q.answer, confirmed: true }));
     questions.remove(q.id);
+    if (cannotGoOn(sessions.get(q.session_id))) recheckStuck(); // the answer does not reach it
     return;
   }
   if (!isOpen(q)) return;
@@ -471,7 +497,11 @@ sse.on('idea', (i) => ideas.upsert(i));
 sse.on('node', (n) => { nodes.upsert(n); recordLoad(n); });
 sse.on('node.removed', (id) => nodes.remove(id));
 sse.on('job', (j) => jobs.upsert(j));
-sse.on('account', (a) => accounts.upsert(a));
+sse.on('account', (a) => {
+  const prev = accounts.get(a.id);
+  accounts.upsert(a);
+  if (!prev || prev.disabled !== a.disabled || prev.needs_login !== a.needs_login) recheckStuck();
+});
 sse.on('account.login', (a) => {
   notify({ id: `login:${a.id}:${Date.now()}`, kind: 'account', title: 'Account needs a login', body: `${a.label || a.provider} has lost its login and gets no work until you log in again.`, url: loginPath(a.id), tone: 'danger' });
 });

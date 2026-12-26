@@ -616,10 +616,11 @@ jobs, previews, artifacts and open questions.
   uncommitted changes or commits not on GitHub: then the tree is kept and
   the timeline says why; closing again discards it. **Delete session**
   removes a closed session and its history. Closed sessions disappear from the
-  lists; **Agents > Finished** has them. **Start a follow-up session**
+  lists; **Agents > Finished** has them. Write to a closed session, here or in
+  its Discord thread, and it goes on. **Start a follow-up session**
   starts a new one on the same project.
 
-States: **running**, **idle** (waiting for you), **waiting** (blocked on a
+States: **running**, **idle** (its turn is over; if it needs you, Home says so), **waiting** (blocked on a
 question), **limited** (section 2), **paused** (until you resume it),
 **failed** (send a message to try
 again), **closed**. A turn that produces nothing for 30 minutes is reported
@@ -692,6 +693,16 @@ gets stuck unnoticed:
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. The checks use allowance of the session's account.
 
+A question an agent only wrote in a message is filed by Galactus itself when no
+check comes soon (the account is at its limit) or when the agent calls itself done
+all the same. Where it is not clear whether something is a question, the agent is
+asked before the session counts as done, up to three times. Galactus goes by the wording
+there, in English and German, and can miss an unusual one; every check tells the agent
+to file what you have to decide. Where nobody can ask it (the checks or the
+account are switched off), you get every question its last message contains; one
+without a question mark may be missed there, and the session then stays open for
+the longer time.
+
 Google does not support requests nobody made on its personal plans, so an
 Antigravity session is not told anything. A Claude or Codex account looks at it
 instead, without changing anything:
@@ -718,9 +729,15 @@ done is closed after a while:
 
 | Session | Closed |
 |---|---|
+| its check said that everything you asked for is done, and nothing is left to deliver | 10 minutes later |
 | started from an idea, delivered it, and you did nothing in it | 10 minutes after it ended |
-| started from an idea, and you took part: a message, an answer, a file, a terminal, a pause, an interrupt, a handoff | after a day |
-| every other one, also an idea that ended without a delivery | after 3 days |
+| nobody confirmed that it is done: started from an idea, and you took part (a message, an answer, a file, a terminal, a pause, an interrupt, a handoff) | after a day |
+| nobody confirmed that it is done: every other one | after 3 days |
+
+So a session that you talked to closes about 20 minutes after it finished. That
+loses nothing: write to it and it goes on. The check is the one described
+above. Where there is none (Antigravity, or checks switched off), a passed
+check of the work before its delivery counts.
 
 The time counts from the last thing that happened in it. A task that another
 session delegated is closed like an idea you left alone. An administrator
@@ -748,9 +765,11 @@ goes: its home directory, the files you attached, the CLI's own copy of the
 conversation and the working tree. Work that is nowhere else is never deleted by
 itself. Change the time under **Settings > Cleanup > Files of closed sessions**;
 "At once" frees the most space. The Nix store and the Go caches that the sessions of a project
-share go when none of them was open for that long. A closed session cannot be continued; start a
-follow-up instead. The conversation as you see it, the branch and the artifacts
-stay, and the timeline says that the session was closed automatically and why.
+share go when none of them was open for that long. A closed session goes on when you
+write to it. After that week its agent no longer has the conversation itself and
+starts from Galactus's record of it: what you asked for, its last replies and your
+answers. A session that was handed over goes on in the one that took it over. The
+conversation as you see it, the branch and the artifacts stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.
 
 ### When the server is busy
@@ -795,6 +814,15 @@ agent to shorten them. Agents are told to ask with
 `--no-wait` and keep working on what does not depend on the answer; an
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
+
+**Home > Needs you** holds only what nobody else can settle, each with what you
+have to do: open questions, lost logins, a lost server whose services wait, and
+failures Galactus cannot get over by itself (a session with work left
+whose account was switched off, a failed deployment no agent is working on). Finished turns,
+sessions that are tried again and usage limits that lift are not there. The
+number on the Home tab, **Agents > Needs you**, notifications and mentions on
+Discord follow the same rule. What was finished is under **While you were away**
+and does not have to be clicked away.
 
 When a session is closed, its open questions leave the inbox: nobody would read
 the answer. After a handoff they stay, because the new session goes on with

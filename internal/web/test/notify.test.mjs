@@ -114,6 +114,29 @@ test('a server that is gone is told once, and goes when it is back', async () =>
   assert.equal(data.matter('server', 'removed'), 'gone');
 });
 
+test('a session that stopped is told only when it cannot go on without the user', async () => {
+  data.notifications.set([]);
+  const told = [];
+  data.onNotify((n) => told.push(n.id));
+  const s = { id: 'st1', title: 'Add login', project_id: '', state: 'failed', updated_at: '2026-12-26T10:00:00Z' };
+  const follow = (needs_user) => data.followUps.set({ settings: {}, sessions: [{ session_id: 'st1', state: needs_user ? 'off' : 'scheduled', reason: 'its account is disabled', needs_user }] });
+  follow(false);
+  data.sessions.upsert(s);
+  await settled();
+  assert.ok(!data.needs.value.some((n) => n.key === 's:st1'));
+  assert.deepEqual(told, []);
+  follow(true);
+  await settled();
+  assert.ok(data.needs.value.some((n) => n.key === 's:st1'));
+  follow(true);
+  await settled();
+  assert.deepEqual(told, [`fail:st1:${s.updated_at}`]);
+  assert.match(data.notifications.value[0].body, /its account is disabled/);
+  data.sessions.upsert({ ...s, state: 'running' });
+  await settled();
+  assert.deepEqual(ids(), []);
+});
+
 test('trouble in the background is told once, again when it gets worse, and goes when it is over', async () => {
   data.notifications.set([]);
   const told = [];

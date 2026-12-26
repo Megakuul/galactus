@@ -184,8 +184,8 @@ function notifications(s) {
     action.hidden = st !== 'on' && st !== 'off';
     action.className = st === 'off' ? 'btn btn-sm btn-primary' : 'btn btn-sm';
     action.textContent = st === 'on' ? 'Turn off' : 'Turn on';
-    hint.textContent = st === 'on' ? 'Questions, finished turns, pull requests and deployments reach this device even when Galactus is closed.'
-      : st === 'off' ? 'Get told when an agent needs you or finishes, even when Galactus is closed.'
+    hint.textContent = st === 'on' ? 'Questions and trouble that Galactus cannot settle by itself reach this device even when Galactus is closed.'
+      : st === 'off' ? 'Get told when something needs you, even when Galactus is closed.'
         : 'Notifications when Galactus is closed.';
     let why = null;
     if (st === 'denied') why = note('Notifications are blocked for this site in the browser. Allow them in the site settings (the icon next to the address, or the system settings for an installed app), then reload this page.', { tone: 'warning', icon: 'alert' });

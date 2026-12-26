@@ -347,11 +347,13 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	r, err := m.active(ctx, sessionID)
-	if err != nil {
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh, Now: true}
+	var r *run
+	if err := m.send(ctx, sessionID, func(to *run) error {
+		r = to
+		_, err := r.enqueue(msg, true)
 		return err
-	}
-	if _, err := r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh, Now: true}, true); err != nil {
+	}); err != nil {
 		return err
 	}
 	r.mu.Lock()

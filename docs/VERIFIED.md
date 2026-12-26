@@ -13,6 +13,26 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Only what needs the user, and closing by itself (D166): what was run
+
+- With stand-in agents (`internal/session/reopen_test.go`, `cleanup_test.go`): a session confirmed
+  as done closes after the short time, one with undelivered work, a question or a job does
+  not, one nobody confirmed waits a day; a message to a closed session continues its
+  conversation, starts a new one with the record once the files are gone, takes another
+  account when its own is disabled, and is refused for a handed-over session; a last
+  message that ends with a question becomes a real one, also with the checks or the account
+  off, at a weekly limit, and above a line that says "done", with a recommendation below it
+  or put as a request ("tell me which"), in English and German; an answer that cannot reach
+  its session lists the session under "Needs you".
+- Which failures need the user (`TestStuck`), and that Home, badge, push and Discord follow it:
+  `internal/api`, `internal/discord`, `internal/web/test/{render,sessions,notify}.test.mjs`.
+- The console in headless Chromium against the demo server: Home, badge and the filter under
+  Agents agree, a limited session is not listed, writing to a closed session starts it.
+- Not run: the first sweep over the sessions that are open on the real server, and
+  reopening with a real agent CLI.
+- Tests that start `bwrap` fail in the containers of the nodes (`Can't set hostname`), so the
+  ones with a real sandbox were not run on this version, but for five that also work in a session.
+
 ### Secrets of a project (D162): what was run
 
 - **On three virtual servers** (`checks.cluster`, KVM, 2026-12-25): a deployment

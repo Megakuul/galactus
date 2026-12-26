@@ -11,10 +11,16 @@ const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
 /** A deployment that failed longer ago than this is no news any more. */
 const FAILED_FOR = 7 * 86_400_000;
 
+/** A deployment refused because a secret has no value (core.MissingSecretsError). */
+export const missesSecret = (dep) => / no value in the cluster /.test(dep.error || '');
+
 /**
- * What waits for the user: questions, lost logins and servers, what is wrong in the background, failures and
- * limits, the most urgent first. A finished turn does not, see finishedTurns.
- * @param {{sessions, questions, accounts, deployments, clusters, trouble}} d arrays
+ * What only the user can settle, the most urgent first: questions, lost logins
+ * and servers, what is wrong in the background, sessions that stopped and cannot be got going again, failed
+ * deployments nobody works on. Not what finished, is tried again or goes on
+ * when a limit lifts.
+ * @param {{sessions, questions, accounts, deployments, clusters, trouble, followUps, deliveries}} d arrays;
+ *   followUps: core.FollowUp of the sessions, null while nobody could tell
  * @param {{seen?: Record<string,string>, now?: number}} opts
  *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
  */
@@ -31,24 +37,35 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
   }
   for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, rank: 0 });
   for (const t of d.trouble || []) needs.push({ kind: 'trouble', key: 't:' + t.id, time: ts(t.since), trouble: t, rank: t.severe ? 0 : 1 });
+  const stands = d.followUps && new Map(d.followUps.map((f) => [f.session_id, f]));
+  const accounts = new Map((d.accounts || []).map((a) => [a.id, a]));
   for (const s of d.sessions || []) {
-    if (s.state === 'failed') needs.push({ kind: 'failed', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 1 });
-    else if (s.state === 'limited') needs.push({ kind: 'limited', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, until: s.limited_until, rank: 2 });
+    const f = stands && stands.get(s.id);
+    const stopped = s.state === 'failed' || s.state === 'limited';
+    // One at rest is listed when something is left that it cannot do.
+    if (!stopped && !(f && f.needs_user && s.state === 'idle')) continue;
+    if (stands ? !(f && f.needs_user) : s.state === 'limited') continue;
+    const account = accounts.get(s.account_id);
+    needs.push({ kind: stopped ? s.state : 'stuck', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, reason: (f && f.reason) || '',
+      // It goes on once somebody has logged in, which is a need of its own.
+      login: account && needsLogin(account) ? account.id : '', rank: s.state === 'failed' ? 1 : 2 });
   }
+  const shippedBy = new Map((d.deliveries || []).map((x) => [x.commit, x.session_id]));
   for (const dep of d.deployments || []) {
     if (dep.state !== 'failed' || now - ts(dep.ended_at) > FAILED_FOR || seen['d:' + dep.id]) continue;
     // A later deployment to the same cluster supersedes the failure.
     const later = d.deployments.some((o) => o.project_id === dep.project_id && o.cluster_id === dep.cluster_id && ts(o.started_at) > ts(dep.started_at));
     if (later) continue;
+    // The agent that shipped it is at work and sees to it. A secret only the user has.
+    const by = byID.get(dep.session_id || shippedBy.get(dep.commit));
+    if (by && by.state === 'running' && !missesSecret(dep)) continue;
     needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, rank: 1 });
   }
   return needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
 }
 
-/** The sessions whose last answer nobody has looked at, newest first. */
-export function finishedTurns(sessions, seen = {}) {
-  return sessions.filter((s) => s.state === 'idle' && (!seen[s.id] || ts(s.updated_at) > ts(seen[s.id]))).sort((a, b) => ts(b.updated_at) - ts(a.updated_at));
-}
+/** The sessions among what needs the user. */
+export const needing = (needs) => new Set(needs.map((n) => (n.kind === 'question' ? n.question.session_id : n.session ? n.session.id : '')).filter(Boolean));
 
 /**
  * @param {{sessions, accounts, projects, pullRequests, deployments, ideas, nodes}} d arrays

@@ -21,7 +21,7 @@ func (r *run) uploadsDir() string { return filepath.Join(r.base, "uploads") }
 // the agent. The name is reduced to a plain file name; a file of that name
 // that exists already is kept and the new one gets a numbered name.
 func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Reader) (string, error) {
-	r, err := m.active(ctx, sessionID)
+	r, err := m.awake(ctx, sessionID)
 	if err != nil {
 		return "", err
 	}

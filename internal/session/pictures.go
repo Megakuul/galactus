@@ -102,7 +102,7 @@ func (m *Manager) standingPictures(ctx context.Context, s core.Session, st stand
 	}
 	names := clip(strings.Join(next.Missing, ", "), 200)
 	if !unattended {
-		if err := m.mayWork(ctx, s); err != nil {
+		if err := m.hindered(ctx, s, &st); err != nil {
 			st.State, st.act, st.At, st.Reason = core.FollowUpOff, followNothing, time.Time{}, err.Error()
 			return st, nil
 		}

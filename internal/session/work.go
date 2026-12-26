@@ -98,6 +98,12 @@ func (w workRecord) unchecked() []briefRecord {
 	return out
 }
 
+// passed reports whether the latest request was understood, and its work
+// checked by an agent that did not build it.
+func (w workRecord) passed() bool {
+	return w.Check != nil && w.Check.Passed && len(w.Briefs) > 0 && w.Briefs[len(w.Briefs)-1].Asked == w.Asked && len(w.unchecked()) == 0
+}
+
 // measurer (Projects): how much a session has not delivered.
 type measurer interface {
 	WorkSize(ctx context.Context, projectID, checkoutID, since string) (core.WorkSize, error)

@@ -130,7 +130,7 @@ stored by galactusd and survive restarts).
   hours land here too.
 - **Session thread** (one per session, in its project channel): the agent's
   final answer of each turn (long ones as a first part plus `reply.md`),
-  "waiting for you", failures, usage limits with the time they lift, pull
+  "Turn finished", failures, usage limits with the time they lift, pull
   request links and deployments the session started. A plain message here,
   with attachments, goes to the agent.
 - **Questions** appear in the session's thread and mention you. Answer with a

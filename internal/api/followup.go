@@ -13,6 +13,27 @@ type follower interface {
 	ConfigureFollowUps(ctx context.Context, s core.FollowUpSettings) error
 }
 
+// stuckTeller is the part of *session.Manager that knows whether a session
+// that stopped goes on by itself.
+type stuckTeller interface {
+	Stuck(ctx context.Context, s core.Session) (string, error)
+}
+
+// stuck says why a session that failed or is at a limit needs the user, and
+// whether it does.
+func (s *Server) stuck(ctx context.Context, sess core.Session) (string, bool) {
+	t, ok := s.deps.Sessions.(stuckTeller)
+	if !ok {
+		return "", true
+	}
+	why, err := t.Stuck(ctx, sess)
+	if err != nil {
+		s.log.Warn("api: whether a session needs its user cannot be told", "session", sess.ID, "err", err)
+		return "", true
+	}
+	return why, why != ""
+}
+
 func (s *Server) follower(w http.ResponseWriter) follower {
 	f, ok := s.deps.Sessions.(follower)
 	if !ok {

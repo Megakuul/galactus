@@ -19,6 +19,10 @@ and why something is as it is to `DECISIONS.md`.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
 
+- **Finished sessions close by themselves** 10 minutes after their check says that everything
+  is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
+  stand-ins and the demo server; not yet seen on the real server.
+
 ## What does not do what was asked for yet
 
 The list with the user's words is in `REQUESTS.md`, "Open".
