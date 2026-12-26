@@ -18,6 +18,7 @@ import { installList, openMachineInstall } from './machine.js';
 import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
 import { chipMark, nodeNameProblem, osMark, makerMark, computerName, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
+import { isActive, jobsView } from '../lib/node-jobs.js';
 import { SCREEN_PORT, liveScreen } from '../lib/preview.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
 import { grantedOf, reserveOf, shortCare, shortOf } from '../lib/reserve.js';
@@ -31,8 +32,6 @@ const API_NAME = { cuda: 'CUDA', metal: 'Metal', vulkan: 'Vulkan', directx: 'Dir
 const API_ORDER = ['cuda', 'metal', 'vulkan', 'directx', 'rocm', 'opencl', 'opengl'];
 // Instruction sets that jobs actually ask for; the rest sit behind "show all".
 const NOTABLE_FLAGS = new Set(['avx', 'avx2', 'avx512f', 'avx512_vnni', 'avx_vnni', 'fma', 'aes', 'sha_ni', 'sse4_2', 'bmi2', 'neon', 'asimd', 'sve', 'sve2', 'sme', 'vmx', 'svm', 'amx_tile']);
-const ACTIVE_JOB = new Set(['queued', 'syncing', 'preparing', 'running']);
-const JOB_LIMIT = 30;
 const CARD_BADGES = 6;
 
 const capsOf = (n) => n.capabilities || {};
@@ -891,7 +890,7 @@ function jobRow(j) {
     if (next === sig) return;
     sig = next;
     const argv = (job.argv || []).join(' ') || '(no command)';
-    const active = ACTIVE_JOB.has(job.state);
+    const active = isActive(job);
     const took = job.exit && job.exit.wall_seconds ? job.exit.wall_seconds : secondsBetween(job.created_at, job.ended_at);
     const cancel = active && mayUse('project', job.project_id) ? h('button', { class: 'btn btn-sm btn-danger-quiet', type: 'button' }, 'Cancel') : null;
     if (cancel) cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Cancel requested', { tone: 'ok' }); }));
@@ -934,13 +933,16 @@ function jobsSection(s, n, fold) {
     if (state === 'loading') return;
     const merged = new Map(fetched);
     for (const j of data.jobs.value) if (j.node_id === n.id) merged.set(j.id, j);
-    const jobs = [...merged.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, JOB_LIMIT);
-    const active = jobs.filter((j) => ACTIVE_JOB.has(j.state)).length;
-    setCount(active ? `${active} active` : jobs.length ? `${jobs.length} ended` : 'none');
-    const want = jobs.length ? 'list' : 'empty';
+    const node = findNode(n.id);
+    const view = jobsView(merged.values(), node && node.online ? loadOf(node).running_jobs || 0 : 0);
+    const jobs = view.rows;
+    setCount(view.label);
+    const want = jobs.length ? 'list' : view.hidden ? 'hidden' : 'empty';
     if (shown !== want) {
       shown = want;
-      fill(host, jobs.length ? list : empty('terminal', 'No jobs here yet', 'Commands that agents run on this node appear here, with their output.', null, { compact: true }));
+      fill(host, jobs.length ? list
+        : view.hidden ? empty('terminal', 'Nothing to show', 'The jobs that run here belong to sessions that are closed or not shared with you.', null, { compact: true })
+          : empty('terminal', 'No jobs here yet', 'Commands that agents run on this node appear here, with their output.', null, { compact: true }));
     }
     reconcile(list, jobs, (j) => j.id, jobRow, (el, j) => el.update(j));
   };
@@ -963,6 +965,7 @@ function jobsSection(s, n, fold) {
   };
   load();
   s.on(data.jobs, render);
+  s.on(data.nodes, render);
   // Rows name the session a job belongs to; titles arrive with the session list.
   data.need('sessions').catch(() => {});
   s.on(data.sessions, render);
