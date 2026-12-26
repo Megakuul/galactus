@@ -88,6 +88,8 @@ type Model struct {
 	// since then.
 	NoFileAt time.Time `json:"no_file_at,omitzero"`
 	FileAt   time.Time `json:"file_at,omitzero"`
+	// Steps of an edit. Empty for a model from pictures.
+	Steps []Step `json:"steps,omitempty"`
 
 	// Reused: this order was there already and cost nothing more.
 	Reused bool `json:"-"`
@@ -102,6 +104,7 @@ type Progress struct {
 	Task       string // what to ask with from now on
 	URL        string // the GLB; none although it is Done: Message says why
 	PreviewURL string // a picture of it, may be empty
+	Steps      []Step // of an edit, as they stand
 }
 
 // Maker is one service. Token is the login of the user there.
@@ -114,6 +117,12 @@ type Maker interface {
 	// ErrUnsure means that the order may have been taken.
 	Start(ctx context.Context, token, id string, o Order) (task, note string, err error)
 	Task(ctx context.Context, token, task string) (Progress, error)
+	// StepCredits is what one step of an edit costs.
+	StepCredits(kind string) int
+	// StartEdit hands over the file unless steps know it already, and orders
+	// nothing that costs. Task does the steps one after the other.
+	StartEdit(ctx context.Context, token string, file io.ReadSeeker, size int64, steps []Step) (task string, err error)
+	Motions(ctx context.Context, token, body string) ([]Motion, error)
 	// Tools is the description of its tools, as the service gives it.
 	Tools(ctx context.Context, token string) (json.RawMessage, error)
 	Fetch(ctx context.Context, url string) (io.ReadCloser, error)
@@ -261,8 +270,13 @@ func spent(all []Model, now time.Time) int {
 	n := 0
 	for _, m := range all {
 		at := m.CreatedAt.UTC()
-		if m.State != Failed && at.Year() == now.Year() && at.Month() == now.Month() {
+		if at.Year() != now.Year() || at.Month() != now.Month() {
+			continue
+		}
+		if m.State != Failed {
 			n += m.Credits
+		} else {
+			n += paid(m.Steps) // an edit can fail after a step that was paid for
 		}
 	}
 	return n
@@ -278,22 +292,11 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	if _, err := s.token(ctx, ""); err != nil {
 		return Model{}, err // before anything is noted
 	}
-	m, err := s.reserve(ctx, projectID, sessionID, o, again)
-	var no *noFile
-	if errors.As(err, &no) {
-		// That may have been settled at the service meanwhile.
-		if s.fileAgain(ctx, no.m) {
-			m, err = s.reserve(ctx, projectID, sessionID, o, again)
-		}
-	}
+	m, err := s.place(ctx, projectID, sessionID, want{order: o.fingerprint(projectID), price: s.Maker.Credits(o), again: again})
 	if err != nil || m.Reused {
 		return m, err
 	}
-	defer func() {
-		s.mu.Lock()
-		delete(s.starting, m.ID)
-		s.mu.Unlock()
-	}()
+	defer s.placed(m.ID)
 	// An agent that is cut off here must not leave an order nobody knows of.
 	octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
 	defer cancel()
@@ -322,6 +325,25 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	}
 	slog.Info("model3d: ordered", "project", projectID, "session", sessionID, "task", m.Task, "credits", m.Credits)
 	return m, nil
+}
+
+// place reserves an order, and first tries whether what stops orders is over.
+func (s *Service) place(ctx context.Context, projectID, sessionID string, w want) (Model, error) {
+	m, err := s.reserve(ctx, projectID, sessionID, w)
+	var no *noFile
+	if errors.As(err, &no) {
+		// That may have been settled at the service meanwhile.
+		if s.fileAgain(ctx, no.m) {
+			m, err = s.reserve(ctx, projectID, sessionID, w)
+		}
+	}
+	return m, err
+}
+
+func (s *Service) placed(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.starting, id)
 }
 
 // noFile stops orders: what the service made last cannot be fetched, so the
@@ -389,39 +411,73 @@ func (s *Service) poll() time.Duration {
 	return 5 * time.Second
 }
 
+// want is an order: its fingerprint, and what it costs or the steps that do.
+type want struct {
+	order string
+	price int
+	steps []Step
+	again bool
+}
+
+// down is what became of an order that was being placed when Galactus went
+// down. An edit is placed without paying for anything.
+func (m *Model) down() {
+	m.State, m.Message = Lost, wentDown
+	if len(m.Steps) > 0 {
+		m.State = Failed
+	}
+}
+
 // reserve looks for the same order and the room in the limit, and notes the
 // new order before it is placed.
-func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Order, again bool) (Model, error) {
+func (s *Service) reserve(ctx context.Context, projectID, sessionID string, w want) (Model, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	all, err := s.models(ctx)
 	if err != nil {
 		return Model{}, err
 	}
-	now, order := s.now(), o.fingerprint(projectID)
+	now, again := s.now(), w.again
 	var same *Model
 	for i, m := range all {
 		switch {
 		case now.Sub(m.CreatedAt) > forgetAll:
 			_ = s.KV.KVDelete(ctx, kvModels, m.ID)
-		case m.Order == order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed:
+		case m.Order == w.order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed:
 			if same == nil || m.CreatedAt.After(same.CreatedAt) {
 				same = &all[i]
 			}
 		}
 	}
 	if same != nil && same.State == Starting && !s.starting[same.ID] {
-		same.State, same.Message = Lost, wentDown
+		same.down()
 		if err := s.put(ctx, *same); err != nil {
 			return Model{}, err
 		}
+		if same.State == Failed {
+			same = nil
+		}
+	}
+	id, price := core.NewID(), w.price
+	if len(w.steps) > 0 {
+		if again {
+			for i := range w.steps { // nothing of before is known by these
+				w.steps[i].Key = hashed(w.steps[i].Key, id)
+				if w.steps[i].Kind == StepMove && i > 0 && w.steps[i-1].Kind == StepMotion {
+					w.steps[i].Arg = w.steps[i-1].Key
+				}
+			}
+		} else {
+			known(w.steps, all, now)
+		}
+		price = stepsPrice(w.steps)
 	}
 	switch {
 	case same == nil, again && (same.State == Done || same.State == Lost):
 	case same.State == Lost:
 		// Only whoever ordered it can say that paying twice is all right.
 		return Model{}, fmt.Errorf("%w: this was ordered at %s and may have been paid for (%d credits), but the model cannot be had: %s. Ordering it anew costs %d credits more", ErrMaybePaid,
-			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), same.Credits, same.Message, s.Maker.Credits(o))
+			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), same.Credits, same.Message, price)
 	default:
 		if same.State == Done && same.NoFile != "" {
 			// Its file is asked for once more, which whoever ordered waits for.
@@ -436,11 +492,11 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 	if m := withoutFile(all, s.since(), now); m != nil {
 		return Model{}, &noFile{*m}
 	}
-	price, used, limit := s.Maker.Credits(o), spent(all, now), s.limit()
+	used, limit := spent(all, now), s.limit()
 	if used+price > limit {
-		return Model{}, fmt.Errorf("%w: this model costs %d credits, and %d of the %d for this month are spent (an administrator can raise that under Settings > Integrations > 3D models)", ErrUnavailable, price, used, limit)
+		return Model{}, fmt.Errorf("%w: this costs %d credits, and %d of the %d for this month are spent (an administrator can raise that under Settings > Integrations > 3D models)", ErrUnavailable, price, used, limit)
 	}
-	m := Model{ID: core.NewID(), ProjectID: projectID, SessionID: sessionID, Order: order, State: Starting, Credits: price, CreatedAt: now}
+	m := Model{ID: id, ProjectID: projectID, SessionID: sessionID, Order: w.order, State: Starting, Credits: price, CreatedAt: now, Steps: w.steps}
 	if err := s.put(ctx, m); err != nil {
 		return Model{}, err
 	}
@@ -466,7 +522,7 @@ func (s *Service) get(ctx context.Context, projectID, id string) (Model, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if m.State == Starting && !s.starting[id] {
-		m.State, m.Message = Lost, wentDown
+		m.down()
 		// Read again: Start may have just finished.
 		if b, err := s.KV.KVGet(ctx, kvModels, id); err == nil {
 			var cur Model
@@ -522,6 +578,9 @@ func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error)
 	})
 	if p.Task != "" && p.Task != m.Task { // it got on, even if not to the end
 		m.Task = p.Task
+		if p.Steps != nil {
+			m.Steps = p.Steps
+		}
 		if err := s.put(ctx, m); err != nil {
 			return m, p, err
 		}

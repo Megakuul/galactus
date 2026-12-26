@@ -676,15 +676,22 @@ const (
 // faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
 // stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
 // it. PathModel3DTools: GET -> what the service says about its tools.
+// PathModel3DEdits: POST a form with a GLB as the file "model" and the fields
+// edit (a model3d.Edit as JSON) and again -> Model3D, followed like one from
+// pictures. PathModel3DMoves: GET ?rig=biped -> []model3d.Motion.
 const (
 	PathModels3D     = "/v1/models3d"
 	PathModel3D      = "/v1/models3d/{id}"
 	PathModel3DFile  = "/v1/models3d/{id}/file"
 	PathModel3DTools = "/v1/models3d-tools"
+	PathModel3DEdits = "/v1/models3d-edits"
+	PathModel3DMoves = "/v1/models3d-moves"
 
 	// MaxModel3DPicture is the most one picture may have.
 	MaxModel3DPicture = 10 << 20
 	MaxModel3DWait    = time.Minute
+	// MaxModel3DFile is the most a model to edit may have.
+	MaxModel3DFile = 100 << 20
 )
 
 // Model3D is a textured 3D model a paid service makes from pictures.

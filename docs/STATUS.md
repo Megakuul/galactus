@@ -30,13 +30,11 @@ and why something is as it is to `DECISIONS.md`.
 
 - **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
   plan: seen 2026-12-26 with one picture and with three views (compared in `VERIFIED.md`).
-- **In progress: more of Tripo** (parts, skeletons, movements; `REQUESTS.md`, "more of
-  Tripo"). Nothing of it is built. Tripo hides those tools from a login without
-  `asset:edit`; Galactus asks for that since 2026-12-26 (D177), and the owner has to log in
-  again. Next: read the tools with `galactus make3d --tools` (free), then try each step
-  once: split a tank so that its turret turns, a skeleton and a walk for a character. Build
-  only what comes out well, behind the limit and the orders of `model3d`. The trial tank is a
-  model of the account already; the same order fetches it for six days.
+- **In progress: more of Tripo** (`REQUESTS.md`, "more of Tripo"). `galactus edit3d` cuts
+  a GLB into parts, makes it low poly, gives it a skeleton and movements. Tested with a
+  stand-in only. Next: try each step once with the real account (a tank whose turret turns, a
+  knight that walks), take out what comes out badly, and only then name the command in the
+  steps of `galactus imagine --help` and `make3d --help`.
 
 ## What does not do what was asked for yet
 

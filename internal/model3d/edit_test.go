@@ -1,0 +1,122 @@
+package model3d
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+func TestEdit(t *testing.T) {
+	ctx := t.Context()
+	s, f, set := newService(t)
+	edit := func(file string, e Edit, again bool) (Model, error) {
+		m, err := s.StartEdit(ctx, "p", "s", strings.NewReader(file), e, again)
+		if err != nil {
+			return m, err
+		}
+		reused := m.Reused
+		m, err = s.Wait(ctx, "p", m.ID, 2*time.Second)
+		m.Reused = reused
+		return m, err
+	}
+	spentNow := func() int {
+		st, err := s.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Spent
+	}
+
+	// A knight with a walk: imported, a skeleton, the walk, in this order.
+	walk := Edit{Rig: "biped", Moves: []Move{{Name: "walk"}}}
+	m, err := edit("knight", walk, false)
+	if err != nil || m.State != Done || m.Credits != 30 || f.exported != "m of rig-2 [retarget-3]" {
+		t.Fatalf("%+v %v, exported %s", m, err, f.exported)
+	}
+	want := `import {"resource_key":"glb-obj-6"}
+rig {"source_model_id":"m of import-1","topology":"biped"}
+retarget {"motion_id":"preset:biped:walk","motion_source":"preset","source_model_id":"m of rig-2"}`
+	if got := strings.Join(f.edits, "\n"); got != want {
+		t.Errorf("ordered:\n%s", got)
+	}
+	// The same again costs nothing, an idle beside it only the idle.
+	if m, err := edit("knight", walk, false); err != nil || !m.Reused || spentNow() != 30 {
+		t.Errorf("again: %+v %v, %d spent", m, err, spentNow())
+	}
+	if m, err := edit("knight", Edit{Rig: "biped", Moves: []Move{{Name: "Walk"}, {Name: "preset:biped:idle"}}}, false); err != nil || m.Credits != 10 || spentNow() != 40 || len(f.edits) != 4 || f.exported != "m of rig-2 [retarget-3 retarget-4]" {
+		t.Errorf("one more: %+v %v, %d spent, %s", m, err, spentNow(), f.exported)
+	}
+	// Words become a movement once, for whoever it is for.
+	wave := Edit{Rig: "biped", Moves: []Move{{Name: "wave", Text: "raises a hand", Seconds: 3}}}
+	if m, err := edit("knight", wave, false); err != nil || m.Credits != 30 || !strings.Contains(f.edits[len(f.edits)-1], `"motion of text_to_motion-5","motion_source":"user_generated"`) {
+		t.Errorf("wave: %+v %v %v", m, err, f.edits)
+	}
+	if m, err := edit("archer", wave, false); err != nil || m.Credits != 30 { // skeleton and retarget
+		t.Errorf("wave of another: %+v %v", m, err)
+	}
+	// What is wrong costs nothing and is not even noted.
+	made, before := len(f.edits), spentNow()
+	for _, e := range []Edit{{}, {Rig: "biped", Moves: []Move{{Name: "moonwalk"}}}, {Parts: "simple", Rig: "biped"}, {Moves: []Move{{Name: "walk"}}}, {Fill: true}, {LowPoly: 3}, {Rig: "chair"},
+		{Rig: "biped", Moves: []Move{{Name: "walk"}, {Name: "Walk"}}}, {Rig: "quadruped", Moves: []Move{{Name: "x", Text: "barks", Seconds: 2}}}, {Rig: "biped", Moves: []Move{{Name: "x", Text: "waits", Seconds: 60}}}} {
+		if _, err := edit("knight", e, false); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%+v: %v", e, err)
+		}
+	}
+	if _, err := edit("knight", Edit{Rig: "biped", Moves: []Move{{Name: "moonwalk"}}}, false); err == nil || !strings.Contains(err.Error(), "walk, idle") {
+		t.Errorf("does not say what there is: %v", err)
+	}
+	if len(f.edits) != made || spentNow() != before {
+		t.Error("something was ordered")
+	}
+
+	// A step that fails is not paid for, the one before it is, and is kept.
+	f.breaks = "complete"
+	tank := Edit{Parts: "simple", Fill: true}
+	if m, err := edit("tank", tank, false); err != nil || m.State != Failed || !strings.Contains(m.Message, "fill") || spentNow() != before+40 {
+		t.Errorf("%+v %v, %d spent", m, err, spentNow()-before)
+	}
+	f.breaks = ""
+	if m, err := edit("tank", tank, false); err != nil || m.State != Done || m.Reused || m.Credits != 30 || spentNow() != before+70 {
+		t.Errorf("after a failure: %+v %v, %d spent", m, err, spentNow()-before)
+	}
+	// A connection that breaks while a step is ordered does not order it twice.
+	made, f.cut = len(f.edits), 2
+	if m, err := edit("tank", Edit{Parts: "simple", LowPoly: 9000}, false); err != nil || m.State != Done || m.Credits != 35 || len(f.edits) != made+1 {
+		t.Errorf("cut off: %+v %v %v", m, err, f.edits[made:])
+	}
+	if m, err := edit("tank", Edit{Parts: "simple"}, true); err != nil || m.Reused || m.Credits != 40 {
+		t.Errorf("all anew: %+v %v", m, err)
+	}
+
+	// The limit holds before anything leaves the house.
+	set.limit = spentNow() + 39
+	made = len(f.edits)
+	if _, err := edit("house", Edit{Parts: "simple"}, false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "40 credits") || len(f.edits) != made {
+		t.Errorf("over the limit: %v", err)
+	}
+	set.limit = 5000
+	// Galactus goes down during the upload: nothing was paid, so it is done anew.
+	e := Edit{Parts: "balanced"}
+	at := s.now()
+	steps := s.steps("p", "x", e)
+	down := Model{ID: "down", ProjectID: "p", Order: "o", State: Starting, Credits: 40, CreatedAt: at, Steps: steps}
+	before = spentNow()
+	if err := s.put(ctx, down); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.get(ctx, "p", "down"); err != nil || m.State != Failed || spentNow() != before {
+		t.Errorf("went down: %+v %v", m, err)
+	}
+	// An account without the tool pays nothing.
+	delete(f.schemas, "tripo_retarget_model")
+	if _, err := s.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	made = len(f.edits)
+	if _, err := edit("golem", walk, false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "no tool") || len(f.edits) != made || spentNow() != before {
+		t.Errorf("no such tool: %v", err)
+	}
+}

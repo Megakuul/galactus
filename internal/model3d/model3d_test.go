@@ -99,6 +99,9 @@ type studio struct {
 	refuse   string // answers orders with this tool error
 	noExport string // and exports with this
 	onlyOne  string // refuses orders with several pictures
+	edits    []string
+	exported string
+	breaks   string // the kind of task that fails
 	badWrap  bool   // exports begin and then fail
 	status   string
 	revoked  string
@@ -113,11 +116,20 @@ func newStudio(t *testing.T) *studio {
 		"tripo_image_to_model": `{"properties":{"image":{"$ref":"#/$defs/Image"},"model_version":{"anyOf":[{"enum":["v2.5-20250123","v3.5-20261108"]},{"type":"null"}]},
 			"options":{"type":"object","properties":{"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"texture_quality":{"enum":["standard","detailed"]},"geometry_quality":{"enum":["standard","detailed"]}}},
 			"face_limit":{"type":["integer","null"]},` + wantsID + `},"required":["image","idempotency_key"],"$defs":{"Image":{"type":"object","properties":{"object_key":{"type":"string"}}}}}`,
-		"tripo_multiview_to_model": `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
-		"tripo_get_model_task":     `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
-		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},"texture_packaging":{"enum":["zip","embedded"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
-		"tripo_get_model_export":   `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
-		"tripo_get_model_asset":    `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
+		"tripo_multiview_to_model":        `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
+		"tripo_get_model_task":            `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
+		"tripo_export_model":              `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},"texture_packaging":{"enum":["zip","embedded"]},"animations":{"type":"array"},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
+		"tripo_get_model_export":          `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
+		"tripo_create_model_upload_grant": `{"properties":{"format":{"enum":["glb","fbx"]},"size_bytes":{"type":"integer","maximum":104857600}},"required":["format","size_bytes"]}`,
+		"tripo_import_model":              `{"properties":{"resource_key":{"type":"string"},` + wantsID + `},"required":["idempotency_key","resource_key"]}`,
+		"tripo_segment_model":             `{"properties":{"source_model_id":{"type":"string"},"segmentation_granularity":{"enum":["simple","balanced","detailed"]},` + wantsID + `},"required":["idempotency_key","source_model_id","segmentation_granularity"]}`,
+		"tripo_complete_model":            `{"properties":{"source_model_id":{"type":"string"},"part_names":{"type":"array"},` + wantsID + `},"required":["idempotency_key","source_model_id"]}`,
+		"tripo_smart_low_poly_model":      `{"properties":{"source_model_id":{"type":"string"},"quad":{"type":"boolean"},"do_bake":{"type":"boolean"},"face_limit":{"type":"integer","minimum":500,"maximum":25000},` + wantsID + `},"required":["idempotency_key","source_model_id","quad","do_bake"]}`,
+		"tripo_rig_model":                 `{"properties":{"source_model_id":{"type":"string"},"topology":{"enum":["biped","quadruped"]},"spec":{"enum":["tripo"]},` + wantsID + `},"required":["idempotency_key","source_model_id","topology"]}`,
+		"tripo_text_to_motion":            `{"properties":{"segments":{"type":"array"},` + wantsID + `},"required":["idempotency_key","segments"]}`,
+		"tripo_retarget_model":            `{"properties":{"source_model_id":{"type":"string"},"motion_id":{"type":"string"},"motion_source":{"enum":["preset","user_generated"]},` + wantsID + `},"required":["idempotency_key","source_model_id","motion_id","motion_source"]}`,
+		"tripo_list_motion_presets":       `{"properties":{"topology":{"type":"string"},"page_size":{"type":"integer","maximum":50},"page_token":{"type":"string"}}}`,
+		"tripo_get_model_asset":           `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
 	}}
 	f.Server = httptest.NewServer(f)
 	t.Cleanup(f.Close)
@@ -138,7 +150,7 @@ func (f *studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			f.t.Error("the login went along with a file")
 		}
-		if r.Method == "PUT" && (r.Header.Get("X-Signed") != "yes" || r.Header.Get("Content-Type") != "image/jpeg") {
+		if r.Method == "PUT" && (r.Header.Get("X-Signed") != "yes" || r.Header.Get("Content-Type") != "image/jpeg" && !strings.Contains(p, "glb")) {
 			f.t.Errorf("upload without its headers: %v", r.Header)
 		}
 		io.WriteString(w, "file "+p)
@@ -214,8 +226,33 @@ func (f *studio) tool(name string, args map[string]any) any {
 		return obj{"isError": true, "content": []obj{{"type": "text", "text": s}}}
 	}
 	switch name {
-	case "tripo_create_image_upload_grant":
+	case "tripo_list_motion_presets":
+		if args["page_token"] == nil {
+			return is(obj{"presets": []obj{{"motion_id": "preset:biped:walk", "title": "Walk"}}, "next_page_token": "2"})
+		}
+		return is(obj{"presets": []obj{{"motion_id": "preset:biped:idle", "title": "Idle"}}})
+	case "tripo_import_model", "tripo_segment_model", "tripo_complete_model", "tripo_smart_low_poly_model", "tripo_rig_model", "tripo_text_to_motion", "tripo_retarget_model":
+		what := strings.TrimSuffix(strings.TrimPrefix(name, "tripo_"), "_model")
+		if f.refuse == what {
+			return fail(`{"code":"no","message":"not this one","retryable":false}`)
+		}
+		id := args["idempotency_key"].(string)
+		if f.byKey[id] == "" {
+			f.byKey[id] = fmt.Sprint(what, "-", len(f.byKey)+1)
+			delete(args, "idempotency_key")
+			b, _ := json.Marshal(args)
+			f.edits = append(f.edits, what+" "+string(b))
+		}
+		if f.cut > 0 {
+			f.cut--
+			panic(http.ErrAbortHandler)
+		}
+		return is(obj{"task": obj{"task_id": f.byKey[id], "status": "submit"}})
+	case "tripo_create_image_upload_grant", "tripo_create_model_upload_grant":
 		key := fmt.Sprint("obj-", args["size_bytes"])
+		if args["format"] != nil {
+			key, args["content_type"] = "glb-"+key, "application/octet-stream"
+		}
 		return is(obj{"upload_grant": obj{"upload_url": f.URL + "/files/" + key, "required_headers": obj{"X-Signed": "yes", "Content-Type": args["content_type"]}, "object_key": key}})
 	case "tripo_image_to_model", "tripo_multiview_to_model":
 		if f.refuse != "" {
@@ -237,6 +274,15 @@ func (f *studio) tool(name string, args map[string]any) any {
 		}
 		return obj{"content": []obj{{"type": "text", "text": `{"task":{"task_id":"` + f.byKey[id] + `","status":"submit"}}`}}}
 	case "tripo_get_model_task":
+		if task := args["task_id"].(string); strings.Contains(task, "-") {
+			if f.breaks != "" && strings.HasPrefix(task, f.breaks) {
+				return is(obj{"task": obj{"status": "fail"}})
+			}
+			if strings.HasPrefix(task, "text") {
+				return is(obj{"task": obj{"status": "success", "motion_id": "motion of " + task}})
+			}
+			return is(obj{"task": obj{"status": "success", "model_ids": []string{"m of " + task}}})
+		}
 		if args["task_id"] == "wrap" && f.badWrap {
 			f.wraps++
 			if f.wraps%2 == 1 {
@@ -256,6 +302,9 @@ func (f *studio) tool(name string, args map[string]any) any {
 			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj.","retryable":false,"category":"input"}`)
 		}
 		f.exports++
+		if args["animations"] != nil || strings.HasPrefix(args["source_model_id"].(string), "m of") {
+			f.exported = fmt.Sprint(args["source_model_id"], " ", args["animations"])
+		}
 		return is(obj{"task": obj{"task_id": "wrap"}})
 	case "tripo_get_model_export":
 		return is(obj{"export": obj{"download_url": f.URL + "/files/m.glb"}})

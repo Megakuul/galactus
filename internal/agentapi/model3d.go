@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -141,4 +142,49 @@ func (ss *session) handleModel3DTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, tools)
+}
+
+func (ss *session) handleModel3DEdit(w http.ResponseWriter, r *http.Request) {
+	svc := ss.models3D(w, r)
+	if svc == nil {
+		return
+	}
+	defer ss.enter()()
+	bad := func(msg string) { writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, msg) }
+	r.Body = http.MaxBytesReader(w, r.Body, wire.MaxModel3DFile+1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		bad("the model did not arrive: " + err.Error())
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	var e model3d.Edit
+	if err := json.Unmarshal([]byte(r.FormValue("edit")), &e); err != nil {
+		bad("edit: " + err.Error())
+		return
+	}
+	f, _, err := r.FormFile("model")
+	if err != nil {
+		bad("the model is missing: " + err.Error())
+		return
+	}
+	defer f.Close()
+	m, err := svc.StartEdit(r.Context(), ss.s.ProjectID, ss.s.ID, f, e, r.FormValue("again") == "true")
+	if err != nil {
+		writeModel3DErr(w, err)
+		return
+	}
+	ss.writeModel3D(w, svc, m)
+}
+
+func (ss *session) handleModel3DMoves(w http.ResponseWriter, r *http.Request) {
+	svc := ss.models3D(w, r)
+	if svc == nil {
+		return
+	}
+	all, err := svc.Motions(r.Context(), r.URL.Query().Get("rig"))
+	if err != nil {
+		writeModel3DErr(w, err)
+		return
+	}
+	writeJSON(w, all)
 }

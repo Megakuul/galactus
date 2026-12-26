@@ -192,7 +192,7 @@ func (a *app) cmdMake3D(args []string) int {
 	// repeated with --again, which would pay each time.
 	var m wire.Model3D
 	order := func() (err error) {
-		m, err = orderModel3D(ctx, c, mw.FormDataContentType(), form.Bytes())
+		m, err = orderModel3D(ctx, c, wire.PathModels3D, mw.FormDataContentType(), form.Bytes())
 		return err
 	}
 	if *again {
@@ -223,13 +223,20 @@ func (a *app) cmdMake3D(args []string) int {
 	if m.Note != "" {
 		fmt.Fprintf(a.stderr, "galactus: %s. Tell the user\n", m.Note)
 	}
+	return a.collect3D(ctx, c, "make3d", m, *out, target, cwd, *timeout, *asJSON)
+}
+
+// collect3D waits for a model that is ordered and puts it at target. Command
+// is the one that ordered it.
+func (a *app) collect3D(ctx context.Context, c *client, command string, m wire.Model3D, out, target, cwd string, timeout time.Duration, asJSON bool) int {
+	var err error
 	reused := m.Reused
 	for m.State == model3d.Running || m.State == model3d.Starting {
 		err := a.through(ctx, func() error {
 			return c.do(ctx, "GET", strings.Replace(wire.PathModel3D, "{id}", m.ID, 1), url.Values{"wait": {make3dPoll.String()}}, nil, &m)
 		})
 		if ctx.Err() != nil {
-			fmt.Fprintf(a.stderr, "galactus make3d: not finished after %s (%d %%). It goes on: run the same command later, which costs nothing more\n", *timeout, m.Percent)
+			fmt.Fprintf(a.stderr, "galactus "+command+": not finished after %s (%d %%). It goes on: run the same command later, which costs nothing more\n", timeout, m.Percent)
 			return wire.ExitUnavailable
 		}
 		if err != nil {
@@ -237,9 +244,9 @@ func (a *app) cmdMake3D(args []string) int {
 		}
 	}
 	if m.State != model3d.Done {
-		fmt.Fprintf(a.stderr, "galactus make3d: %s made no model: %s\n", m.Service, m.Message)
+		fmt.Fprintf(a.stderr, "galactus "+command+": %s made no model: %s\n", m.Service, m.Message)
 		if m.State == model3d.Failed {
-			fmt.Fprintln(a.stderr, "It was not charged. Try once more with a clearer picture of the object alone, or build it in code")
+			fmt.Fprintln(a.stderr, failed3D[command])
 		}
 		return wire.ExitUnavailable
 	}
@@ -251,16 +258,22 @@ func (a *app) cmdMake3D(args []string) int {
 		time.Sleep(make3dPause)
 	}
 	if err != nil {
-		fmt.Fprintf(a.stderr, "galactus make3d: the model is made but did not arrive: %v\nRun the same command again; it costs nothing more\n", err)
+		fmt.Fprintf(a.stderr, "galactus "+command+": the model is made but did not arrive: %v\nRun the same command again; it costs nothing more\n", err)
 		return wire.ExitUnavailable
 	}
 	preview := a.previewModel3D(ctx, c, m.ID, cwd, target)
 	fmt.Fprintf(a.stderr, "galactus: made by %s for %s: %d triangles, %d materials, %d textures, %s\n", m.Service, credits(m.Credits), info.Triangles, info.Materials, info.Textures, wire.FormatBytes(uint64(info.Size)))
+	if len(info.Parts) > 1 {
+		fmt.Fprintf(a.stderr, "galactus: %d parts: %s\n", len(info.Parts), strings.Join(info.Parts, ", "))
+	}
+	if info.Bones > 0 {
+		fmt.Fprintf(a.stderr, "galactus: a skeleton of %d bones, %d movements: %s\n", info.Bones, len(info.Moves), strings.Join(info.Moves, ", "))
+	}
 	if info.Textures == 0 {
 		fmt.Fprintln(a.stderr, "galactus: it has no textures; tell the user, or put your own on it")
 	}
 	if info.Packed {
-		fmt.Fprintf(a.stderr, "galactus: its geometry is packed (EXT_meshopt_compression). If Blender or your engine cannot open it: npx @gltf-transform/cli copy %s plain.glb\n", *out)
+		fmt.Fprintf(a.stderr, "galactus: its geometry is packed (EXT_meshopt_compression). If Blender or your engine cannot open it: npx @gltf-transform/cli copy %s plain.glb\n", out)
 	}
 	if info.Size > bigGLB {
 		fmt.Fprintln(a.stderr, "galactus: that is heavy for a repository (GitHub refuses files over 100 MB) and far too heavy for the web: make its textures smaller, e.g. with gltf-transform or Blender")
@@ -268,12 +281,19 @@ func (a *app) cmdMake3D(args []string) int {
 	if preview != "" {
 		fmt.Fprintf(a.stderr, "galactus: a picture of it to look at first: %s\n", preview)
 	}
-	if *asJSON {
-		return a.printJSON(map[string]any{"path": *out, "preview": preview, "service": m.Service, "note": m.Note, "credits": m.Credits, "reused": reused,
-			"triangles": info.Triangles, "materials": info.Materials, "textures": info.Textures, "size": info.Size, "meshopt": info.Packed})
+	if asJSON {
+		return a.printJSON(map[string]any{"path": out, "preview": preview, "service": m.Service, "note": m.Note, "credits": m.Credits, "reused": reused,
+			"triangles": info.Triangles, "materials": info.Materials, "textures": info.Textures, "size": info.Size, "meshopt": info.Packed,
+			"parts": info.Parts, "bones": info.Bones, "moves": info.Moves})
 	}
-	fmt.Fprintln(a.stdout, *out)
+	fmt.Fprintln(a.stdout, out)
 	return 0
+}
+
+// failed3D is what to do after the service has given up on a model.
+var failed3D = map[string]string{
+	"make3d": "It was not charged. Try once more with a clearer picture of the object alone, or build it in code",
+	"edit3d": "That step was not charged, and steps before it are kept: the same command pays only for what is missing. Try it once more at most, or do it in Blender or in code",
 }
 
 // make3dPause is how long to wait before asking again.
@@ -332,8 +352,8 @@ func viewFiles(dir string) map[string]string {
 	return out
 }
 
-func orderModel3D(ctx context.Context, c *client, contentType string, form []byte) (m wire.Model3D, err error) {
-	req, err := http.NewRequestWithContext(ctx, "POST", "http://galactus"+wire.PathModels3D, bytes.NewReader(form))
+func orderModel3D(ctx context.Context, c *client, path, contentType string, form []byte) (m wire.Model3D, err error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://galactus"+path, bytes.NewReader(form))
 	if err != nil {
 		return m, err
 	}
@@ -412,6 +432,9 @@ type glbInfo struct {
 	Triangles, Materials, Textures int
 	Size                           int64
 	Packed                         bool // needs a reader of meshopt compression
+	// Parts are the nodes with a mesh, Moves the animations.
+	Parts, Moves []string
+	Bones        int
 }
 
 // readGLB checks that r is a whole glTF 2.0 binary with a mesh and says what
@@ -431,6 +454,16 @@ func readGLB(r io.ReaderAt, size int64) (glbInfo, error) {
 		return info, err
 	}
 	var doc struct {
+		Nodes []struct {
+			Name string `json:"name"`
+			Mesh *int   `json:"mesh"`
+		} `json:"nodes"`
+		Skins []struct {
+			Joints []int `json:"joints"`
+		} `json:"skins"`
+		Animations []struct {
+			Name string `json:"name"`
+		} `json:"animations"`
 		Meshes []struct {
 			Primitives []struct {
 				Attributes map[string]int `json:"attributes"`
@@ -450,6 +483,17 @@ func readGLB(r io.ReaderAt, size int64) (glbInfo, error) {
 	}
 	info.Packed = slices.Contains(doc.Needs, "EXT_meshopt_compression")
 	info.Materials, info.Textures = len(doc.Materials), len(doc.Images)
+	for _, n := range doc.Nodes {
+		if n.Mesh != nil {
+			info.Parts = append(info.Parts, n.Name)
+		}
+	}
+	for _, s := range doc.Skins {
+		info.Bones = max(info.Bones, len(s.Joints))
+	}
+	for _, m := range doc.Animations {
+		info.Moves = append(info.Moves, m.Name)
+	}
 	for _, m := range doc.Meshes {
 		for _, p := range m.Primitives {
 			i, ok := p.Attributes["POSITION"]
