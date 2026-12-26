@@ -15,7 +15,8 @@ and why something is as it is to `DECISIONS.md`.
   none on the morning of 2026-12-25, because its disk was full.
 - **Cluster:** one with three real servers; a real project is deployed on it.
 - **Deployed projects follow their default branch** by themselves, and sessions make no
-  preview links any more (D159). Tested with fake servers; not yet seen on `hetzer`.
+  preview links any more (D159). Seen on `hetzer` on 2026-12-26: Claw
+  caught up with `main`. Updates that fail were tested with fake servers only.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
 

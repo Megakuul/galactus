@@ -840,8 +840,8 @@ make3d` and the limit in Settings > Integrations, with the recommended service
 (Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
-[b] Log in with Tripo and its MCP server (D158), against a stand-in. [ ] The owner logs in. [ ] The first
-real order, with what Tripo's tools are really called. [x] The tank Opus built in code from one
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logs in. Seen 2026-12-26. [b] The first
+real order, with what Tripo's tools are really called (made; its file was refused because of a wrong argument). [x] The tank Opus built in code from one
 picture, handed over with the comparison. Seen 2026-12-26. [ ] Tripo's tank beside it.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
@@ -868,7 +868,9 @@ lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
 ### Asked 2026-12-25 (updates of main, no previews)
 Updates to main must update the running application, and preview.deterministi.cc must not be used anymore. [...] The live system "hetzer" still runs commit 8abfffe from 2026-12-25, although main has moved on several times since. Sessions instead start a preview on preview.deterministi.cc and hand out that link, so the user tried an old version and thought that nothing had been fixed. Wanted: Every update to main automatically updates the application wherever it is already deployed (for Claw: the service `claw` on hetzer), without anyone running `galactus deploy hetzer` by hand. Sessions no longer create or hand out preview.deterministi.cc links. When they report finished work, they point to the deployed application. This is about how Galactus, the control plane, handles delivery and deployment, for every project and not only Claw.
 
-**Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
+**Audit:** [x] Both (D159). Seen 2026-12-26: the owner
+confirmed that Claw on `hetzer` runs the newest commit of `main`; `galactus preview` made
+nothing on the real server. [ ] Claw's own `docs/STATUS.md` still says that the user
 deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
 
@@ -930,3 +932,10 @@ like text (D176). [b] Orders in a repository block nobody: agents are warned, ad
 get a report. [b] Measured on examples written by others, see `docs/VERIFIED.md`. [ ] Not read:
 videos, HEIC pictures, archives with a password, other branches, installed packages, web
 pages. [ ] Not seen on the real server yet.
+
+### Written down as an idea, started 2026-12-26 (more of Tripo)
+"Let agents use more of Tripo than turning a picture into a textured 3D model: split a model into parts, simplify its mesh for games, add a skeleton, and apply movements." Only what the logged-in account really can and what gives good results, tried once each ("Leave out what gives poor results and tell the user why"); a step only when the object needs it, code where code is better; within the monthly limit, never paid twice; the result a file such as GLB "with the parts and movements in it".
+
+**Audit:** [x] The owner logged in. Seen 2026-12-26. [b] The login asks for `asset:edit` too: without
+it Tripo shows none of the tools for this. [ ] The owner logs in once more. [ ] Each step
+tried. [ ] The command. `galactus shrink3d` (D175) simplifies already, without credits.

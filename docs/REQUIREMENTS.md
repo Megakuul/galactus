@@ -963,7 +963,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   on; a rollback stands until the next commit (D159).
 - **Proof:** Ship to a project that runs on `hetzer`: minutes later its address
   shows the new version, and nobody deployed.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes, Claw on
+  `hetzer`, 2026-12-26; a failed update and a rollback no.
 
 ### R10.5 Who did what
 
