@@ -360,7 +360,7 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 	mention := true
 	switch st {
 	case core.SessionIdle:
-		line, mention = "-# waiting for you", false
+		line, mention = "-# Turn finished.", false
 	case core.SessionFailed:
 		line = "❌ **Session failed**"
 		if detail != "" {

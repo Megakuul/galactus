@@ -40,11 +40,13 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
   const stands = d.followUps && new Map(d.followUps.map((f) => [f.session_id, f]));
   const accounts = new Map((d.accounts || []).map((a) => [a.id, a]));
   for (const s of d.sessions || []) {
-    if (s.state !== 'failed' && s.state !== 'limited') continue;
     const f = stands && stands.get(s.id);
+    const stopped = s.state === 'failed' || s.state === 'limited';
+    // One at rest is listed when something is left that it cannot do.
+    if (!stopped && !(f && f.needs_user && s.state === 'idle')) continue;
     if (stands ? !(f && f.needs_user) : s.state === 'limited') continue;
     const account = accounts.get(s.account_id);
-    needs.push({ kind: s.state, key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, reason: (f && f.reason) || '',
+    needs.push({ kind: stopped ? s.state : 'stuck', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, reason: (f && f.reason) || '',
       // It goes on once somebody has logged in, which is a need of its own.
       login: account && needsLogin(account) ? account.id : '', rank: s.state === 'failed' ? 1 : 2 });
   }

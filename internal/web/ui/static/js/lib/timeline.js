@@ -471,7 +471,7 @@ export function activity(tl, state) {
   if (state === 'paused') return { text: 'Paused', tone: 'muted' };
   if (state === 'failed') return { text: 'Stopped with an error', tone: 'danger' };
   if (state === 'closed') return { text: 'Closed', tone: 'muted' };
-  if (state !== 'running') return { text: 'Waiting for your next message', tone: 'muted' };
+  if (state !== 'running') return { text: 'Turn finished', tone: 'muted' };
   if (tl.pausing) return { text: 'Pausing: writing down where it is', tone: 'live' };
   if (tl.stream.text) return { text: 'Writing a reply', tone: 'live' };
   const running = tl.running();

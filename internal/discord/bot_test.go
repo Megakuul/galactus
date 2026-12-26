@@ -710,7 +710,7 @@ func TestTurnPostsFinalTextOnly(t *testing.T) {
 	if strings.Contains(all, "look around") || strings.Contains(all, "Bash") {
 		t.Fatalf("narration or tool calls posted: %q", all)
 	}
-	if strings.Count(all, "the rocket flies") != 1 || strings.Count(all, "waiting for you") != 1 {
+	if strings.Count(all, "the rocket flies") != 1 || strings.Count(all, "Turn finished") != 1 {
 		t.Fatalf("posts = %q", posts)
 	}
 
@@ -812,7 +812,7 @@ func TestLongTurnIsAttachedAsFile(t *testing.T) {
 	if strings.Count(m.Content, "```")%2 != 0 {
 		t.Fatalf("unbalanced fences in %q", m.Content)
 	}
-	if !strings.HasPrefix(m.Content, "Here:\n```go\nfmt.Println") || !strings.Contains(m.Content, "reply.md") || !strings.Contains(m.Content, "waiting for you") {
+	if !strings.HasPrefix(m.Content, "Here:\n```go\nfmt.Println") || !strings.Contains(m.Content, "reply.md") || !strings.Contains(m.Content, "Turn finished") {
 		t.Fatalf("content = %q", m.Content)
 	}
 	if m.Files["reply.md"] != text {

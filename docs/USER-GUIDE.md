@@ -610,7 +610,7 @@ jobs, previews, artifacts and open questions.
   its Discord thread, and it goes on. **Start a follow-up session**
   starts a new one on the same project.
 
-States: **running**, **idle** (waiting for you), **waiting** (blocked on a
+States: **running**, **idle** (its turn is over; if it needs you, Home says so), **waiting** (blocked on a
 question), **limited** (section 2), **paused** (until you resume it),
 **failed** (send a message to try
 again), **closed**. A turn that produces nothing for 30 minutes is reported
@@ -683,8 +683,10 @@ gets stuck unnoticed:
 
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. Antigravity's provider does not allow turns nobody asked for, so there
-you only get the question, also when it stopped with work not delivered. With the
-checks switched off, a session that ended with a question to you still files it. The checks use allowance of the session's account.
+you only get the question, also when it stopped with work not delivered. A question an
+agent only wrote down reaches you in any case: Galactus files it itself when no
+check is due soon (the checks or the account are switched off, the account is at
+its limit) or when the agent calls itself done all the same. The checks use allowance of the session's account.
 **Settings > Follow-up** switches them off, changes the wait and lists what is
 open; the side panel of a session says what happens next with it.
 
@@ -771,8 +773,8 @@ in the UI or on Discord unblocks it.
 
 **Home > Needs you** holds only what nobody else can settle, each with what you
 have to do: open questions, lost logins, a lost server whose services wait, and
-failures Galactus cannot get over by itself (a session whose account was
-switched off, a failed deployment no agent is working on). Finished turns,
+failures Galactus cannot get over by itself (a session with work left
+whose account was switched off, a failed deployment no agent is working on). Finished turns,
 sessions that are tried again and usage limits that lift are not there. The
 number on the Home tab, **Agents > Needs you**, notifications and mentions on
 Discord follow the same rule. What was finished is under **While you were away**

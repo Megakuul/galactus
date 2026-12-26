@@ -108,7 +108,7 @@ function sessionLine(s) {
 const fixPrompt = (d) => `The deployment of ${shortCommit(d.commit) || 'the last commit'} to the cluster "${data.clusterName(d.cluster_id)}" failed${d.error ? `: ${d.error}` : '.'}\n\nFind the cause, fix it and ship it, until the deployment is live.`;
 
 /** What a session that stopped needs, in one or two sentences. */
-const stopText = (n) => (n.kind === 'limited' ? `${n.reason ? `It waits for you: ${n.reason}.` : 'It waits for you.'} Go on now, or hand it off to another account.`
+const stopText = (n) => (n.kind === 'stuck' ? `It cannot go on: ${n.reason}. Set that right, hand it off to another account, or close it if you no longer need it.` : n.kind === 'limited' ? `${n.reason ? `It waits for you: ${n.reason}.` : 'It waits for you.'} Go on now, or hand it off to another account.`
   : `${n.reason ? `Galactus cannot go on by itself: ${n.reason}.` : 'Galactus cannot go on by itself.'} Set that right and try again, or hand it off to another account.`);
 
 function needCard(n, ctx) {
@@ -160,7 +160,7 @@ function needCard(n, ctx) {
         button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen({ id: `d:${d.id}`, updated_at: d.ended_at }) })));
   }
   const tone = n.kind === 'failed' ? 'danger' : 'warning';
-  const what = n.kind === 'failed' ? 'Session failed' : 'Usage limit';
+  const what = { failed: 'Session failed', stuck: 'Session stuck' }[n.kind] || 'Usage limit';
   const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', href: `/sessions/${s.id}` }));
   const other = n.kind === 'limited' ? free.value[s.id] : null;
   if (n.kind === 'limited') {

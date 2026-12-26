@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,9 @@ import (
 //   - one that built without some pictures, because the quota was used up or
 //     Google had no capacity, is told to make them once that is possible
 //     (pictures.go),
+//   - one that ended with a question it did not file gets it filed by Galactus
+//     when no check has it done soon: its account is switched off or at a
+//     limit, or it calls itself done all the same (decision D166),
 //   - and one that is still not done after maxFollowUps checks, or after all
 //     these tries, gets a question filed in its name, so that the user hears
 //     of it.
@@ -59,6 +63,10 @@ const (
 	// maxChecking is how many sessions are checked at a time: each is an
 	// agent process on the control plane.
 	maxChecking = 2
+
+	// askSoon is how long a question an agent only wrote down may wait for the
+	// check that has it filed. Later than that Galactus files it itself.
+	askSoon = 30 * time.Minute
 
 	followGoOn  = "Go on"
 	followLeave = "Leave it as it is"
@@ -108,6 +116,7 @@ type followPast struct {
 	// undelivered is the work Galactus sees that is not delivered, "" if there
 	// is none or nobody needs to know.
 	undelivered string
+	looked      bool // undelivered was looked for
 	// unchecked is why "done" does not count yet: nobody but the agent itself
 	// has checked the work (work.go).
 	unchecked string
@@ -190,7 +199,7 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	p = readFollowPast(events)
 	p.at = s.UpdatedAt
 	if pol, ok := usageprobe.PolicyFor(s.Agent); p.verdict == verdictDone || ok && !pol.Background {
-		p.undelivered = m.undelivered(ctx, s)
+		p.undelivered, p.looked = m.undelivered(ctx, s), true
 	}
 	if p.verdict == verdictDone {
 		meta, err := m.loadMeta(ctx, s.ID)
@@ -209,11 +218,43 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 }
 
 // asksSomething reports whether a message ends with a question to the user.
-func asksSomething(text string) bool { return strings.Contains(lastParagraph(text), "?") }
+func asksSomething(text string) bool { return closingQuestion(text) != "" }
 
-func lastParagraph(text string) string {
-	text = strings.TrimSpace(text)
-	return strings.TrimSpace(text[strings.LastIndex(text, "\n\n")+1:])
+var (
+	// A question mark inside of an address is none.
+	questionMark = regexp.MustCompile(`\?($|[^\w=&/%])`)
+	listLine     = regexp.MustCompile(`^\s*([-*+•]|\(?\w{1,2}[.):])\s`)
+)
+
+// closingQuestion is the question a message ends with, with the choices listed
+// below it, or "". The verdict of a check is no part of what is said.
+func closingQuestion(text string) string {
+	var paragraphs []string
+	open := false
+	for line := range strings.Lines(text) {
+		line = strings.TrimRight(line, " \t\r\n")
+		if _, _, verdict := parseVerdict(line); verdict || strings.Trim(line, " \t-*_") == "" {
+			open = false
+			continue
+		}
+		if open {
+			paragraphs[len(paragraphs)-1] += "\n" + line
+		} else {
+			paragraphs = append(paragraphs, line)
+		}
+		open = true
+	}
+	for i := len(paragraphs) - 1; i >= 0; i-- {
+		if questionMark.MatchString(paragraphs[i]) {
+			return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n"))
+		}
+		for line := range strings.Lines(paragraphs[i]) {
+			if !listLine.MatchString(line) {
+				return ""
+			}
+		}
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------- settings
@@ -338,15 +379,87 @@ type standing struct {
 	// unasked: it is not told to check itself, by a setting or its provider's
 	// terms, and not because something is wrong with it.
 	unasked bool
+	// halted: the user it works for or its project is out of use, or the user
+	// stopped it. Nobody is asked anything about it.
+	halted bool
+	// stuck: its account cannot go on until the user does something.
+	stuck bool
 }
 
 // standing says where a session is, with the pictures it still waits for.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st, err := m.standingWork(ctx, v, s, set, since)
-	if err != nil || st.State == "" || st.State == core.FollowUpOff || !set.Enabled || st.rec.Left {
+	if err != nil || st.State == "" || st.rec.Left {
 		return st, err
 	}
-	return m.standingPictures(ctx, s, st, time.Now())
+	now := time.Now()
+	if st.State != core.FollowUpOff && set.Enabled {
+		if st, err = m.standingPictures(ctx, s, st, now); err != nil {
+			return st, err
+		}
+	}
+	if st.wroteQuestion(s, now) {
+		// The user has to hear of a decision it only wrote down, whatever
+		// becomes of the session.
+		last := s.UpdatedAt
+		if st.rec.At.After(last) {
+			last = st.rec.At
+		}
+		st.State, st.act, st.Reason = core.FollowUpScheduled, followTell, "you are asked what it wants to know"
+		st.At = last.Add(time.Duration(set.WaitMinutes) * time.Minute)
+		return st, nil
+	}
+	if st.stuck && st.open == 0 && s.State != core.SessionFailed {
+		m.needsUser(ctx, s, &st)
+	}
+	return st, nil
+}
+
+// wroteQuestion reports whether its last message ends with a question that is
+// not filed and that no check is going to have filed soon.
+func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
+	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
+		s.State == core.SessionFailed || st.past.failure != "" || !asksSomething(st.past.said) {
+		return false
+	}
+	switch st.act {
+	case followNothing:
+		return st.State == core.FollowUpDone || st.State == core.FollowUpOff
+	case followPictures:
+		return true
+	case followCheck:
+		return st.At.Sub(now) > askSoon
+	}
+	return false
+}
+
+// needsUser marks a session at rest whose account cannot go on, if something
+// of what was asked for is still to come.
+func (m *Manager) needsUser(ctx context.Context, s core.Session, st *standing) {
+	if !st.past.looked {
+		st.past.undelivered, st.past.looked = m.undelivered(ctx, s), true
+		m.follow.pastMu.Lock()
+		if p, ok := m.follow.pasts[s.ID]; ok && p.at.Equal(st.past.at) {
+			m.follow.pasts[s.ID] = st.past
+		}
+		m.follow.pastMu.Unlock()
+	}
+	switch {
+	case len(st.answers) > 0:
+		st.Reason += ", so your answer does not reach it"
+	case st.past.failure != "":
+		st.Reason += ", and its last turn was cut off"
+	case st.past.undelivered != "":
+		st.Reason += ", and its work is not delivered: " + clip(st.past.undelivered, 200)
+	case !st.rec.At.IsZero() && st.past.judged.After(st.rec.At) && st.past.verdict != verdictDone:
+		st.Reason += ", and it is not done"
+		if st.past.left != "" {
+			st.Reason += ": " + clip(st.past.left, 200)
+		}
+	default:
+		return // nothing is known to be left
+	}
+	st.NeedsUser = true
 }
 
 // standingWork decides from everything but git; State is empty for a session
@@ -413,15 +526,10 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		st.State, st.Reason = core.FollowUpDone, "you left it as it is"
 		return st, nil
 	case st.past.stopped:
+		st.halted = true
 		return off("its last turn was stopped")
 	case !set.Enabled:
 		st.unasked = true
-		// A decision it only wrote down has to reach the user all the same.
-		if s.State == core.SessionIdle && st.past.failure == "" && st.open == 0 && st.rec.Question == "" && asksSomething(st.past.said) {
-			st.State, st.act, st.Reason = core.FollowUpScheduled, followTell, "you are asked what it wants to know"
-			st.At = s.UpdatedAt.Add(time.Duration(set.WaitMinutes) * time.Minute)
-			return st, nil
-		}
 		return off("checking sessions is switched off")
 	}
 	failed := s.State == core.SessionFailed || st.past.failure != ""
@@ -520,17 +628,25 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 		st.State, st.Reason, st.At, st.act = core.FollowUpOff, reason, time.Time{}, followNothing
 		return st, nil
 	}
-	if err := m.mayContinue(ctx, s); err != nil {
-		return off(err.Error())
-	}
 	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		st.halted = true
 		return off("the user it works for is blocked or disabled")
+	}
+	if err := m.mayContinue(ctx, s); err != nil {
+		p, perr := m.deps.Projects.Get(ctx, s.ProjectID)
+		st.halted = perr == nil && p.Archived
+		st.stuck = !st.halted
+		if perr == nil && errors.Is(err, core.ErrNotFound) {
+			return off("its account was removed")
+		}
+		return off(err.Error())
 	}
 	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
 	if err != nil {
 		return st, err
 	}
 	if meta.AwaitLogin || (a.NeedsLogin && !answer) {
+		st.stuck = true
 		return off("its account needs a login")
 	}
 	if until := meta.waitsUntil(a, time.Now()); until.After(st.At) {
@@ -561,6 +677,9 @@ func (m *Manager) followed(ctx context.Context, v survey, s core.Session, meta s
 	case core.FollowUpDone:
 		return false, !st.rec.Left && st.past.undelivered == "", nil
 	case core.FollowUpOff:
+		if st.NeedsUser {
+			return true, false, nil // once the user has seen to its account
+		}
 		// Nobody asks it whether it is done (Antigravity, or switched off),
 		// but the agent that checked its work before the delivery said so.
 		if !st.unasked || asksSomething(st.past.said) || !meta.Work.passed() {
@@ -929,8 +1048,8 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 			}
 		}
 	}
-	if asksSomething(st.past.said) {
-		out = append(out, "Your last message ended with a question. If the user has to decide it, file it now: "+clip(lastParagraph(st.past.said), 500))
+	if q := closingQuestion(st.past.said); q != "" {
+		out = append(out, "Your last message ended with a question. If the user has to decide it, file it now: "+clip(q, 500))
 	}
 	if st.open > 0 {
 		out = append(out, fmt.Sprintf("Questions the user has not answered yet: %d (`galactus questions`)", st.open))
@@ -1004,12 +1123,21 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 		why = "its last words were:\n\n" + string(said)
 	}
 	text := fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title)
-	if st.rec.Rounds == 0 && st.past.failure == "" && asksSomething(st.past.said) {
+	details := told + why
+	if q := closingQuestion(st.past.said); q != "" && st.past.failure == "" {
 		text = fmt.Sprintf("The session %q ended with a question to you. What do you answer?", s.Title)
+		said := []rune(strings.TrimSpace(st.past.said))
+		if n := max(1000, len([]rune(q))+200); len(said) > n {
+			said = append([]rune("…"), said[len(said)-n:]...)
+		}
+		details = "Its last words were:\n\n" + string(said)
+		if st.past.undelivered != "" {
+			details += "\n\nIts work is not delivered: " + clip(st.past.undelivered, 1000)
+		}
 	}
 	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave}, Recommended: followGoOn,
 		Text:    text,
-		Details: told + why + "\n\nYour answer is sent to the session."})
+		Details: details + "\n\nYour answer is sent to the session."})
 	if err != nil {
 		return err
 	}

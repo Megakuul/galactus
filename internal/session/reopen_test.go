@@ -260,3 +260,138 @@ func TestQuestionInTextWithoutChecks(t *testing.T) {
 		t.Error("checked although that is off")
 	}
 }
+
+func (h *harness) changeAccount(id string, f func(a *core.Account)) {
+	h.accounts.mu.Lock()
+	defer h.accounts.mu.Unlock()
+	a := h.accounts.accounts[id]
+	f(&a)
+	h.accounts.accounts[id] = a
+}
+
+func (h *harness) followOf(id string) core.FollowUp {
+	h.t.Helper()
+	st, err := h.m.FollowUpStatus(ctx)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	for _, f := range st.Sessions {
+		if f.SessionID == id {
+			return f
+		}
+	}
+	return core.FollowUp{}
+}
+
+// wantAsked checks that exactly the question the session wrote down is open.
+func (h *harness) wantAsked(id, text string) core.Question {
+	h.t.Helper()
+	open, _ := h.inbox.Open(ctx, "p1")
+	if len(open) != 1 || open[0].SessionID != id || !strings.Contains(open[0].Text, "a question to you") || !strings.Contains(open[0].Details, text) {
+		h.t.Fatalf("questions: %+v\n%s", open, h.dump(id))
+	}
+	return open[0]
+}
+
+// A check that says "done" below a question does not lose the question.
+func TestQuestionBesideDone(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("Built both. Which logo should go live?\n\n- A\n- B\n\nRequirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Which logo")
+	h.waitState(s.ID, core.SessionIdle)
+	h.deliver(s.ID)
+	h.age(s.ID, month)
+	h.m.forgetFollowPast(s.ID)
+	h.wantKept(s.ID, "still checked")
+	h.follow(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	q := h.wantAsked(s.ID, "Which logo should go live?")
+	h.age(s.ID, month)
+	h.sweep()
+	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionIdle {
+		t.Errorf("closed with an open question: %s", got.State)
+	}
+	h.finds("Requirements: done")
+	h.inbox.answer(q.ID, true)
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "Answer: that one")
+}
+
+// Nor does an account that is switched off or at a limit for days.
+func TestQuestionWithoutAnAbleAccount(t *testing.T) {
+	for name, change := range map[string]func(a *core.Account){
+		"disabled": func(a *core.Account) { a.Disabled = true },
+		"login":    func(a *core.Account) { a.NeedsLogin = true },
+		"weekly":   func(a *core.Account) { a.Usage.LimitedUntil = time.Now().Add(5 * 24 * time.Hour) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			h.followUps()
+			s := h.rested("say:Which_logo?")
+			h.changeAccount(s.AccountID, change)
+			h.follow(s.ID, core.SessionIdle)
+			h.follow(s.ID, core.SessionIdle)
+			q := h.wantAsked(s.ID, "Which logo?")
+			if h.checks(s.ID) != 0 {
+				t.Error("checked")
+			}
+			if f := h.followOf(s.ID); f.NeedsUser {
+				t.Errorf("listed beside its question: %+v", f)
+			}
+			if name != "disabled" {
+				return
+			}
+			// The answer cannot reach it: that is the user's to settle.
+			h.inbox.answer(q.ID, true)
+			if f := h.followOf(s.ID); !f.NeedsUser || !strings.Contains(f.Reason, "disabled, so your answer") {
+				t.Errorf("stands at %+v", f)
+			}
+			h.deliver(s.ID)
+			h.age(s.ID, month)
+			h.wantKept(s.ID, "still checked")
+			h.changeAccount(s.AccountID, func(a *core.Account) { a.Disabled = false })
+			h.follow(s.ID, core.SessionIdle)
+			h.waitEvent(s.ID, 0, core.EventUser, "Answer: that one")
+		})
+	}
+}
+
+// A session at rest on an account that is switched off is listed only when
+// something is left to do.
+func TestStuckAtRest(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:Built.")
+	h.changeAccount(s.AccountID, func(a *core.Account) { a.Disabled = true })
+	if f := h.followOf(s.ID); f.State != core.FollowUpOff || f.NeedsUser {
+		t.Errorf("nothing is left, but: %+v", f)
+	}
+	h.m.forgetFollowPast(s.ID)
+	h.projects.mu.Lock()
+	h.projects.unsaved[s.ID] = true
+	h.projects.mu.Unlock()
+	if f := h.followOf(s.ID); !f.NeedsUser || !strings.Contains(f.Reason, "not delivered") {
+		t.Errorf("its work is not delivered: %+v", f)
+	}
+}
+
+func TestClosingQuestion(t *testing.T) {
+	for text, want := range map[string]string{
+		"Built.":                                 "",
+		"Which one?":                             "Which one?",
+		"Why? Because.\n\nBuilt.":                "",
+		"Both work.\n\nA or B?\n\n1. A\n2. B":    "A or B?\n\n1. A\n2. B",
+		"A or B?\n**Requirements: done**":        "A or B?",
+		"A or B?\r\n\r\nRequirements: open - x?": "A or B?",
+		"See http://x.test/a?b=c":                "",
+		"Requirements: done":                     "",
+		"":                                       "",
+	} {
+		if got := closingQuestion(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}

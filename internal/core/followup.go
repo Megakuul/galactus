@@ -48,8 +48,8 @@ type FollowUp struct {
 	State     FollowUpState `json:"state"`
 	Reason    string        `json:"reason,omitempty"`
 	At        time.Time     `json:"at,omitzero"`
-	// NeedsUser: it failed or waits at a limit, and Galactus cannot get it
-	// going again by itself; Reason says why. Only the user can.
+	// NeedsUser: it failed, waits at a limit or has something left to do, and
+	// Galactus cannot get it going again by itself; Reason says why. Only the user can.
 	NeedsUser bool `json:"needs_user,omitempty"`
 }
 

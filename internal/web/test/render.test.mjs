@@ -131,6 +131,12 @@ test('overview: needs and digest', () => {
   assert.deepEqual(keys(stands()), ['q:q1', 'm:m1', 't:disk/main', 'a:c', 'd:d1', 't:backup/state']);
   assert.deepEqual(keys(stands('s3', 's5')), ['q:q1', 'm:m1', 't:disk/main', 'a:c', 'd:d1', 't:backup/state', 's:s3', 's:s5']);
   assert.equal(needsOf({ ...d, ...stands('s3') }, { now }).at(-1).reason, 'its account is disabled');
+  // One at rest is listed only while something is left that it cannot do.
+  const rest = { ...stands(), sessions: [{ id: 's8', state: 'idle', updated_at: t(1) }] };
+  rest.followUps = [{ session_id: 's8', state: 'off', reason: 'its account is disabled' }];
+  assert.ok(!keys(rest).includes('s:s8'));
+  rest.followUps[0].needs_user = true;
+  assert.equal(needsOf({ ...d, ...rest }, { now }).find((n) => n.key === 's:s8').kind, 'stuck');
   // Nobody can say how it stands: a failure is shown rather than hidden.
   assert.deepEqual(keys({ followUps: null }), ['q:q1', 'm:m1', 't:disk/main', 'a:c', 'd:d1', 't:backup/state', 's:s3']);
   // The agent that shipped what failed is at work on it, unless a secret is missing.

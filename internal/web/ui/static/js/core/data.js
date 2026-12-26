@@ -144,6 +144,7 @@ export const needNeeds = () => Promise.all([need('projects', 'questions', 'accou
 
 // Whether a session that stopped goes on by itself is the server's to say. It
 // is asked again when that may have changed.
+const cannotGoOn = (s) => { const a = s && accounts.get(s.account_id); return !!a && (a.disabled || a.needs_login); };
 let stuckTimer = null;
 function recheckStuck() {
   if (stuckTimer || !followUps.value) return;
@@ -474,7 +475,7 @@ sse.on('session.state', (s) => {
   // Closed, stopped for a blocked user, or continued by another session.
   if (prev ? prev.state !== s.state && (s.state === 'closed' || questions.value.some((q) => q.session_id === s.id)) : s.handoff_from) recheckQuestions();
   if (!prev || prev.state === s.state) return;
-  if ([s.state, prev.state].some((x) => x === 'failed' || x === 'limited')) recheckStuck();
+  if ([s.state, prev.state].some((x) => x === 'failed' || x === 'limited') || (s.state === 'idle' && cannotGoOn(s))) recheckStuck();
   const title = sessionTitle(s);
   const url = `/sessions/${s.id}`;
   if (s.state === 'idle' && prev.state === 'running') notify({ id: `turn:${s.id}:${s.updated_at}`, kind: 'session', title: 'Turn finished', body: title, url, tone: 'ok' });
@@ -484,6 +485,7 @@ sse.on('question', (q) => {
   if (q.answered) {
     answers.set(q.id, Object.assign(answers.get(q.id) || {}, { question: q, text: q.answer, confirmed: true }));
     questions.remove(q.id);
+    if (cannotGoOn(sessions.get(q.session_id))) recheckStuck(); // the answer does not reach it
     return;
   }
   if (!isOpen(q)) return;
