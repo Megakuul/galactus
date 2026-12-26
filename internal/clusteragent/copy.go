@@ -1050,31 +1050,51 @@ func walk(dir string, f func(root *os.Root, e entry) error) error {
 		return err
 	}
 	defer root.Close()
-	return fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && p != "." {
+	return visit(root, ".", f)
+}
+
+// visit is walk from p on. It is not fs.WalkDir, which refuses names that are
+// not UTF-8.
+func visit(root *os.Root, p string, f func(root *os.Root, e entry) error) error {
+	gone := func(err error) bool { return errors.Is(err, fs.ErrNotExist) && p != "." }
+	st, err := root.Lstat(p)
+	if gone(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	sys := st.Sys().(*syscall.Stat_t)
+	e := entry{Path: p, Mode: uint32(sys.Mode), UID: sys.Uid, GID: sys.Gid}
+	switch e.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+		e.Size = st.Size()
+	case unix.S_IFLNK:
+		if e.Link, err = root.Readlink(p); err != nil {
 			return nil
-		} else if err != nil {
+		}
+	case unix.S_IFDIR:
+	default:
+		return nil
+	}
+	if err := f(root, e); err != nil || !e.dir() {
+		return err
+	}
+	d, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
+	if gone(err) || errors.Is(err, syscall.ENOTDIR) {
+		return nil // removed or replaced meanwhile
+	} else if err != nil {
+		return err
+	}
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	if err != nil && !gone(err) {
+		return err
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		if err := visit(root, filepath.Join(p, n), f); err != nil {
 			return err
 		}
-		st, err := root.Lstat(p)
-		if errors.Is(err, fs.ErrNotExist) && p != "." {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		sys := st.Sys().(*syscall.Stat_t)
-		e := entry{Path: p, Mode: uint32(sys.Mode), UID: sys.Uid, GID: sys.Gid}
-		switch e.Mode & unix.S_IFMT {
-		case unix.S_IFREG:
-			e.Size = st.Size()
-		case unix.S_IFLNK:
-			if e.Link, err = root.Readlink(p); err != nil {
-				return nil
-			}
-		case unix.S_IFDIR:
-		default:
-			return nil
-		}
-		return f(root, e)
-	})
+	}
+	return nil
 }

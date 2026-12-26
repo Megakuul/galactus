@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -755,6 +756,9 @@ func TestCopy(t *testing.T) {
 		}
 	}
 	write("big", big)
+	if runtime.GOOS == "linux" { // others refuse such names
+		write("caf\xe9/men\xfc \xff.txt", []byte("Latin-1"))
+	}
 	write("sub/deep/x", []byte("x"))
 	write("empty", nil)
 	_ = os.Symlink("/etc/passwd", filepath.Join(dir, "link"))
