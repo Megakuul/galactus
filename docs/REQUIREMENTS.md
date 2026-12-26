@@ -602,11 +602,11 @@ project.
 - **Wants:** Work on your computer while it helps.
 - **Behaves:** Limits per machine that apply at once, a pause, and always a
   reserve for you (D74).
-- **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
-  once.
   A job never makes the machine unusable. macOS cannot limit the memory of a
   process, so there the helper ends a job that holds more than it may, with
   everything it started, and says why (D168).
+- **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
+  once.
 - **Built:** yes. **Stand-ins:** yes. **For real:** fixed limits yes on Linux,
   Windows and the Mac; changing cores live on Windows yes, on Linux only in
   tests.
