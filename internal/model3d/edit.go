@@ -71,6 +71,7 @@ type Step struct {
 	Order string    `json:"order"`
 	From  string    `json:"from,omitempty"` // of a movement: the order of its skeleton
 	At    time.Time `json:"at"`
+	Again bool      `json:"again,omitempty"` // because what was there was not wanted
 
 	Arg     string  `json:"arg,omitempty"`
 	Number  float64 `json:"number,omitempty"`
@@ -177,11 +178,13 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 // known gives each step its order. It looks from the end: the last thing an
 // earlier edit has paid for, or has under way, is used once more if it is not
 // too old. What that was made from is not needed any more, so its age does not
-// matter; but if some of it was made anew since, the later thing is outdated.
+// matter; but if somebody wanted some of it anew since, the later thing is
+// outdated.
 // All steps after it get orders of their own, named after salt. Fresh takes
 // nothing from before.
 func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
-	failed := map[string]bool{} // orders nothing will come of
+	failed := map[string]bool{}      // orders nothing will come of
+	wanted := map[string]time.Time{} // when a step was last made anew on purpose
 	for _, m := range all {
 		if i := slices.IndexFunc(m.Steps, func(st Step) bool { return st.Result == "" }); i >= 0 && m.State == Failed {
 			failed[m.Steps[i].Order] = true
@@ -189,10 +192,16 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 			failed[m.Steps[0].Order] = true
 		}
 	}
+	for _, m := range all {
+		for _, st := range m.Steps {
+			if st.Again && !failed[st.Order] && (st.Result != "" || m.State != Failed) && st.At.After(wanted[st.Key]) {
+				wanted[st.Key] = st.At
+			}
+		}
+	}
 	// find returns the newest step with a key that is of use and was made from
-	// the newest of what has the keys before, along with that.
-	var find func(key string, before []string, ok func(Step) bool) (best Step, from []Step)
-	find = func(key string, before []string, ok func(Step) bool) (best Step, from []Step) {
+	// what has the keys before, along with that.
+	find := func(key string, before []string, ok func(Step) bool) (best Step, from []Step) {
 		if fresh {
 			return Step{}, nil
 		}
@@ -208,7 +217,7 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 					if k < 0 {
 						break
 					}
-					if again, _ := find(b, nil, nil); again.At.After(m.Steps[k].At) {
+					if wanted[b].After(m.Steps[k].At) {
 						break
 					}
 					made = append(made, m.Steps[k])
@@ -221,9 +230,9 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 		return best, from
 	}
 	use := func(st *Step, old Step) {
-		st.Order, st.From, st.At, st.Task, st.Result, st.Reused = old.Order, old.From, old.At, old.Task, old.Result, old.Task != ""
+		st.Order, st.From, st.At, st.Again, st.Task, st.Result, st.Reused = old.Order, old.From, old.At, old.Again, old.Task, old.Result, old.Task != ""
 	}
-	anew := func(st *Step) { st.Order, st.At = hashed(st.Key, salt), now }
+	anew := func(st *Step) { st.Order, st.At, st.Again = hashed(st.Key, salt), now, fresh }
 
 	// The upload counts for nothing: it is free, and every key tells the file.
 	if old, _ := find(steps[0].Key, nil, nil); old.Order != "" {

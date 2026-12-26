@@ -325,8 +325,15 @@ func TestEditOldBeginnings(t *testing.T) {
 	on(7, "elf", both, false, 10)
 	on(7, "elf", wave, false, 0)
 	on(7, "tank", split, false, 40) // this one is old and wanted itself
-	// It is newer than what was filled, so filling starts from it.
-	on(7, "tank", filled, false, 30)
+	// That nobody wanted another one leaves what was made from the first of use.
+	on(7, "tank", filled, false, 0)
+	on(7, "elf", light, false, 35)
+	on(7, "elf", both, false, 0)
+	on(7, "orc", wave, false, 50)
+	on(7, "elf", wave, false, 0)
+	// A new one on purpose does not: filling starts from it.
+	on(8, "tank", split, true, 40)
+	on(8, "tank", filled, false, 30)
 	on(8, "tank", filled, true, 70)
 	on(8, "tank", filled, false, 0)
 	last := f.exported
@@ -335,5 +342,6 @@ func TestEditOldBeginnings(t *testing.T) {
 		t.Errorf("%s, not %s", f.exported, last)
 	}
 	// Everything has an end.
-	on(12, "elf", walk, false, 65)
+	on(12, "elf", walk, false, 30) // on the light one of day 7
+	on(20, "elf", walk, false, 65)
 }
