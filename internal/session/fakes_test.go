@@ -591,7 +591,8 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	if a.pinned {
 		return nil
 	}
-	acc.Usage.Models = accounts.Merge(acc, u, time.Now()).Models
+	merged := accounts.Merge(acc, u, time.Now())
+	acc.Usage.Models = merged.Models
 	// Merges like the real pool: -1 and zero times keep the stored value.
 	if u.WindowPercent >= 0 {
 		acc.Usage.WindowPercent = u.WindowPercent
@@ -606,7 +607,7 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 		acc.Usage.WeeklyResets = u.WeeklyResets
 	}
 	if !u.WorkedSince.IsZero() {
-		acc.Usage.LimitedUntil = time.Time{}
+		acc.Usage.LimitedUntil = merged.LimitedUntil
 	}
 	if !u.LimitedUntil.IsZero() {
 		acc.Usage.LimitedUntil, acc.Usage.LimitedAt = u.LimitedUntil, time.Now()

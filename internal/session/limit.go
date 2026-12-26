@@ -20,17 +20,6 @@ const limitContinuePrompt = "Your last turn was cut off because the account had 
 // holds stateMu and has set hold.
 func (r *run) limited(end agent.TurnEnd) {
 	until, source := r.limitLifts(end)
-	r.mu.Lock()
-	queued := 0
-	for _, q := range r.queue {
-		if !q.Auto {
-			queued++
-		}
-	}
-	r.meta.LimitedMidTurn, r.meta.HeadroomHeld = true, false
-	auto := r.meta.autoResume()
-	r.mu.Unlock()
-	r.saveMeta()
 	// Only what is known here: the percentages stay as the pool has them.
 	r.reportLimit(end.Limit.Model, until)
 
@@ -47,6 +36,23 @@ func (r *run) limited(end agent.TurnEnd) {
 	default:
 		detail += fmt.Sprintf("It lifts at %s. ", until.Format(time.RFC3339))
 	}
+	r.waitLimited(until, detail)
+}
+
+// waitLimited puts the session to waiting for a limit that is on the
+// account's record. The caller holds stateMu and has set hold.
+func (r *run) waitLimited(until time.Time, detail string) {
+	r.mu.Lock()
+	queued := 0
+	for _, q := range r.queue {
+		if !q.Auto {
+			queued++
+		}
+	}
+	r.meta.LimitedMidTurn, r.meta.HeadroomHeld = true, false
+	auto := r.meta.autoResume()
+	r.mu.Unlock()
+	r.saveMeta()
 	detail += "Nothing is switched automatically: "
 	if auto && r.m.leavesLimit(context.Background(), r.session(), until, time.Now()) {
 		detail = strings.TrimSuffix(detail, "Nothing is switched automatically: ") +

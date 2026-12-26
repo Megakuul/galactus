@@ -267,7 +267,7 @@ var roundTrips = []roundTrip{
 		for _, name := range []string{"WorkedSince", "WorkedModel", "ModelsKnown"} { // only in reports
 			v.FieldByName("Usage").FieldByName(name).SetZero()
 		}
-		v.FieldByName("Size").SetFloat(0)                           // filled in by the pool, not stored
+		v.FieldByName("Size").SetFloat(0) // filled in by the pool, not stored
 	},
 		func(s *Store, v any) error { return s.PutAccount(ctx, v.(core.Account)) },
 		func(s *Store, id string) (any, error) { return s.GetAccount(ctx, id) }},

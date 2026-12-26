@@ -108,6 +108,9 @@ func guarded(t *testing.T, answer func(a asked) string) (*harness, *fakeGuard, *
 		if say == "LIMIT" {
 			return answered{end: &agent.TurnEnd{Failed: true, Limit: &agent.Limit{Until: time.Now().Add(time.Second)}}}, nil
 		}
+		if of, ok := strings.CutPrefix(say, "LONG-LIMIT:"); ok { // of a model, "" if the CLI does not say
+			return answered{end: &agent.TurnEnd{Failed: true, Limit: &agent.Limit{Until: time.Now().Add(90 * time.Hour), Model: of}}}, nil
+		}
 		switch say {
 		case "DOWN":
 			return answered{end: &agent.TurnEnd{Failed: true, Message: "API Error: 529 Overloaded"}, text: "API Error: 529 Overloaded"}, nil
@@ -506,6 +509,102 @@ func TestGuardAtALimit(t *testing.T) {
 	soon(t, "delivery after the limit", func() bool { return len(h.heard(s.ID)) == 1 })
 	if len(j.all()) != 2 {
 		t.Fatalf("asked %d times", len(j.all()))
+	}
+}
+
+// The guard's model is used up, the session's is not: another model checks the
+// message, and neither the session nor the account waits.
+func TestGuardWithItsModelUsedUp(t *testing.T) {
+	week := func(l core.ModelLimit, pct float64) core.ModelLimit {
+		l.WindowPercent, l.NoWindow, l.WeeklyPercent, l.WeeklyResets = -1, true, pct, time.Now().Add(90*time.Hour)
+		return l
+	}
+	for name, c := range map[string]struct {
+		account, model string
+		usage          core.Usage
+		say            func(a asked) string
+		asked          []string
+		blocked        string // a model that waits then
+	}{
+		"antigravity, known": {"agy-a", "claude-opus-5-5",
+			core.Usage{WindowPercent: -1, WeeklyPercent: 100, WeeklyResets: time.Now().Add(90 * time.Hour), Models: []core.ModelLimit{week(core.ThirdPartyModels(), 0)}},
+			func(asked) string { return sayOK }, []string{"claude-opus-5-5"}, "gemini-3.5-pro"},
+		"antigravity, found out": {"agy-a", "claude-opus-5-5",
+			core.Usage{WindowPercent: -1, WeeklyPercent: 50, WeeklyResets: time.Now().Add(90 * time.Hour), Models: []core.ModelLimit{week(core.ThirdPartyModels(), 0)}},
+			func(a asked) string {
+				if a.model == "" {
+					return "LONG-LIMIT:"
+				}
+				return sayOK
+			}, []string{"", "claude-opus-5-5"}, "gemini-3.5-pro"},
+		"claude, the second look": {"claude-a", "sonnet", core.Usage{WindowPercent: -1, WeeklyPercent: 30},
+			func(a asked) string {
+				switch {
+				case a.model == "haiku":
+					return "no idea"
+				case strings.Contains(a.model, "opus"):
+					return "LONG-LIMIT:Opus"
+				}
+				return sayOK
+			}, []string{"haiku", "claude-opus-5-6", "sonnet"}, "opus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, j := guarded(t, c.say)
+			h.m.deps.Access.(*fakeAccess).may["bob account agy-a"] = true
+			h.accounts.mu.Lock()
+			a := h.accounts.accounts[c.account]
+			a.Usage = c.usage
+			h.accounts.accounts[c.account] = a
+			h.accounts.mu.Unlock()
+			s, err := h.m.Start(core.WithActor(ctx, "bob"), core.StartSession{ProjectID: "p1", Agent: a.Provider, AccountID: c.account, Model: c.model, Prompt: "say:hi"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			soon(t, "delivery", func() bool { return len(h.heard(s.ID)) == 1 })
+			if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != c.account {
+				t.Errorf("moved to %s", got.AccountID)
+			}
+			var models []string
+			for _, x := range j.all() {
+				models = append(models, x.model)
+			}
+			if !slices.Equal(models, c.asked) {
+				t.Errorf("asked %q, want %q", models, c.asked)
+			}
+			got, _ := h.accounts.Get(ctx, c.account)
+			if blocked, _ := got.For(c.model).Usage.Blocked(time.Now()); blocked {
+				t.Errorf("the session's model counts as used up: %+v", got.Usage)
+			}
+			if blocked, _ := got.For(c.blocked).Usage.Blocked(time.Now()); !blocked {
+				t.Errorf("%s does not count as used up: %+v", c.blocked, got.Usage)
+			}
+		})
+	}
+}
+
+// No model has room: the message waits, and is delivered by itself.
+func TestGuardWithNoModelLeft(t *testing.T) {
+	h, _, _ := guarded(t, func(a asked) string {
+		if a.model == "haiku" {
+			return "no idea"
+		}
+		return "LONG-LIMIT:" + map[bool]string{true: "Opus", false: "Sonnet"}[strings.Contains(a.model, "opus")]
+	})
+	h.projects.mu.Lock()
+	h.projects.tied = "claude-a"
+	h.projects.mu.Unlock()
+	s, err := h.m.Start(core.WithActor(ctx, "bob"), core.StartSession{ProjectID: "p1", AccountID: "claude-a", Model: "sonnet", Prompt: "say:hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.waitState(s.ID, core.SessionLimited); time.Until(got.LimitedUntil) < 80*time.Hour {
+		t.Errorf("%+v", got)
+	}
+	if u := h.accounts.usage("claude-a"); !u.LimitedUntil.IsZero() || len(u.Models) != 2 {
+		t.Errorf("the whole account is closed: %+v", u)
+	}
+	if len(h.heard(s.ID)) != 0 {
+		t.Error("delivered without a verdict")
 	}
 }
 

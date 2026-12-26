@@ -88,7 +88,11 @@ type find struct {
 // judged is a message on its way to an agent.
 type judged struct {
 	source, projectID, sessionID, author string
-	text                                 string
+	// agent and model are the session's, whose model may judge if the usual
+	// one is used up; judge fills them in.
+	agent core.AgentKind
+	model string
+	text  string
 	// pictures are looked at besides the text.
 	pictures []filetext.Picture
 	// planted: whoever hands the file over need not have written what is in
@@ -114,6 +118,7 @@ var (
 // judgeLimit: the account ran into its usage limit.
 type judgeLimit struct {
 	account core.Account
+	model   string // the judge's
 	end     agent.TurnEnd
 }
 
@@ -364,6 +369,38 @@ func (m *Manager) earlier(ctx context.Context, in judged) []string {
 	return said
 }
 
+// judgeModel chooses the model that judges on the account: the small one if it
+// is quick, else the default one. Where that is used up it is one with room,
+// first the session's, then any other the CLI lists, so that a limit that the
+// session does not have cannot hold its messages. Without one free is false,
+// and the model is the one that was wanted.
+func (m *Manager) judgeModel(ctx context.Context, account core.Account, quick bool, in judged, refused []string) (model string, free bool) {
+	if a, err := m.deps.Accounts.Get(ctx, account.ID); err == nil {
+		account = a
+	}
+	small := quickModel[account.Provider]
+	try := []string{m.cfg.DefaultModels[string(account.Provider)]}
+	if quick && small != "" {
+		try = []string{small, try[0]}
+	}
+	want := try[0]
+	if in.sessionID != "" && in.agent == account.Provider {
+		try = append(try, in.model)
+	}
+	for _, x := range account.Info.Models {
+		if !x.Legacy && !x.Default && (small == "" || !strings.Contains(strings.ToLower(x.ID), small)) {
+			try = append(try, x.ID)
+		}
+	}
+	now := time.Now()
+	for _, x := range try {
+		if blocked, _ := account.For(x).Usage.Blocked(now); !blocked && !slices.Contains(refused, x) {
+			return x, true
+		}
+	}
+	return want, false
+}
+
 // judge decides about a message. pick names the account to ask, leaving out
 // those tried. The error is errUnclear, errJudgeLogin, errJudgeDown, a
 // *judgeLimit or whatever kept the judge from running.
@@ -376,6 +413,11 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 	}
 	if in.before == nil {
 		in.before = m.earlier(ctx, in)
+	}
+	if in.sessionID != "" {
+		if s, err := m.deps.Store.GetSession(ctx, in.sessionID); err == nil {
+			in.agent, in.model = s.Agent, s.Model
+		}
 	}
 	tried := map[string]bool{}
 	var account core.Account
@@ -391,14 +433,12 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 	}
 	ask := func(quick bool, part piece) (verdict, error) {
 		filtered, broken := 0, 0
+		var refused []string // models at their limit
 		for try, renewed := 0, false; ; {
 			var random [8]byte
 			_, _ = rand.Read(random[:])
 			key := hex.EncodeToString(random[:])
-			model := m.cfg.DefaultModels[string(account.Provider)]
-			if quick {
-				model = firstNonEmpty(quickModel[account.Provider], model)
-			}
+			model, _ := m.judgeModel(ctx, account, quick, in, refused)
 			actx, cancel := context.WithTimeout(ctx, judgeTimeout)
 			got, err := askJudge(m, actx, account, model, judgePrompt(key, name, sourceText[in.source], in.suspicion, in.before, part.text), part.pictures)
 			cancel()
@@ -408,18 +448,14 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			case err != nil:
 				return verdict{}, err
 			case got.end != nil && got.end.Limit != nil:
-				limit := &judgeLimit{account: account, end: *got.end}
-				if set, err := m.AtLimit(ctx); got.end.Limit.Model == "" || err != nil || !set.Moves(account.Provider) {
-					return verdict{}, limit
-				}
-				// Only the judge's model is used up, not the one the session
-				// works with: another account checks the message.
+				// It is the limit of the judge's model, whatever the session
+				// works with, and another model may have room.
 				if err := m.reportLimit(ctx, account, model, got.end.Limit); err != nil {
 					return verdict{}, err
 				}
-				tried[account.ID], renewed = true, false
-				if next() != nil {
-					return verdict{}, limit
+				refused = append(refused, model)
+				if _, free := m.judgeModel(ctx, account, quick, in, refused); !free {
+					return verdict{}, &judgeLimit{account: account, model: model, end: *got.end}
 				}
 				continue
 			case got.end != nil && got.end.NotLoggedIn:
@@ -761,7 +797,7 @@ func (r *run) gateGuard() {
 			// It was accepted, so it is delivered when the limit lifts.
 			r.hold, r.meta.LimitMessage = true, true
 			r.mu.Unlock()
-			r.limited(limit.end)
+			r.judgeLimited(limit)
 			r.mu.Lock()
 			r.meta.LimitedMidTurn = false // there is no turn to pick up
 			r.saveMetaLocked()
@@ -798,6 +834,20 @@ func (r *run) gateGuard() {
 		_ = r.m.reportVerdict(ctx, in, v)
 		r.idleIfEmpty()
 	}
+}
+
+// judgeLimited puts the session to waiting because its message cannot be
+// checked: no model of the account has room, so the session's has none either.
+// The caller holds stateMu and has set hold.
+func (r *run) judgeLimited(limit *judgeLimit) {
+	model := r.session().Model
+	if a, err := r.accountNow(); err == nil && a.LimitGroup(limit.model) != a.LimitGroup(model) {
+		if blocked, until := a.For(model).Usage.Blocked(time.Now()); blocked {
+			r.waitLimited(until, fmt.Sprintf("the message could not be checked, because the %s is at its usage limit until %s. ", accountName(a), until.Format(time.RFC3339)))
+			return
+		}
+	}
+	r.limited(limit.end)
 }
 
 // DeliverHeld gives a session the message of a report that an administrator
