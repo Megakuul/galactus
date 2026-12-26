@@ -2,7 +2,7 @@
 // what happened since they last looked, grouped by project. Composed from the
 // collections the app holds; GET /overview only fills them faster. Pure.
 
-import { isZeroTime } from './format.js';
+import { atWork, isZeroTime } from './format.js';
 import { needsLogin } from './usage.js';
 import { lostServers } from './cluster.js';
 
@@ -85,7 +85,7 @@ export function buildOverview(d, opts) {
     if (updated < since) continue;
     const started = ts(s.created_at) >= since;
     let kind = 'worked';
-    if (s.state === 'running') kind = 'working';
+    if (s.state === 'running') kind = atWork(s) ? 'working' : 'queued';
     else if (s.state === 'closed') kind = 'closed';
     else if (s.state === 'failed') kind = 'failed';
     else if (s.state === 'limited') kind = 'limited';
@@ -110,7 +110,7 @@ export function buildOverview(d, opts) {
   for (const g of digest) g.entries.sort((a, b) => b.time - a.time);
   digest.sort((a, b) => b.latest - a.latest);
 
-  const running = sessions.filter((s) => s.state === 'running').length;
+  const running = sessions.filter(atWork).length;
   const nodesOnline = (d.nodes || []).filter((n) => n.online).length;
   return {
     limits, digest,
@@ -130,6 +130,7 @@ export function digestSummary(g) {
   const n = (k) => c[k] || 0;
   const worked = n('worked') + n('closed');
   if (n('working')) parts.push(`${n('working')} working now`);
+  if (n('queued')) parts.push(`${n('queued')} waiting for room`);
   if (worked) parts.push(`${worked} session${worked === 1 ? '' : 's'} finished a turn`);
   if (n('waiting')) parts.push(`${n('waiting')} waiting for you`);
   if (n('failed')) parts.push(`${n('failed')} failed`);

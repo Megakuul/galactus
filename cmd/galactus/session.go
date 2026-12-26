@@ -217,6 +217,9 @@ func (a *app) cmdStatus(args []string) int {
 	}
 	fmt.Fprintln(w, ")")
 	fmt.Fprintf(w, "state      %s", orDash(string(s.State)))
+	if s.State == core.SessionRunning && s.WaitsForRoom {
+		fmt.Fprint(w, " (waits until the server has room)")
+	}
 	if s.State == core.SessionLimited && !s.LimitedUntil.IsZero() {
 		fmt.Fprintf(w, " until %s", s.LimitedUntil.Format(time.RFC3339))
 	}

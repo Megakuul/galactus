@@ -210,8 +210,8 @@ function digestEntry(e) {
   }
   if (e.kind === 'idea') return row('bulb', 'muted', e.idea.project_id ? `/projects/${e.idea.project_id}?tab=ideas` : '/#ideas', e.idea.text.split('\n')[0], `idea from ${e.idea.source || 'web'}`, e.time);
   const s = e.session;
-  const verb = { working: 'Working', worked: 'Finished a turn', closed: 'Closed', failed: 'Failed', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
-  const tone = { working: 'live', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
+  const verb = { working: 'Working', queued: 'Waits for room', worked: 'Finished a turn', closed: 'Closed', failed: 'Failed', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
+  const tone = { working: 'live', queued: 'warning', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
   return row('agents', tone, `/sessions/${s.id}`, data.sessionTitle(s), `${verb}${e.started ? ' · started in this period' : ''} · ${agentShort(s.agent)}`, e.time);
 }
 

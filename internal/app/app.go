@@ -386,12 +386,12 @@ func (a *App) build() error {
 	a.Host = hoststat.New(hoststat.Options{
 		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log, Load: a.Sessions.ServerLoad,
 		Sessions: func(ctx context.Context) (open, working int, err error) {
-			all, err := a.Store.ListSessions(ctx, "")
+			all, err := a.Sessions.List(ctx, "")
 			for _, s := range all {
 				if s.State != core.SessionClosed {
 					open++
 				}
-				if s.State == core.SessionRunning {
+				if s.AtWork() {
 					working++
 				}
 			}

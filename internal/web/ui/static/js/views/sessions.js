@@ -118,7 +118,7 @@ export function mount(root, params, ctx) {
       session = mountSession(detail, activeID, ctx, { back: '/sessions' });
     } else {
       ctx.setTitle('Agents');
-      const running = data.sessions.value.filter((x) => x.state === 'running').length;
+      const running = data.sessions.value.filter(atWork).length;
       render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. All of it is watched.` : 'Pick a session',
         data.mayStart() ? 'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.' : 'Select a session to read its conversation.',
         !data.mayStart() ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));

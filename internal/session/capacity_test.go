@@ -186,3 +186,47 @@ func TestHeavyWorkOnTheServer(t *testing.T) {
 		t.Errorf("the agent was not told what to do instead:\n%s", h.dump(s.ID))
 	}
 }
+
+// A message that waits for room is shown with its text, as one that waits for
+// a turn, and can be delivered at once.
+func TestWaitingMessageIsShown(t *testing.T) {
+	h, set := withServer(t, 3*gib)
+	a := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(a.ID, 0, core.EventAssistant, "working")
+	set(hostState{total: 4 * gib, available: 300 << 20})
+	b := h.start(core.StartSession{Prompt: "say:patience"})
+	h.waitRoom(b.ID, true)
+	h.waitEvent(b.ID, 0, core.EventState, `"queued"`)
+	if q, err := h.m.Queued(ctx, b.ID); err != nil || len(q) != 1 || !strings.Contains(h.dump(b.ID), "patience") {
+		t.Fatalf("%+v %v\n%s", q, err, h.dump(b.ID))
+	}
+	if n := h.count(b.ID, core.EventState, `"queued"`); n != 1 {
+		t.Errorf("shown %d times", n)
+	}
+	if all, _ := h.m.List(ctx, ""); !slices.ContainsFunc(all, func(s core.Session) bool { return s.ID == b.ID && s.State == core.SessionRunning && !s.AtWork() }) {
+		t.Error("counts as at work")
+	}
+}
+
+// One stop at a time: the kernel tells of a stall long after it has ended.
+func TestOneStopForOneStall(t *testing.T) {
+	now := time.Now()
+	stalls := hostState{total: 4 * gib, available: 2 * gib, stalled10: 45}
+	full := hostState{total: 4 * gib, available: 60 << 20}
+	for _, x := range []struct {
+		name string
+		h    hostState
+		last time.Time
+		want bool
+	}{
+		{"it stalls", stalls, time.Time{}, true},
+		{"it still tells of the stall", stalls, now.Add(-5 * time.Second), false},
+		{"it goes on stalling", stalls, now.Add(-30 * time.Second), true},
+		{"still full", full, now.Add(-5 * time.Second), true},
+		{"all is well", hostState{total: 4 * gib, available: 2 * gib}, time.Time{}, false},
+	} {
+		if got := x.h.stopNow(x.last, now); got != x.want {
+			t.Errorf("%s: %v", x.name, got)
+		}
+	}
+}

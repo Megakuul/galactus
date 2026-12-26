@@ -609,6 +609,9 @@ type Session struct {
 	WaitsForRoom bool `json:"waits_for_room,omitempty"`
 }
 
+// AtWork: an agent is working on it now.
+func (s Session) AtWork() bool { return s.State == SessionRunning && !s.WaitsForRoom }
+
 type EventKind string
 
 const (

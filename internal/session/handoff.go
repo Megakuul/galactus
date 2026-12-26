@@ -526,7 +526,7 @@ func (m *Manager) reopen(ctx context.Context, id string) {
 func (r *run) takeOver(start message, queue []message) error {
 	start.ID, start.Time = core.NewID(), time.Now()
 	for _, q := range queue {
-		r.note("message taken over from the previous session's queue", map[string]any{"queued": QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time, Priority: q.Priority}})
+		r.noteQueued("message taken over from the previous session's queue", q)
 	}
 	r.mu.Lock()
 	if r.closed {

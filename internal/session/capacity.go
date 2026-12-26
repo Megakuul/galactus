@@ -64,6 +64,10 @@ const (
 
 	loadDays = 7
 	kvLoad   = "server-load"
+
+	// stallFades is how long the kernel's ten second average still tells of a
+	// stall that has ended, with the time a stopped command has to go.
+	stallFades = 20 * time.Second
 )
 
 // hostState is what the server has left.
@@ -118,9 +122,16 @@ func pressure(file, kind string) (avg10, avg60, avg300 float64) {
 func (h hostState) reserve() uint64 { return max(256<<20, h.total/16) }
 
 // danger: the server is about to stand still.
-func (h hostState) danger() bool {
-	return h.available < max(128<<20, h.total/24) || h.stalled10 >= stalledDanger
+func (h hostState) danger() bool { return h.nearlyFull() || h.stalled10 >= stalledDanger }
+
+// stopNow: a command has to go. What the last stop brought shows in the free
+// memory at once, in the stalls only later: nothing is stopped for a stall
+// that is over.
+func (h hostState) stopNow(last, now time.Time) bool {
+	return h.nearlyFull() || h.danger() && now.Sub(last) >= stallFades
 }
+
+func (h hostState) nearlyFull() bool { return h.available < max(128<<20, h.total/24) }
 
 // rank says who goes first when there is room for one.
 type rank int
@@ -154,7 +165,8 @@ type capacity struct {
 	heavy        map[string]bool // keys of the commands counted already
 	load         loadRecord
 	dirty        bool
-	jobs         int // on machines within loadDays
+	stoppedAt    time.Time // the last command that was stopped
+	jobs         int       // on machines within loadDays
 	jobsAt       time.Time
 }
 
@@ -337,6 +349,12 @@ func (r *run) room() bool {
 		r.setWaits(true)
 		r.note(fmt.Sprintf("waiting for room: the server has none for one more session beside those at work (%d). This one starts by itself as soon as there is.",
 			len(r.m.workingBeside(r.id))), map[string]any{"waits_for_room": true})
+		r.mu.Lock()
+		unseen := slices.DeleteFunc(slices.Clone(r.queue), func(q message) bool { return q.Auto || q.Noted || q.Shown || q.handoff || q.Pause })
+		r.mu.Unlock()
+		for _, q := range unseen {
+			r.noteQueued("message queued; it is delivered when the server has room", q)
+		}
 	}
 	return false
 }
@@ -543,7 +561,7 @@ func (m *Manager) lookAtServer() {
 		c.peak[id] = max(c.peak[id], n)
 	}
 	var stop *running
-	if h.danger() {
+	if h.stopNow(c.stoppedAt, time.Now()) {
 		for i := range commands {
 			if x := &commands[i]; x.MemoryBytes >= stoppable && (stop == nil || x.MemoryBytes > stop.MemoryBytes) {
 				stop = x
@@ -555,6 +573,7 @@ func (m *Manager) lookAtServer() {
 				c.heavy[stop.Key] = true
 			}
 			c.count(stop.Name, true)
+			c.stoppedAt = time.Now()
 		}
 	}
 	trim := len(c.waiting) > 0
@@ -584,13 +603,17 @@ func (c *capacity) count(name string, stopped bool) {
 }
 
 func (m *Manager) stopCommand(x running, h hostState) {
-	why := fmt.Sprintf("galactus: this command was stopped, because the server was running out of memory (%d MiB left) and it took %d MiB. "+
-		"The server only has room for the agents. Run it on a machine instead: galactus run -- <command>", h.available>>20, x.MemoryBytes>>20)
+	short := fmt.Sprintf("the server was running out of memory (%d MiB left)", h.available>>20)
+	if !h.nearlyFull() {
+		short = "the server stood still for lack of memory"
+	}
+	why := fmt.Sprintf("galactus: this command was stopped, because %s and it took %d MiB. "+
+		"The server only has room for the agents. Run it on a machine instead: galactus run -- <command>", short, x.MemoryBytes>>20)
 	if err := x.proc.Stop(x.Command, why); err != nil {
 		return // it has ended meanwhile
 	}
 	m.log.Warn("session: stopped heavy work, the server was running out of memory", "session", x.run.id, "command", x.Name, "memory_mib", x.MemoryBytes>>20, "available_mib", h.available>>20)
-	x.run.note(fmt.Sprintf("stopped a command of the agent (%s): the server was running out of memory and it took %d MiB. The agent was told to run it on a machine.", x.Name, x.MemoryBytes>>20),
+	x.run.note(fmt.Sprintf("stopped a command of the agent (%s): %s and it took %d MiB. The agent was told to run it on a machine.", x.Name, short, x.MemoryBytes>>20),
 		map[string]any{"stopped_command": x.Name})
 }
 

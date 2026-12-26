@@ -63,6 +63,8 @@ type message struct {
 	Answer   bool `json:"answer,omitempty"`
 	// Now: the user wants it delivered whatever else the server is doing.
 	Now bool `json:"now,omitempty"`
+	// Noted: the conversation says that it is in the queue.
+	Noted bool `json:"noted,omitempty"`
 	// Shown: the message is in the conversation already. Its turn did not
 	// take place because no account had a login (login.go).
 	Shown bool `json:"shown,omitempty"`

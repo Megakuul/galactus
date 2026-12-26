@@ -7,7 +7,7 @@ import { can, level, mayManage, seesAll, shares } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { patchBody } from '../lib/project.js';
-import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
+import { agentLabel, atWork, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
 import { audienceField, tracesField, deliveryField, isolationField, deleteProject, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
 import { projectMark } from '../ui/project-icon.js';
@@ -122,7 +122,7 @@ function cardFor(p) {
 function paintCard(el, p) {
   const sessions = data.sessions.value.filter((s) => s.project_id === p.id);
   const live = sessions.filter((s) => !data.finished.value.sessions.has(s.id));
-  const running = live.filter((s) => s.state === 'running').length;
+  const running = live.filter(atWork).length;
   const questions = data.questions.value.filter((q) => q.project_id === p.id).length;
   const trouble = live.filter((s) => s.state === 'failed' || s.state === 'limited').length;
   const ideas = data.waitingIdeas(p.id).length;

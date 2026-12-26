@@ -129,7 +129,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			if !sees(sess.ProjectID) {
 				continue
 			}
-			if sess.State == core.SessionRunning {
+			if sess.AtWork() {
 				running++
 			}
 			if needsAttention(sess.State) {

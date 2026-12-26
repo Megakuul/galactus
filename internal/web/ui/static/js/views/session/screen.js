@@ -133,14 +133,14 @@ export function mountSession(root, id, ctx, opts = {}) {
       sess.branch ? [' · ', h('span', { class: 'mono' }, sess.branch)] : null);
     paintPause();
     paintActivity();
-    ambience.working(`session ${id}`, sess.state === 'running');
+    ambience.working(`session ${id}`, atWork(sess));
   }
 
   let lastAct = '';
   function paintActivity() {
     const sess = model.session.value;
     if (!sess) return;
-    const act = activity(model.tl, sess.state);
+    const act = activity(model.tl, sess.state, sess.waits_for_room);
     const key = act.tone + act.text;
     if (key === lastAct) return;
     lastAct = key;

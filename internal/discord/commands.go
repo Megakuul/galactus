@@ -297,7 +297,11 @@ func (b *Bot) sessionLine(ctx context.Context, s core.Session, names map[string]
 	if title == "" {
 		title = shortID(s.ID)
 	}
-	l := fmt.Sprintf("• %s **%s** · %s", stateIcon(s.State), truncate(title, 80), s.State)
+	mark, state := stateIcon(s.State), string(s.State)
+	if s.State == core.SessionRunning && s.WaitsForRoom {
+		mark, state = "⏳", "waits for room on the server"
+	}
+	l := fmt.Sprintf("• %s **%s** · %s", mark, truncate(title, 80), state)
 	if n := names[s.ProjectID]; n != "" {
 		l += " · " + n
 	}

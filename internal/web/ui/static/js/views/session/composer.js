@@ -24,7 +24,8 @@ import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
 
 /** What becomes of a message sent now: [in bold, the rest]. */
-function destination(state, who) {
+function destination(state, who, room) {
+  if (room) return [`Joins ${who}'s queue`, ', sent when the server has room'];
   switch (state) {
     // A question is asked in the middle of a turn, so that one is still going.
     case 'waiting':
@@ -177,7 +178,7 @@ export function createComposer(model, opts) {
     const paused = sess.state === 'paused' || model.tl.pausing;
     const limited = sess.state === 'limited';
     const chips = list.map((q) => {
-      const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : sess.state === 'failed' ? 'Try again, with this message first' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
+      const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : sess.state === 'failed' ? 'Try again, with this message first' : sess.waits_for_room ? 'Deliver this message now, although the server is short of memory' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
       now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.', { tone: 'ok' }); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
@@ -326,7 +327,7 @@ export function createComposer(model, opts) {
     if (content) mount(banner, content);
     const who = agentShort(sess.agent);
     input.placeholder = sess.state === 'waiting' ? 'Answer above, or send a message…' : `Message ${who}…`;
-    const [fate, rest] = destination(model.tl.pausing ? 'paused' : sess.state, who);
+    const [fate, rest] = destination(model.tl.pausing ? 'paused' : sess.state, who, sess.waits_for_room && sess.state === 'running');
     mount(destEl, icon('message'), h('span', { class: 'truncate' }, h('b', null, fate), rest));
     paintSend();
     paintQueue();
