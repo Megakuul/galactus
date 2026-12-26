@@ -56,8 +56,7 @@ func (s *Server) takeFiles(w http.ResponseWriter, r *http.Request, refs []string
 		missing(w, "attaching files")
 		return nil, false
 	}
-	if len(refs) > attach.MaxFiles {
-		httpError(w, http.StatusBadRequest, fmt.Sprintf("at most %d files can be attached at once", attach.MaxFiles))
+	if !s.fewFiles(w, len(refs)) {
 		return nil, false
 	}
 	for _, ref := range refs {
@@ -69,6 +68,14 @@ func (s *Server) takeFiles(w http.ResponseWriter, r *http.Request, refs []string
 		files = append(files, f)
 	}
 	return files, true
+}
+
+// fewFiles is false when it answered that n files are too many.
+func (s *Server) fewFiles(w http.ResponseWriter, n int) bool {
+	if n > attach.MaxFiles {
+		httpError(w, http.StatusBadRequest, fmt.Sprintf("at most %d files can be attached at once", attach.MaxFiles))
+	}
+	return n <= attach.MaxFiles
 }
 
 func (s *Server) takeFile(r *http.Request, ref string) (core.InFile, error) {

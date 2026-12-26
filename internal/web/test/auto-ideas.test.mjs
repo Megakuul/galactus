@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitText, autoText, autoSummary, ideaDest } from '../ui/static/js/lib/auto-ideas.js';
+import { waitText, autoText, autoSummary, ideaDest, ideaChanged, editFailed } from '../ui/static/js/lib/auto-ideas.js';
 
 test('waits read like a person would say them', () => {
   assert.deepEqual([0, 15, 60, 240, 1440, 10080, 90].map(waitText), ['at once', '15 minutes', '1 hour', '4 hours', '1 day', '7 days', '90 minutes']);
@@ -10,7 +10,7 @@ test('every state of an idea has a line', () => {
   const now = Date.parse('2026-12-22T12:00:00Z');
   const at = '2026-12-22T12:30:00Z';
   assert.equal(autoText(null), '');
-  for (const state of ['held', 'unsorted', 'resting', 'capacity', 'queued', 'next', 'blocked']) {
+  for (const state of ['held', 'editing', 'unsorted', 'resting', 'capacity', 'queued', 'next', 'blocked']) {
     const text = autoText({ state, reason: 'a reason', at }, now);
     assert.ok(text && !/undefined|null/.test(text), `${state}: ${text}`);
   }
@@ -34,4 +34,20 @@ test('the idea box says what will really happen', () => {
   assert.match(at(true, 0, 'p'), /^Starts by itself soon/);
   assert.match(at(true, 60, ''), /^Kept for later\. It does not start by itself/);
   assert.doesNotMatch(ideaDest(null, 'p').join(''), /later|by itself/, 'nothing is promised before it is known');
+});
+
+test('an editor knows whether anything was changed', () => {
+  const idea = { id: 'i1', text: 'a', files: [{ name: 'x.png' }] };
+  assert.equal(ideaChanged(idea, ' a\n', ['idea:i1/x.png']), false);
+  assert.equal(ideaChanged(idea, 'b', ['idea:i1/x.png']), true);
+  assert.equal(ideaChanged(idea, 'a', []), true);
+  assert.equal(ideaChanged(idea, 'a', ['up1']), true);
+  assert.equal(ideaChanged({ id: 'i2', text: 'a' }, 'a', []), false);
+});
+
+test('a failed edit says what became of the idea', () => {
+  assert.match(editFailed({ status: 409, message: '' }), /started.*not saved/);
+  assert.doesNotMatch(editFailed({ status: 409, message: '' }, true), /not saved/);
+  assert.match(editFailed({ status: 404, message: 'idea i1: not found' }), /removed/);
+  assert.equal(editFailed({ status: 404, message: 'not found: the file x.png is no longer kept' }), 'not found: the file x.png is no longer kept');
 });

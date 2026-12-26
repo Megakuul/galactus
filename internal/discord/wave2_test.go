@@ -943,3 +943,10 @@ func TestLimitedNamesTheWayOut(t *testing.T) {
 		t.Errorf("sends the user to a step nobody has to take: %q", got)
 	}
 }
+
+func TestLinkTakenOutOfAnIdea(t *testing.T) {
+	refs := []fileRef{{Name: "a", URL: "https://x/a.png"}, {Name: "b", URL: "https://x/b.png"}}
+	if got := stillNamed(refs, "look at\nhttps://x/b.png"); len(got) != 1 || got[0].Name != "b" {
+		t.Errorf("%+v", got)
+	}
+}

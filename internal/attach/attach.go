@@ -157,6 +157,35 @@ func (s *Store) keep(kind, id string, files []core.InFile) ([]core.Attachment, e
 	return kept, nil
 }
 
+// AddToIdea copies further files to an idea; those it has stay.
+func (s *Store) AddToIdea(ideaID string, files []core.InFile) ([]core.Attachment, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	dir, err := s.sub("ideas", ideaID)
+	if err != nil {
+		return nil, err
+	}
+	added, err := PutAll(dir, files, limits)
+	if err != nil {
+		return nil, errors.Join(err, s.DropIdeaFiles(ideaID, added))
+	}
+	return added, nil
+}
+
+// DropIdeaFiles deletes some files of an idea.
+func (s *Store) DropIdeaFiles(ideaID string, files []core.Attachment) error {
+	var errs []error
+	for _, a := range files {
+		f, err := s.IdeaFile(ideaID, a.Name)
+		if err != nil {
+			continue // gone already
+		}
+		errs = append(errs, os.Remove(filepath.Join(s.dir, "ideas", ideaID, f.Name)))
+	}
+	return errors.Join(errs...)
+}
+
 // DropIdea deletes the files of an idea.
 func (s *Store) DropIdea(ideaID string) error { return s.drop("ideas", ideaID) }
 

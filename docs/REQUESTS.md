@@ -897,3 +897,9 @@ update from an older helper still has the gap: the old program drops its lock.
 
 **Audit:** [b] A node's page shows its jobs as one closed line with the number of active
 ones; a click opens the list.
+
+### Written down as an idea, started 2026-12-26 (editing ideas)
+Allow unprocessed ideas to be edited or removed
+
+**Audit:** [b] Pencil and bin on every idea without a session, in the project and under
+"Ideas to sort" (D173). Tried in a browser against the demo server. [ ] No buttons for it in Discord.

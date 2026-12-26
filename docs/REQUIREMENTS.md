@@ -849,6 +849,16 @@ project.
 - **Proof:** A screenshot of a fault in an idea: the session sees it.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
+### R9.14 Change your mind about an idea
+
+- **Wants:** "Allow unprocessed ideas to be edited or removed."
+- **Behaves:** Until an agent has started on it, an idea's text and files can be
+  changed and the idea removed, in the project and on Home. It does not start by
+  itself while it is being edited (D173).
+- **Proof:** Correct an idea that is next in line: the agent gets the new text.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** Not from Discord: ideas written there are changed in the console.
+
 ## R10 Deployments to clusters
 
 Behaviour in `docs/cluster.md`, code in `internal/deploy`.

@@ -494,6 +494,7 @@ sse.on('question', (q) => {
   if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, tone: 'attention' });
 });
 sse.on('idea', (i) => ideas.upsert(i));
+sse.on('idea.removed', (id) => ideas.remove(id));
 sse.on('node', (n) => { nodes.upsert(n); recordLoad(n); });
 sse.on('node.removed', (id) => nodes.remove(id));
 sse.on('job', (j) => jobs.upsert(j));

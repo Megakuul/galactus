@@ -62,7 +62,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `session` | `core.Sessions`: one CLI per session in the sandbox, the turn loop and message queue, events, attach, login terminals, usage limits and auto-resume, handoff, the memory check. |
 | `agentapi` | One unix socket per session serving the `galactus` CLI; everything it does is scoped to that session. `agentapi/wire` is the protocol. Stores artifacts. |
 | `attach` | Files users attach: storing them under safe names within limits, and keeping those of ideas and of messages not sent yet (D102). |
-| `inbox` | `core.Inbox`: agents' questions and the user's ideas. |
+| `inbox` | `core.Inbox`: agents' questions and the user's ideas, which can be edited and removed until a session is started (D173). |
 | `autoidea` | `core.AutoIdeas`: starts sessions for ideas in the background while accounts have allowance to spare. |
 | `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
 | `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |

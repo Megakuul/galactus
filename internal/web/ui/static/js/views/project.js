@@ -20,6 +20,7 @@ import { missingSecrets, secretsOf } from '../lib/secrets.js';
 import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from './deploy/shared.js';
 import { rollbackCommit, projectURL } from '../lib/cluster.js';
 import { attachedFiles, ideaFiles } from '../ui/attach.js';
+import { ideaButtons, ideaSig } from './idea-edit.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -195,7 +196,7 @@ function ideasPanel(panel, project, s, ctx) {
         const targets = [...(seesAll() ? [{ label: 'Unsorted', id: '' }] : []), ...data.workable().filter((p) => p.id !== project.id).map((p) => ({ label: p.name, id: p.id }))];
         menu(moveBtn, targets.map((t) => ({ icon: t.id ? 'projects' : 'inbox', label: t.label, run: async () => { try { data.ideas.upsert(await api.ideas.move(idea.id, t.id)); toast(`Moved to ${t.label}.`, { tone: 'ok' }); } catch (err) { toastError(err); } } })), { title: 'Move idea to' });
       });
-      actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
+      actions.append(...ideaButtons(idea), ...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)),
@@ -213,9 +214,9 @@ function ideasPanel(panel, project, s, ctx) {
     mineEmpty.hidden = open.length > 0;
     render(mineEmpty, open.length ? null : h('p', { class: 'muted small' }, own.length ? 'No open ideas.' : 'Nothing here yet. Ideas also arrive from Discord and from Ask, when you tell it to write one down.'));
     mine.hidden = !list.length;
-    reconcile(mine, list, (i) => `${i.id}:${i.session_id}:${fixed(i)}${stopped(i)}:${resting(i)}:${data.sessions.has(i.session_id)}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
+    reconcile(mine, list, (i) => `${i.id}:${i.session_id}:${fixed(i)}${stopped(i)}:${resting(i)}:${data.sessions.has(i.session_id)}:${i.project_id}:${i.priority}:${autoSig(i)}:${ideaSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;
-    reconcile(other, loose, (i) => `${i.id}:${i.priority}`, rowFor(false));
+    reconcile(other, loose, (i) => `${i.id}:${i.priority}:${ideaSig(i)}`, rowFor(false));
   };
   s.on(data.ideas, paint);
   s.on(data.finished, paint);

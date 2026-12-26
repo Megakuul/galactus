@@ -68,6 +68,7 @@ type Deps struct {
 		Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error)
 		ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error)
 		AssignIdeaAuto(ctx context.Context, ideaID, sessionID string) error
+		IdeaInEdit(ideaID string) bool
 	}
 	Projects interface {
 		List(ctx context.Context) ([]core.Project, error)
@@ -322,6 +323,8 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			mark(core.AutoIdeaUnsorted, "it needs a project first", time.Time{})
 		case !known || project.Archived:
 			mark(core.AutoIdeaBlocked, "its project is archived", time.Time{})
+		case s.deps.Ideas.IdeaInEdit(i.ID):
+			mark(core.AutoIdeaEditing, "", time.Time{})
 		case fail.until.After(now):
 			mark(core.AutoIdeaBlocked, "the last start failed: "+fail.reason, fail.until)
 		default:
@@ -513,7 +516,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 		return err
 	}
 	defer release()
-	if idea.Hold || idea.ProjectID != it.idea.ProjectID {
+	if idea.Hold || idea.ProjectID != it.idea.ProjectID || s.deps.Ideas.IdeaInEdit(idea.ID) {
 		return nil // changed since the plan; the next look sees it
 	}
 

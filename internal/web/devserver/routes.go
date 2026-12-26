@@ -407,6 +407,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		s.publish(core.TopicIdea, i)
 		return i, nil
 	})
+	s.ideaEditRoutes(api)
 	api("PUT /ideas/{id}/priority", func(r *http.Request) (any, error) {
 		p, err := priority(r)
 		if err != nil {

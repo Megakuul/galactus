@@ -930,6 +930,15 @@ are deleted a week after that session was closed. The box of a new session
 takes files the same way. One file can have 32 MB, one idea or message 20
 files.
 
+Until an agent has started on an idea you can change or throw it away, with
+the pencil and the bin beside it: in the project's **Ideas** tab and in **Home >
+Ideas to sort**. Editing covers the text and the attached files. While the editor is
+open the idea does not start by itself. A changed idea counts as written by whoever
+changed it: its session works with that person's rights and accounts. Removing asks
+first and is final. An idea from Discord is changed and removed in the console as
+well; a file sent with it goes along as long as its link stays in the text. Once an
+idea has a session, write to the session instead.
+
 An idea that is done leaves the project's **Ideas** tab; **Show fixed ideas** below
 the list brings it back until you leave the tab. It is done when its work is on
 the default branch and its session is at rest, with no question or message open,

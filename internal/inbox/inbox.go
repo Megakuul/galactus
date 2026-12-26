@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -43,12 +44,19 @@ type Inbox struct {
 	ideaMu sync.Mutex
 	// claimed holds the ideas a session is being started for (ideaMu).
 	claimed map[string]bool
+	// editing holds until when the ideas somebody is changing do not start by
+	// themselves (ideaMu).
+	editing map[string]time.Time
 }
+
+// editLease is how long an open editor keeps its idea from starting by
+// itself without saying that it is still open.
+const editLease = 10 * time.Minute
 
 var _ core.Inbox = (*Inbox)(nil)
 
 func New(store core.Store, bus core.Bus) *Inbox {
-	return &Inbox{store: store, bus: bus, now: time.Now, waiters: map[string]*waiter{}, claimed: map[string]bool{}}
+	return &Inbox{store: store, bus: bus, now: time.Now, waiters: map[string]*waiter{}, claimed: map[string]bool{}, editing: map[string]time.Time{}}
 }
 
 func (b *Inbox) Ask(ctx context.Context, q core.Question) (core.Question, error) {
@@ -306,6 +314,80 @@ func (b *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
 	}
 	b.bus.Publish(core.TopicIdea, idea)
 	return nil
+}
+
+// waiting returns an idea no session was ever started for, and nobody is
+// starting one for now. Call it with ideaMu held.
+func (b *Inbox) waiting(ctx context.Context, ideaID string) (core.Idea, error) {
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return core.Idea{}, err
+	}
+	if idea.SessionID != "" || b.claimed[ideaID] {
+		return core.Idea{}, fmt.Errorf("%w: idea %s has already been started", core.ErrConflict, ideaID)
+	}
+	return idea, nil
+}
+
+// EditIdea replaces the text and the files of an idea that waits. The words
+// are now those of userID, whose rights a session started from them has.
+func (b *Inbox) EditIdea(ctx context.Context, ideaID, userID, text string, files []core.Attachment) (core.Idea, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return core.Idea{}, fmt.Errorf("%w: idea text is empty", core.ErrInvalid)
+	}
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.waiting(ctx, ideaID)
+	if err != nil {
+		return core.Idea{}, err
+	}
+	idea.Text, idea.Files, idea.UserID = text, files, userID
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return core.Idea{}, fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return idea, nil
+}
+
+// RemoveIdea deletes an idea that waits.
+func (b *Inbox) RemoveIdea(ctx context.Context, ideaID string) error {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	if _, err := b.waiting(ctx, ideaID); err != nil {
+		return err
+	}
+	if err := b.store.DeleteIdea(ctx, ideaID); err != nil {
+		return err
+	}
+	delete(b.editing, ideaID)
+	b.bus.Publish(core.TopicIdeaRemoved, ideaID)
+	return nil
+}
+
+// EditingIdea says that somebody has the idea open to change it, or has not
+// any more. Meanwhile it does not start by itself; people can still start it.
+func (b *Inbox) EditingIdea(ctx context.Context, ideaID string, editing bool) error {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	if !editing {
+		delete(b.editing, ideaID)
+		return nil
+	}
+	if _, err := b.waiting(ctx, ideaID); err != nil {
+		return err
+	}
+	now := b.now()
+	maps.DeleteFunc(b.editing, func(_ string, until time.Time) bool { return !until.After(now) })
+	b.editing[ideaID] = now.Add(editLease)
+	return nil
+}
+
+// IdeaInEdit reports whether somebody is changing the idea.
+func (b *Inbox) IdeaInEdit(ideaID string) bool {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	return b.editing[ideaID].After(b.now())
 }
 
 // AssignIdea hands an idea to a session. Assigning it again to the same
