@@ -42,6 +42,10 @@ not let the model be downloaded, and then nothing more is ordered.
   2. The service wants the object alone, complete, on a plain background, not a
      whole scene. The views do that, and show the sides the pick hides:
        galactus imagine --ref PICK --views front,side,back,top "the tank"
+     A character or creature that will move has to stand with arms and legs clear
+     of the body and of each other, or its clothes tear along with the hands:
+     "the knight, standing upright, arms held out from the body, legs apart".
+     Without views, let the one picture show it so. Check it before you order.
   3. Open the views. If they agree with each other:
        galactus make3d --views .visuals/ID --out assets/tank.glb
      It takes front, left or side, back and right from there. If they do not,

@@ -37,6 +37,8 @@ and why something is as it is to `DECISIONS.md`.
 - **More of Tripo** (`galactus edit3d`, D181, D183) cuts a GLB into parts, makes it low poly, gives it a
   skeleton and movements. Each was done once with the owner's account on 2026-12-26 and
   judged from renders (`VERIFIED.md`). Completing cut parts is left out: it came out badly.
+  The steps for pictures say that whoever will move stands with limbs clear of the body; views in
+  a pose other than the picked one have not been made for real.
   Not tried: skeletons other than a biped, `balanced` and `detailed` parts, low poly
   and a skeleton in one order, a movement added after days.
 

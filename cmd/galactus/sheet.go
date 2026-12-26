@@ -156,7 +156,7 @@ func (s sheet) prompt() string {
 		if cols > 1 {
 			at = fmt.Sprintf("%d equal cells in a %d by %d grid that meet exactly in the middle of the picture, one view in each", cols*rows, cols, rows)
 		}
-		return "Aspect ratio 16:9. A model sheet of exactly the object in the reference picture, the same in every detail, proportion, colour and wear: " + at + " (" + cells + "). " +
+		return "Aspect ratio 16:9. A model sheet of exactly the object in the reference picture, the same in every detail, proportion, colour and wear, and in the same pose in every view: the one described with the object, or else that of the reference: " + at + " (" + cells + "). " +
 			"Orthographic, without perspective, straight on; seen from the side its front points to the left, seen from above its front points up or to the left. Every view at the same scale as the others, complete, centred in its cell, with free space all around so that nothing touches or crosses the middle lines. " +
 			"Even, soft studio light, the same plain light grey background everywhere, no ground, no cast shadow, no lines, no labels, no text."
 	}

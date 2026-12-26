@@ -69,6 +69,10 @@ out much simpler than in it. Do not ask the user about any of this:
      takes two from the quota. They are cut apart into DIR/views/front.jpg and
      DIR/materials/camouflage.jpg; the materials are made to repeat without
      seams. For a scene, name the views of its main object, or only materials.
+     A character or creature that will move needs its arms and legs clear of the
+     body and of each other in the views, whatever it does in the pick: a hand
+     that touches the hip tears the clothes along later. Say it with the object:
+     "the knight, standing upright, arms held out from the body, legs apart".
      For each main object (not scenery or simple shapes) then try
        galactus make3d --views .visuals/ID --out assets/tank.glb
      A service makes a textured model from the views, far more detailed than
