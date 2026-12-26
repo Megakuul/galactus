@@ -36,14 +36,13 @@ piece of work of its own.
 5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
    one server after the other, and stops when one took its version back; its card has a
    button to try again (D152). Tried on virtual servers only.
-6. [ ] **Failover without a build** (R10.7): packages are ready on a second server.
-7. [~] **Side questions** for Codex and Antigravity, and with files (R1.11, R9.13).
-8. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
+6. [~] **Side questions** for Codex and Antigravity, and with files (R1.11, R9.13).
+7. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
    CLI keeps its login.
-9. [ ] **What was seen, per person** instead of per browser (R9.6).
-10. [ ] **Windows tools tried for real** with a small project (R8.2), which installs
+8. [ ] **What was seen, per person** instead of per browser (R9.6).
+9. [ ] **Windows tools tried for real** with a small project (R8.2), which installs
     Scoop on the laptop.
-11. [b] **One worker per folder after a crash** (R1.3): a session and its delegate
+10. [b] **One worker per folder after a crash** (R1.3): a session and its delegate
     must not both go on in it. The delegate is closed and the session hears what it
     was at (`TestDelegateOverRestart`, with a crash too).
 
@@ -679,11 +678,12 @@ was tested is in `docs/VERIFIED.md`.
 ### Written down as an idea, started 2026-12-22 (clusters)
 deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
 
-**Audit:** [~] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
+**Audit:** [b] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
 under Deploy, any number of servers, installed by Galactus, services placed and
-moved by galactusd. A stateless service of a server that is gone moves by
-itself after three minutes; for one with data the user chooses (D142). What is
-missing is under "Open". A first version
+moved by galactusd. When a server dies, the others take over its services by
+themselves, those with data with a copy that is at most a minute old (the owner's
+choice of 2026-12-25), also while Galactus is away (D163). Not yet seen on the
+real servers. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
 

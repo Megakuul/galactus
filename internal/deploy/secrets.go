@@ -21,7 +21,8 @@ import (
 // Secrets of a project are the API keys and passwords its services need. The
 // user enters them per cluster in the console. From then on a value is only
 // here, readable by galactusd alone, and in a file that systemd reads on the
-// machines where a service that gets it runs. Nothing returns it: the API and
+// machine where a service that gets it runs, and with the failover agent of the
+// one that would go on with it (guard.go), for root alone as well. Nothing returns it: the API and
 // sessions see names, and what a service or a deployment prints is masked.
 
 const (
@@ -367,6 +368,7 @@ func tidySecrets(secrets map[string]string) string {
 for f in "$B/secrets"/*; do
   [ -e "$f" ] || continue
   n=${f##*/}
+  ! taken "${n%.env}" || continue
   case "$SECRETS" in *" ${n%.env} "*) ;; *) rm -f "$f" ;; esac
 done
 `

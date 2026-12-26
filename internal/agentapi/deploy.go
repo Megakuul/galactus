@@ -138,7 +138,15 @@ func (ss *session) clusterView(ctx context.Context, d core.Deployments, c core.C
 	}
 	for _, s := range c.Services {
 		if s.ProjectID == ss.s.ProjectID {
-			v.Services = append(v.Services, wire.ProjectService{Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: s.MoveError, FailoverMinutes: s.FailoverMinutes})
+			lost := ""
+			if s.IfLost != nil {
+				lost = s.IfLost.Text
+			}
+			moved := s.MoveError
+			if moved != "" {
+				moved = "could not be moved: " + moved
+			}
+			v.Services = append(v.Services, wire.ProjectService{IfLost: lost, Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: cmp.Or(moved, s.Halted), FailoverMinutes: s.FailoverMinutes})
 		}
 	}
 	for _, x := range c.Secrets {

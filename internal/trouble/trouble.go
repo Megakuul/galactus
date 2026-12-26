@@ -1,5 +1,5 @@
 // Package trouble watches what goes wrong in the background, so that the user
-// hears of it once and of nothing that is over by itself (D165).
+// hears of it once and of nothing that is over by itself (D164).
 package trouble
 
 import (
@@ -284,9 +284,14 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 				case down[v.MachineID] || busy || v.State == "" || v.State == core.ServiceDown:
 					blind[id] = true
 				case v.State == core.ServiceFailing:
+					text := "It ends or does not start, and is started again and again (cluster " + c.Name + "). Its log says why."
+					title := " keeps failing"
+					if v.Halted != "" {
+						title, text = " is stopped", "Its server stopped it (cluster "+c.Name+"): "+sentence(v.Halted)
+					}
 					out = append(out, finding{after: failing, seen: failingSeen, about: v.DeploymentID, Trouble: core.Trouble{ID: id, Kind: core.TroubleService,
-						Title: w.name(ctx, v.ProjectID) + ": " + v.Name + " keeps failing", URL: page,
-						Text: "It ends or does not start, and is started again and again (cluster " + c.Name + "). Its log says why."}})
+						Title: w.name(ctx, v.ProjectID) + ": " + v.Name + title, URL: page,
+						Text: text}})
 				}
 			}
 		}

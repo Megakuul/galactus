@@ -68,6 +68,7 @@ const (
 	nsReminder      = "discord.reminder"         // ID -> reminder JSON
 	nsTrouble       = "discord.trouble"          // core.Trouble.ID -> troublePost JSON
 	nsServer        = "discord.lost_server"      // cluster machine ID -> serverPost JSON
+	nsTaken         = "discord.taken_over"       // service ID -> when a server went on with it, of those told
 )
 
 // Keys in nsMeta.

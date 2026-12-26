@@ -392,6 +392,8 @@ type fakeRemote struct {
 	hangs int
 
 	cluster fakeCluster
+	// agents, if set, has the failover agent of each host (guard_test.go).
+	agents map[string]*fakeAgent
 }
 
 // pause is where a step hangs. what it was at may be done by then or not.

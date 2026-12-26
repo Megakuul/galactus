@@ -280,6 +280,11 @@ func checkBinaries(r *Report, cfg config.Config) {
 			r.warnf("agents.%s: %q not found (%v): sessions with this agent will fail to start. Install it, put it on galactusd's PATH or set an absolute path", k, bin, unwrapExec(err))
 		}
 	}
+	for system, path := range cfg.ClusterAgents {
+		if _, err := os.Stat(path); err != nil {
+			r.warnf("cluster_agents.%s: %v: servers of clusters with this system do not take over from each other by themselves", system, err)
+		}
+	}
 	if cfg.GalactusBin == "" {
 		r.warnf("galactus_bin is empty: agents have no `galactus` command in their sandbox")
 	} else if _, err := exec.LookPath(cfg.GalactusBin); err != nil {

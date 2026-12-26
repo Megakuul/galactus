@@ -171,7 +171,7 @@ your passkey.
 **Who sees a value.** Nobody can read it again in the console, and neither the API, the audit
 log nor a session has it; sessions see the names. In the log of a
 deployment and in what a service prints, it is replaced by `[secret NAME]`. It is kept
-on the control plane and on the servers where a service gets it, readable by root
+on the control plane, on the server where a service gets it and on the one that would [go on with it](#when-a-server-dies), readable by root
 or galactusd only, and not encrypted, like the SSH keys. The backup of Galactus itself
 contains it; the backups of services do not.
 
@@ -297,32 +297,58 @@ before you remove or reinstall a server. For a persistent service this means a
 short outage: it is stopped, its data is copied, and it starts on the other
 machine.
 
-**A server that is gone.** Galactus looks at every server each 30 seconds.
-After three minutes of silence
+### When a server dies
 
-- its stateless services start on the remaining servers, as far as there is
-  room. They are built there first, which takes as long as a build takes;
-- its persistent services wait for you. Moving one by itself could start it
-  twice, or with old data. If the server does not come back, move the service
-  and confirm **Start from the backup**. What was written since that
-  backup is lost.
+The servers watch each other, so this works while Galactus is away too. Every service has one
+other server that would go on with it. The page of the cluster says for each service, all
+the time, what would happen if its server died now, and why if nothing would.
 
-**If its server dies**, next to each persistent service on the page of the cluster, changes the second
-point for that service. Instead of **Wait for me** choose **Start from the latest backup** after
-5 minutes to 12 hours of silence. It takes an administrator or maintainer and a passkey confirmation; sessions
-can only read it (`failover_minutes` in `galactus clusters --json`). Then
+| Service | What happens |
+|---|---|
+| without data | runs on the other server after about 3 to 4 minutes. Its package is there already |
+| with data, **Copy** (the default, at most 1 minute lost) | the same, with a copy of its data that is made about every 20 seconds while something changes |
+| with data, **Latest backup** | starts from its latest backup after 5 minutes to 12 hours of silence. Only while Galactus is up |
+| with data, **Wait for me** | is down until the server is back, or until you move it with **Start from the backup** |
 
-- the service starts on another server with its latest backup, and you are told. What was written since
-  that backup is lost, so back up often (Settings > Backups);
-- if there is no backup, no room, or no other server that answers, it goes on waiting. The page and the
-  notice say why, and it is tried again every ten minutes;
-- if the server answers again before the service has started elsewhere, nothing moves;
-- when the server comes back later, it stops its copy within about 30 seconds and makes no more
-  backups of it. After a boot it waits up to 90 seconds for word from Galactus before it starts such a service. A backup it made
-  in the meantime is marked **old server** in the list and is never used by itself;
-- a server that is only cut off from Galactus keeps running its copy until it is reached again.
-  Visitors who still get to it write data that is lost. Choose a longer time if that is worse
-  for you than an outage. A restart of Galactus does not start the time anew.
+You choose under **If its server dies**, next to the service. It takes an administrator or
+maintainer, and a passkey confirmation except for **Wait for me**; sessions can only read it
+(`galactus clusters`).
+
+**What the copy costs.** The same disk space again on the second server, and twice that while
+the first copy is made; a copy that would leave less than a twentieth of that disk free is not taken; the page says so, and it is tried again within half an hour or so. The
+service stands still for a moment for each copy. How long depends on the size of the files that change, not on how much of
+them changes, because they are looked through: 0.1 to 0.3 seconds for a database file of 1 GB. Where that takes more than a second, the
+service is not held at all and gets no copy; the page says which file it is, and it is tried again after 10 minutes, then
+more and more rarely. Choose **Latest backup** for such a service. Every service is copied by itself, so a big one does not hold up the others. The first copy takes as long as all of the data
+takes over the network, and until it has arrived the service waits for you as before. What was written
+after the last copy is lost, also when the server comes back: an exact copy at every moment would
+make each write wait for the second server, and is not offered.
+
+**When the copy is not used.** If it was older than you allow when the server fell silent, the
+service waits for you. The page and the notice say so. You can still move it and start from the backup.
+
+**It never runs twice on the same data.** A server that hears neither enough of the others
+nor Galactus for 90 seconds stops the services that another one could take over; the others wait 120
+seconds and need a majority. An agent that dies on a server has the same effect. So:
+
+- a server that is cut off from the others stops these services, although it works itself;
+- **with two servers**, Galactus is the third vote. If one server and Galactus are away at the same
+  time, the services with a second server stop on the remaining one until one of the two is back;
+- with three servers that happens when two go away at once, or one after the other while Galactus is away;
+- such a service shows **Not a fault of** its app, with the reason, and starts again when enough servers answer;
+- while Galactus is away each service moves once. If the second server dies too, it waits;
+- while a service is deployed, moved or restored nothing goes on with it. If Galactus crashes in just that moment, it waits
+  until Galactus is back.
+
+**The server comes back.** It does not start its old copy, makes no more backups of it, and passes visitors
+on to where the service is. Its old data is not used any more. This
+works without Galactus as well. When Galactus is back it takes over what the servers did.
+
+**Latest backup** is for data that is too big or changes too fast to copy. It is
+the weaker choice: a server that is only cut off from Galactus goes on running its copy,
+so for that time the service runs in two places, on different data. If there is no backup, no room,
+or no other server that answers, it goes on waiting, and it is tried again every ten minutes.
+If the server answers again before the service has started elsewhere, nothing moves.
 
 **Is there room for that?** The card of a server says **cannot be replaced** when the
 others have no room for all it runs, and the log of a deployment names the
@@ -573,10 +599,17 @@ arrives. If the proxy redirects everything to HTTPS (Cloudflare: **Always Use
 HTTPS**) and the check fails, exempt `/.well-known/acme-challenge/` from that:
 over HTTPS the server cannot answer before it has its first certificate.
 
-**Changing the records is the one step that is not automatic.** With all servers listed, a
-domain goes on working when one is gone; take its address out if it does not come back. Where that is not enough, use
-your provider's load balancer or floating address in front of the servers (TCP
-80 and 443, passed through).
+**A server that is gone** is taken out of the records by Galactus, and put back when it answers, if you give it
+access to your DNS provider: **DNS records > Keep them up to date**, with an API token of Cloudflare or Hetzner. While
+Galactus is away for more than five minutes, the servers do it. Only names whose addresses are all servers of
+the cluster are changed; those that lead anywhere else, and names without a record, are left alone. Records get a
+lifetime of 60 seconds. The token is kept in a file only root can read, on the
+Galactus server and on every server of the cluster, so make one for that zone only. Hetzner's tokens open a whole project: use one for the zone alone.
+
+Without that, a domain with all servers listed goes on working when one is gone, because browsers try the next address;
+some programs do not. A proxy such as Cloudflare's in front, or a load balancer of your provider (TCP 80 and 443,
+passed through), notices a dead server within seconds. It costs money or gives another company
+your visitors' traffic, so Galactus does not set one up.
 
 ## Backups
 
@@ -674,6 +707,9 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `/var/lib/galactus-deploy/projects/<project>/src/<commit>` | the source that was built |
 | `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
 | `galactus-machine-update.timer` | updates of the base system; its state is in `/var/lib/galactus-machine-update` |
+| `galactus-cluster-agent.service` | what the servers decide without Galactus; its port 29999 is open in the private network only, for servers with a certificate of this cluster |
+| `/var/lib/galactus-cluster/agent` | the agent and its settings, among them the token of the DNS provider and the [secrets](#secrets) of the services this server would go on with (0600) |
+| `/var/lib/private/galactus-app-<id>.copy` | the copy of the data of a service that runs on another server |
 | `galactus-backup.timer` | runs those backups; its schedule is a drop-in Galactus writes |
 
 Every cluster uses the same addresses and names; they never meet.
@@ -698,7 +734,8 @@ On the control plane, under `<data_dir>/deploy` (0700):
 | `logs/<deployment id>.log` | output of deployments |
 | `secrets/<cluster id>-<project id>.json` | secrets of a project in a cluster (0600) |
 | `cluster/` | source of the commits that run |
-| `certs/` | certificates and keys for addresses under the domains of clusters and for domains of the user's own, and the account at the certificate authority |
+| `certs/` | certificates and keys for addresses under the domains of clusters and for domains of the user's own, the account at the certificate authority, and in `agents/` the certificates the servers of a cluster know each other by |
+| `dns/` | the tokens of DNS providers (0600) |
 | `git/` | empty repository used to export commits, so that nothing in a session's own git configuration runs here |
 
 Snapshots carry the tags `galactus`, `project=<service id>`,
@@ -740,6 +777,11 @@ shell, and secrets are in no process list.
   WireGuard, Caddy, systemd and restic, one of which dies, a second, empty
   cluster, and a certificate authority (Pebble) for the domain of the cluster.
   One of them updates its base system and takes a broken version back. Needs KVM.
+- `go test ./internal/clusteragent`: the agents in a simulated cluster where servers crash, are cut
+  off and come back at random; a service must never write in two places. `go test ./internal/deploy -run Guard`:
+  the same agents together with galactusd.
+- `nix build -L .#checks.x86_64-linux.failover`: four virtual machines. A server loses power
+  under a service that writes, with Galactus away, and comes back; one is cut off; an agent does not come back. Takes about 15 minutes. Needs KVM.
 - `just test-rollout`: among others `TestClusterInstall` and
   `TestServerInstallOddKeys`, which install a virtual server, from a rescue
   system and from a running one with its SSH keys in an unusual place, and add

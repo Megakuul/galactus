@@ -117,6 +117,8 @@ type sshRemote struct {
 	tun  tunnels
 
 	cluster clusterDirs
+	// agents are the failover agents, by system (guard.go).
+	agents map[string]agentProgram
 
 	// certsOn has the certificate files each machine is known to have.
 	certsMu sync.Mutex

@@ -272,6 +272,7 @@ func TestSecretsOnAMachine(t *testing.T) {
   if cmp -s "$1.new" "$1"; then rm -f "$1.new"; return; fi
   : > "$D/$2"; mv "$1.new" "$1" || exit 1
 }
+taken() { false; }
 `)
 		if err := putSecrets(&b, dir, secrets); err != nil {
 			t.Fatal(err)

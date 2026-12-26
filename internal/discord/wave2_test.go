@@ -875,6 +875,12 @@ func TestLostServerNotice(t *testing.T) {
 	if len(msgs) != 3 || !strings.Contains(msgs[2].Content, "db runs elsewhere with its backup of <t:1000:f>") {
 		t.Fatalf("moved: %+v", msgs)
 	}
+	// Another one went on with a copy by itself, before anybody was told.
+	copied := core.ClusterService{MachineID: "m2", Restored: &core.ServiceRestored{MachineID: "m9", Machine: "node-9", Backup: time.Unix(2000, 0), At: time.Now(), Copy: true}}
+	state(copied)
+	if msgs = state(copied); len(msgs) != 4 || !strings.Contains(msgs[3].Content, "**node-9** was lost. db went on elsewhere with the copy of its data of <t:2000:f>") {
+		t.Fatalf("took over: %+v", msgs)
+	}
 }
 
 func TestTroubleNotice(t *testing.T) {

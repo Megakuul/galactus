@@ -74,7 +74,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
 | `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
-| `trouble` | Watches services, backups, updates and the disk for what the user must hear of, once (D165); `api` and `discord` tell it. |
+| `trouble` | Watches services, backups, updates and the disk for what the user must hear of, once (D164); `api` and `discord` tell it. |
 | `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
 | `node/agent` | Helper side of the node protocol: the WebSocket, reconnects, output spooling while disconnected. |
 | `node/identity` | Enrolment and the node's key, certificate and pinned CA. |

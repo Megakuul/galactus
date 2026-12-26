@@ -599,8 +599,9 @@ pkgs.testers.runNixOSTest {
       with subtest("servers from before there were updates get them"):
           pids = "for u in $(systemctl list-units --plain --no-legend 'galactus-app-*' | cut -d ' ' -f 1); do systemctl show -P MainPID $u; done"
           for m in servers.values():
-              # Its last login ended just now, which would fail the switch.
-              m.wait_until_fails("systemctl is-active user@0.service", timeout=60)
+              # Its last login would fail the switch. It ends a minute after the
+              # last command, when the shared SSH connection closes.
+              m.wait_until_fails("systemctl is-active user@0.service", timeout=150)
               m.succeed("mkdir -p /root/galactus /etc/nixos && cp ${machineFlake} /etc/nixos/flake.nix && rm -f /etc/nixos/flake.lock; rm -rf /var/lib/galactus-machine-update")
               m.succeed("base=$(readlink -f /run/booted-system); echo $base > /root/base; $base/specialisation/old/bin/switch-to-configuration test >&2")
               m.fail("systemctl cat galactus-machine-update.timer")

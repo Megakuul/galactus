@@ -52,6 +52,42 @@ taken back.
 - Not run: a real cluster. Tests of `internal/session` that need bubblewrap cannot run in the
   containers of the machines.
 
+### Failover between servers (D163): what was run
+
+- **Virtual servers** (`checks.failover`, KVM, about 15 minutes): one Galactus and three
+  servers with real systemd, WireGuard and Caddy. Galactus was stopped, then the server under a service that
+  wrote 12 times a second lost its power. The service answered again after 191 seconds, through each
+  server left, with 639 of 677 entries: the last few seconds were lost. The dead server was switched on
+  with Galactus still away: it started nothing old, and passed visitors on. Galactus came
+  back, recorded it and restarted nothing. A server cut off from the others stopped the service
+  before another one started it (looked at every second). An agent that was killed came back
+  without an outage; one that could not start again stopped its services, and another server went on.
+- `checks.cluster` (four virtual servers, about 27 minutes) passes from beginning to end, also the start from the latest backup
+  where that was chosen, with the old server coming back; those steps had not run before. It found that **moving a service with data had failed since the change for
+  restarts (D151)**: the step that ends leftover commands found its own. "Start from the backup" was hit
+  as well. Fixed (`TestStopShell`).
+- **Simulated servers**: the same agents with a clock that runs faster, 60 random courses of crashes, cuts and returns
+  (`TestChaos`), and together with galactusd (`TestGuard…`): deployments, moves and settings in between, and two servers.
+- **How long a copy holds a service** (`TestPause`, a real disk): one file of 1 GB that changes all the time: 0.07 to
+  0.10 s on a laptop of 2025 (measured before the test had a writer that never pauses), 0.27 to 0.34 s on a server of 2012.
+  5 GB on that server: not held at all, and no copy, because it would take about 1.4 s; the reason names the file.
+- **What the tests found besides**: a proxy that was still starting missed the new place of a service, so the returned
+  server led visitors to its old copy; slow copies got older than allowed, because the next one waited for them; a
+  Galactus that ended in the middle of a look, or did not reach the standby for a moment, took the readiness away; and
+  so did a server that died in the second between two questions of a look, after which its service waited for the user.
+  All fixed (`TestTakeover`, `TestNextCopy`, `TestGuardStaysArmed`, `TestGuardSilentForAMoment`, `TestGuardDiesDuringALook`;
+  the last three were seen failing without the fix). With one processor core for each, all tests of `TestGuard…` passed 8 times of 8.
+- **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
+  `TestDNSIsKept`). **No real token was tried.**
+- The console in headless Chromium against the demo server, wide and phone-sized.
+- **Secrets** (D162): the server that took over with Galactus away had them in a file for root alone, and the service in its
+  environment (`checks.failover`); no other server is told them (`TestGuardWithoutGalactus`).
+- **Long copies** over the encrypted connection that real agents have: 8 GB of which hardly anything changes arrived whole
+  (4 min 54 s for the first copy, on one old server with both ends on its disk; the next ones took 0.2 s and held the service for 2 ms), and
+  one side was silent for 35 s in each direction (`TestLongCopy`). Before, anything over 30 s was cut off.
+- Not run: the real cluster; a real PostgreSQL that is
+  frozen and copied while it writes (the file copy is one moment, as after a power cut).
+
 ### Moving a session at a limit (D156): what was run
 
 With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race
@@ -1590,11 +1626,11 @@ the requests.
   The files were read: they say what the program does, what is tested and how to build it,
   name what is not recorded instead of inventing it, and list defects with file and line.
   Four of these were compared with the source and are right.
-- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, a
-  job with a display through a helper installed on a machine, the memory session from
+- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, the
+  link opened in this installation, the memory session from
   the console of this installation.
 
-## Trouble in the background (D165)
+## Trouble in the background (D164)
 
 - Tests with a clock and made-up servers, backups and disks (`internal/trouble`): a
   service that dies again and again and looks well in between is told once, a restart for

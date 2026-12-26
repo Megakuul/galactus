@@ -390,6 +390,8 @@ func (s *Service) afterRollout(rec *record, lg *deployLog) {
 		}
 	}
 	s.pruneSources(ctx, rec.ProjectID)
+	// Until another server can go on with it, the new version is on its own.
+	s.wakeLook(rec.ClusterID)
 }
 
 // Rollback deploys the version before the latest one that went live. It
@@ -715,16 +717,20 @@ func leftBehind(v clusterService, si snapshotInfo) bool {
 }
 
 // SetFailover chooses what becomes of a service with data whose machine is lost.
-func (s *Service) SetFailover(ctx context.Context, id string, minutes int) error {
+func (s *Service) SetFailover(ctx context.Context, id string, f core.Failover) error {
 	v, _, err := s.clusterServiceByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if !v.Spec.Persistent {
+	switch {
+	case !v.Spec.Persistent:
 		return invalidf("%s has no data, so it starts on another server by itself anyway", v.Name)
-	}
-	if minutes != 0 && (minutes < core.MinFailover || minutes > core.MaxFailover) {
+	case f.Minutes != 0 && f.LossMinutes != 0:
+		return invalidf("either a copy on a second server or the latest backup, not both")
+	case f.Minutes != 0 && (f.Minutes < core.MinFailover || f.Minutes > core.MaxFailover):
 		return invalidf("between %d and %d minutes, or 0 to wait for you", core.MinFailover, core.MaxFailover)
+	case f.LossMinutes < 0 || f.LossMinutes > core.MaxFailoverLoss:
+		return invalidf("the copy may be between 1 and %d minutes old", core.MaxFailoverLoss)
 	}
 	// A deployment or a move writes the same record.
 	h := hold{v.ClusterID, v.ProjectID}
@@ -732,21 +738,31 @@ func (s *Service) SetFailover(ctx context.Context, id string, minutes int) error
 		return err
 	}
 	defer s.release(h)
+	// And so does a look at the cluster, when servers took it over.
+	unlock, err := s.lockClusterSoon(ctx, v.ClusterID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if v, _, err = s.clusterServiceByID(ctx, id); err != nil {
 		return err
 	}
 	what := "wait for the user"
-	if minutes > 0 {
-		what = fmt.Sprintf("start from the latest backup after %d minutes", minutes)
+	switch {
+	case f.Minutes > 0:
+		what = fmt.Sprintf("start from the latest backup after %d minutes", f.Minutes)
+	case f.LossMinutes > 0:
+		what = "go on with a copy on a second server, at most " + minutes(f.LossMinutes) + " old"
 	}
 	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "set failover", Detail: v.Name + ": " + what})
-	v.FailoverMinutes = minutes
+	v.FailoverMinutes, v.FailoverLossMinutes, v.FailoverChosen = f.Minutes, f.LossMinutes, true
 	if err := kvPutJSON(ctx, s.store, nsClusterServices, id, v); err != nil {
 		done("failed: " + err.Error())
 		return err
 	}
 	done("set")
 	s.publishClusters()
+	s.wakeLook(v.ClusterID)
 	return nil
 }
 
@@ -778,6 +794,11 @@ func (s *Service) moveTo(ctx context.Context, v clusterService, from, to cluster
 	}
 	// Room may have been taken while this was built.
 	if to, err = s.place(slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return m.ID != to.ID }), svcs, v.Name, v.Spec.MemoryMB, ""); err != nil {
+		return err
+	}
+	// Neither goes another server on with it now, nor does the agent start
+	// again what is stopped below.
+	if err := s.suspend(ctx, ms, svcs, v.ID); err != nil {
 		return err
 	}
 	if v.Spec.Persistent {
@@ -853,7 +874,10 @@ func (s *Service) RemoveService(ctx context.Context, id string) error {
 	}
 	defer unlock()
 	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "remove service", Detail: v.Name + " on " + m.Name})
-	svcs, err := s.clusterServices(ctx, v.ClusterID)
+	ms, svcs, err := s.clusterRecords(ctx, v.ClusterID)
+	if err == nil {
+		err = s.suspend(ctx, ms, svcs, v.ID)
+	}
 	if err == nil {
 		_, err = s.closeUnlessSame(ctx, v.ProjectID, v.ClusterID, slices.DeleteFunc(svcs, func(o clusterService) bool { return o.ID == id }))
 	}
@@ -864,8 +888,7 @@ func (s *Service) RemoveService(ctx context.Context, id string) error {
 		done("failed: " + err.Error())
 		return err
 	}
-	ms, svcs, err := s.clusterRecords(ctx, v.ClusterID)
-	if err != nil {
+	if ms, svcs, err = s.clusterRecords(ctx, v.ClusterID); err != nil {
 		return err
 	}
 	s.syncMachines(ctx, ms, svcs, nil)

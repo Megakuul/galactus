@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/dnsapi"
 )
 
 // The clusters of the fake: hetzer has three machines, one of which does not
@@ -159,7 +160,44 @@ func fakeCheck(c *core.ClusterView, v *core.ClusterService, domain string) core.
 
 // clusterList is every cluster, by name: locked.
 func (s *server) clusterList() []*core.ClusterView {
+	for _, c := range s.clusters {
+		for i := range c.Services {
+			c.Services[i].IfLost = fakeIfLost(c, c.Services[i])
+		}
+	}
 	return sorted(s.clusters, func(a, b *core.ClusterView) bool { return a.Name < b.Name })
+}
+
+// fakeIfLost is what would happen to a service if its server died now: nil when
+// it has.
+func fakeIfLost(c *core.ClusterView, v core.ClusterService) *core.IfLost {
+	to := ""
+	for _, m := range c.Machines {
+		switch {
+		case m.ID == v.MachineID && !m.Reachable:
+			return nil
+		case m.ID != v.MachineID && m.Reachable && !m.Drained && to == "":
+			to = m.ID
+		}
+	}
+	waits := func(why string) *core.IfLost {
+		return &core.IfLost{Does: core.LostWaits, Why: why, Text: "It would be down until the server is back or you decide: " + why + "."}
+	}
+	switch {
+	case to == "" && len(c.Machines) < 2:
+		return waits("the cluster has no other server")
+	case to == "":
+		return waits("no other server has room for it")
+	case v.FailoverLossMinutes > 0:
+		return &core.IfLost{Does: core.LostCopy, MachineID: to, AfterMinutes: 3, LossMinutes: v.FailoverLossMinutes,
+			Text: fmt.Sprintf("After about 4 minutes it would go on on %s with a copy of its data. What was written in the last %d min could be lost. This works without Galactus too.", to, v.FailoverLossMinutes)}
+	case v.FailoverMinutes > 0:
+		return &core.IfLost{Does: core.LostBackup, MachineID: to, AfterMinutes: v.FailoverMinutes, NeedsGalactus: true,
+			Text: fmt.Sprintf("After %d minutes Galactus would start it on another server from its latest backup. Everything written since that backup would be lost.", v.FailoverMinutes)}
+	case v.Spec.Persistent:
+		return waits("it has data and is set to wait for you")
+	}
+	return &core.IfLost{Does: core.LostMoves, MachineID: to, AfterMinutes: 3, Text: "After about 4 minutes it would run on " + to + ". This works without Galactus too."}
 }
 
 // clusterNamed finds a cluster by ID or name: locked.
@@ -509,6 +547,36 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		}
 		return fakeDNS(c), nil
 	})
+	api("PUT /clusters/{id}/dns", func(r *http.Request) (any, error) {
+		var in struct {
+			Provider string `json:"provider"`
+			Token    string `json:"token"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		if in.Provider == "" {
+			c.DNS = nil
+			s.publishClusters()
+			return empty{}, nil
+		}
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(dnsapi.Providers, in.Provider) {
+			return nil, invalid("the DNS provider is one of %s", strings.Join(dnsapi.Providers, ", "))
+		}
+		if in.Token == "" {
+			return nil, invalid("enter the API token as the provider shows it")
+		}
+		c.DNS = &core.DNSKeeper{Provider: in.Provider, Working: true}
+		s.publishClusters()
+		return empty{}, nil
+	})
 	api("GET /clusters/{id}/audit", func(r *http.Request) (any, error) {
 		c, err := cluster(r)
 		if err != nil {
@@ -685,13 +753,11 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		return empty{}, nil
 	})
 	api("PUT /clusters/services/{id}/failover", func(r *http.Request) (any, error) {
-		var in struct {
-			Minutes int `json:"minutes"`
-		}
+		var in core.Failover
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if in.Minutes != 0 {
+		if in != (core.Failover{}) {
 			if err := s.fresh(r); err != nil {
 				return nil, err
 			}
@@ -706,7 +772,10 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		if in.Minutes != 0 && (in.Minutes < core.MinFailover || in.Minutes > core.MaxFailover) {
 			return nil, invalid("between %d and %d minutes, or 0 to wait for you", core.MinFailover, core.MaxFailover)
 		}
-		v.FailoverMinutes, v.FailoverAt = in.Minutes, time.Time{}
+		if in.LossMinutes != 0 && (in.Minutes != 0 || in.LossMinutes < 1 || in.LossMinutes > core.MaxFailover) {
+			return nil, invalid("lose at most 1 to %d minutes, without a time for the backup", core.MaxFailover)
+		}
+		v.FailoverMinutes, v.FailoverLossMinutes, v.FailoverAt = in.Minutes, in.LossMinutes, time.Time{}
 		if v.Waiting && in.Minutes > 0 {
 			v.FailoverAt = time.Now().UTC().Add(time.Duration(in.Minutes) * time.Minute)
 		}

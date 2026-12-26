@@ -275,6 +275,7 @@ let
     agents = lib.mapAttrs (_: lib.getExe) cfg.agents;
     galactus_bin = lib.getExe cfg.cliPackage;
     install_unit = installsMachines;
+    cluster_agents = cfg.clusterAgents;
     sandbox = {
       disabled = !cfg.sandbox.enable;
       extra_ro_paths = cfg.sandbox.extraReadOnlyPaths;
@@ -344,6 +345,17 @@ in
         The program with which the console installs machines of a
         cluster (`install-cluster-machine` of this flake). null: they can only
         be joined once they are installed. Sessions never get it.
+      '';
+    };
+
+    clusterAgents = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      description = ''
+        The failover agent (`galactus-cluster-agent`) for each system that the
+        servers of clusters have. Galactus brings it to them, so that they take
+        over from each other also while Galactus is away. Without it Galactus
+        alone moves services off a server that died.
       '';
     };
 

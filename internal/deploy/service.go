@@ -23,8 +23,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/clusteragent"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/dnsapi"
 )
 
 var _ core.Deployments = (*Service)(nil)
@@ -52,10 +54,20 @@ type timings struct {
 	// clusterGone how long one must be silent before its services move.
 	clusterTick time.Duration
 	clusterGone time.Duration
+	// takeover is how long after that the servers may take to move them by
+	// themselves, before Galactus does; vouch the pause between two words of
+	// it to clusters that need its vote (guard.go), agent the waits of the
+	// agents.
+	takeover time.Duration
+	vouch    time.Duration
+	agent    clusteragent.Timing
 	// installStart is how long the installer may take to start, rejoin how
 	// long an installed machine may take to answer after galactusd was away.
 	installStart time.Duration
 	rejoin       time.Duration
+	// dnsTick is the pause between two looks at the DNS records that Galactus
+	// keeps (dnskeep.go).
+	dnsTick time.Duration
 	// follow is the pause between two looks at the default branches of the
 	// projects that run somewhere (follow.go).
 	follow time.Duration
@@ -76,9 +88,13 @@ func defaultTimings() timings {
 		hook:         10 * time.Minute,
 		clusterTick:  30 * time.Second,
 		clusterGone:  3 * time.Minute,
+		takeover:     150 * time.Second,
+		vouch:        20 * time.Second,
+		agent:        clusteragent.DefaultTiming(),
 		installStart: time.Minute,
 		rejoin:       10 * time.Minute,
 		certTick:     time.Minute,
+		dnsTick:      30 * time.Second,
 		follow:       2 * time.Minute,
 		again:        []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute},
 	}
@@ -113,6 +129,8 @@ type Service struct {
 	freeMemory func() int
 	// lookup asks the DNS for the addresses of a name (dns.go).
 	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
+	// openDNS makes a client for the user's DNS provider.
+	openDNS func(provider, token string) (*dnsapi.Client, error)
 	// ask gets a file of a host over HTTP (httpAsk).
 	ask func(ctx context.Context, host, path string, at netip.Addr, may func(netip.Addr) bool) (status int, body string, err error)
 	// saveLock orders the writes of deployment records; it is taken before mu.
@@ -134,6 +152,19 @@ type Service struct {
 	updatesBack  map[string]bool // nsUpdatesBack
 	clusterBusy  map[string]bool
 	evacuating   map[string]bool
+	// agents is what the last word with each agent said, unarmed why another
+	// server would not go on with a service, spareTries and spareBusy the
+	// packages being built where one would (guard.go). dnsSaw is how the DNS
+	// records are kept, publics the addresses of machines (dnskeep.go).
+	agents     map[string]agentSeen
+	unarmed    map[string]string
+	spareTries map[string]spareTry
+	spareBusy  map[string]bool // cluster ID
+	dnsSaw     map[string]dnsSeen
+	publics    map[string][]string
+	dnsWake    chan struct{}
+	// guardLock orders the changes of guards.
+	guardLock sync.Mutex
 	// addresses are the names projects have (address.go), by name. addressLock orders their changes.
 	addresses   map[string]address
 	addressLock sync.Mutex
@@ -206,7 +237,9 @@ func New(cfg config.Config, store core.Store, projects core.Projects, nodes core
 	if err != nil {
 		return nil, err
 	}
-	return newService(cfg, store, projects, nodes, bus, newSSHRemote(x), defaultTimings())
+	rem := newSSHRemote(x)
+	rem.agents = agentPrograms(cfg.ClusterAgents)
+	return newService(cfg, store, projects, nodes, bus, rem, defaultTimings())
 }
 
 func newService(cfg config.Config, store core.Store, projects core.Projects, nodes core.Nodes, bus core.Bus, rem remote, tm timings) (*Service, error) {
@@ -227,6 +260,13 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		updatesBack:  map[string]bool{},
 		clusterBusy:  map[string]bool{},
 		evacuating:   map[string]bool{},
+		agents:       map[string]agentSeen{},
+		unarmed:      map[string]string{},
+		spareTries:   map[string]spareTry{},
+		spareBusy:    map[string]bool{},
+		dnsSaw:       map[string]dnsSeen{},
+		publics:      map[string][]string{},
+		dnsWake:      make(chan struct{}, 1),
 		restores:     map[string]core.ServiceRestore{},
 		backupWake:   make(chan struct{}, 1),
 		backupsSet:   make(chan struct{}),
@@ -240,8 +280,9 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		servedCert: func(ctx context.Context, host string) (*x509.Certificate, error) {
 			return dialCert(ctx, net.JoinHostPort(host, "443"), host, nil)
 		},
-		lookup: lookupHost,
-		ask:    httpAsk,
+		lookup:  lookupHost,
+		openDNS: func(provider, token string) (*dnsapi.Client, error) { return dnsapi.New(provider, token, "") },
+		ask:     httpAsk,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
@@ -273,6 +314,14 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: loading the certificates of addresses: %w", err)
 	}
+	if err := s.loadDNS(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: loading the access to DNS providers: %w", err)
+	}
+	if err := s.defaultFailovers(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: the services of clusters: %w", err)
+	}
 	s.pruneAudit(s.ctx)
 	if err := s.recoverMachines(); err != nil {
 		s.cancel()
@@ -295,7 +344,9 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.updatesBack[id] = true
 	}
 	s.startCluster()
+	s.startVouching()
 	s.startCerts()
+	s.startDNS()
 	s.startFollowing()
 	return s, nil
 }

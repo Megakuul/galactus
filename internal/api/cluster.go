@@ -196,14 +196,27 @@ func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setFailover(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Minutes int `json:"minutes"` // 0: wait for the user
-	}
+	var in core.Failover
 	if !readJSON(w, r, &in, false) {
 		return
 	}
 	// Waiting loses nothing.
-	s.clusterDo(w, r, in.Minutes != 0, func(c core.Clusters, id string) error { return c.SetFailover(r.Context(), id, in.Minutes) })
+	s.clusterDo(w, r, in != (core.Failover{}), func(c core.Clusters, id string) error { return c.SetFailover(r.Context(), id, in) })
+}
+
+// setClusterDNS needs a confirmation: with it Galactus changes where the user's
+// domains lead.
+func (s *Server) setClusterDNS(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Provider string `json:"provider"` // "" ends it
+		Token    string `json:"token"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	s.clusterDo(w, r, in.Provider != "", func(c core.Clusters, id string) error {
+		return c.SetClusterDNS(r.Context(), id, in.Provider, in.Token)
+	})
 }
 
 // setSecrets answers without the values, like everything else.

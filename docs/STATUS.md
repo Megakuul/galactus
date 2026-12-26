@@ -30,9 +30,8 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 3. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
    expect the same use per session on every plan (R2.6).
 4. **Antigravity sessions share their account's settings folder (R4.1).**
-5. **A move after a server died begins with a build (R10.7).**
-6. **Side questions** only in Claude sessions, and without files (R1.11).
-7. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
+5. **Side questions** only in Claude sessions, and without files (R1.11).
+6. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
    built after its picture and its views, with textures made by code; the generated ones
    wait for Google's quota for pictures and then replace them.
 
@@ -63,7 +62,7 @@ reaches and that anybody's agent could deploy; both are closed (D135). Still tru
 | Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`); QEMU/KVM, swtpm and the config drive (`internal/winvm`) | part of `go test` where the tools are on PATH (the dev shell has them) |
 | Real CLI binaries against mock APIs | Claude Code 2.1.347: full turns, tools, streaming, background tasks, sub-agents, compaction, interrupt, resume, Stop hook, behind the egress proxy. Antigravity 1.5.29: tool turn, Stop hook, resume, limit, SIGINT. Codex 0.177.4 and Gemini CLI 0.47.0 only logged out or with made-up keys (error paths and proxy use, no turn) | `go test -tags realcli ./internal/session/`; `GALACTUS_AGY_BIN=... GALACTUS_AGY_GEMINI_URL=... go test ./internal/agent/` |
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
-| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `vm-backup`: see "Backups in the console: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
+| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `failover` (servers that take over from each other while Galactus is away): see "Failover between servers (D163)". `vm-backup`: see "Backups in the console: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
 | Web UI | JavaScript library tests with `node:test`; Go tests of the UI server (content types, caching, CSP compliance of every file) and of the demo server. No browser test is committed | `nix shell nixpkgs#nodejs -c node --test internal/web/test/`; `nix develop -c go test ./internal/web/...` |
 
 Tests that need bubblewrap fail in the containers of the machines ("Can't set

@@ -125,6 +125,16 @@ func TestServiceKeepsFailing(t *testing.T) {
 	}
 }
 
+// Its server stops a service that another one may have taken over.
+func TestHaltedService(t *testing.T) {
+	h := newWorld(t)
+	h.service.State, h.service.Halted = core.ServiceFailing, "its server does not reach the others"
+	h.after(4, "service/v1")
+	if got := h.w.Open()[0]; got.Title != "Shop: db is stopped" || strings.Contains(got.Text, "again and again") {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestFailedBackup(t *testing.T) {
 	h := newWorld(t)
 	h.after(10)

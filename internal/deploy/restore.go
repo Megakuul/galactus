@@ -160,6 +160,14 @@ func (s *Service) runRestore(id string, r core.ServiceRestore) {
 		step(core.RestoreStop)
 		mctx, quiet := withMark(ctx, v.ID), func(string) {}
 		err = s.persist(ctx, quiet, func() error {
+			// No other server goes on with it while it is stopped here.
+			ms, svcs, err := s.clusterRecords(ctx, v.ClusterID)
+			if err != nil {
+				return err
+			}
+			if err := s.suspend(ctx, ms, svcs, v.ID); err != nil {
+				return err
+			}
 			if again {
 				// What the try before started may still be at it.
 				halfway = halfway || r.Touched

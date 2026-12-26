@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -23,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/config"
@@ -61,20 +64,36 @@ type fileKV struct {
 }
 
 func openKV(path string) (*fileKV, error) {
-	k := &fileKV{path: path, m: map[string]map[string][]byte{}}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return k, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return k, json.Unmarshal(b, &k.m)
+	k := &fileKV{path: path}
+	return k, k.with(false, func() {})
 }
 
-func (k *fileKV) flush() error {
-	b, err := json.Marshal(k.m)
+// with calls f with what is in the file now: several of these processes run at
+// once, and each has to see what another one changed.
+func (k *fileKV) with(write bool, f func()) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	l, err := os.OpenFile(k.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
+		return err
+	}
+	defer l.Close()
+	if err := unix.Flock(int(l.Fd()), unix.LOCK_EX); err != nil {
+		return err
+	}
+	k.m = map[string]map[string][]byte{}
+	b, err := os.ReadFile(k.path)
+	if err == nil {
+		err = json.Unmarshal(b, &k.m)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f()
+	if !write {
+		return nil
+	}
+	if b, err = json.Marshal(k.m); err != nil {
 		return err
 	}
 	if err := os.WriteFile(k.path+".tmp", b, 0o600); err != nil {
@@ -83,10 +102,11 @@ func (k *fileKV) flush() error {
 	return os.Rename(k.path+".tmp", k.path)
 }
 
-func (k *fileKV) KVGet(_ context.Context, ns, key string) ([]byte, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	v, ok := k.m[ns][key]
+func (k *fileKV) KVGet(_ context.Context, ns, key string) (v []byte, err error) {
+	ok := false
+	if err := k.with(false, func() { v, ok = k.m[ns][key] }); err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, fmt.Errorf("%s/%s: %w", ns, key, core.ErrNotFound)
 	}
@@ -94,30 +114,21 @@ func (k *fileKV) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 }
 
 func (k *fileKV) KVPut(_ context.Context, ns, key string, value []byte) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.m[ns] == nil {
-		k.m[ns] = map[string][]byte{}
-	}
-	k.m[ns][key] = value
-	return k.flush()
+	return k.with(true, func() {
+		if k.m[ns] == nil {
+			k.m[ns] = map[string][]byte{}
+		}
+		k.m[ns][key] = value
+	})
 }
 
 func (k *fileKV) KVDelete(_ context.Context, ns, key string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	delete(k.m[ns], key)
-	return k.flush()
+	return k.with(true, func() { delete(k.m[ns], key) })
 }
 
 func (k *fileKV) KVList(_ context.Context, ns string) (map[string][]byte, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
 	out := map[string][]byte{}
-	for key, v := range k.m[ns] {
-		out[key] = v
-	}
-	return out, nil
+	return out, k.with(false, func() { maps.Copy(out, k.m[ns]) })
 }
 
 type oneProject struct {
@@ -162,10 +173,11 @@ func run() error {
 	cancelOn := flag.String("cancel-on", "", "cancel the deployment when its log contains this")
 	publicURL := flag.String("public-url", "http://control.test:8080", "where serve is reached")
 	acme := flag.String("acme", "", "directory of the certificate authority")
+	agent := flag.String("agent", "", "the failover agent for the servers")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch|secrets|updates ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|copy|failover|drain|watch|secrets|updates ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -183,6 +195,9 @@ func run() error {
 	cfg := config.Default()
 	cfg.DataDir = *data
 	cfg.PreviewDomain = "preview.test"
+	if *agent != "" {
+		cfg.ClusterAgents = map[string]string{"x86_64-linux": *agent}
+	}
 	cfg.PublicURL, cfg.ACMEDirectory = *publicURL, *acme
 	cfg.BackupProduction = config.Backup{Repository: *prodRepo, PasswordFile: *prodPwFile, Schedule: *schedule}
 	svc, err := deploy.New(cfg, kv, oneProject{repo: filepath.Join(*data, "projects", projectID, "repo.git")}, nil, noBus{})
@@ -381,6 +396,37 @@ func run() error {
 			return err
 		}
 		return settled(arg(1), arg(2), func(id string) bool { return id == to }, 5*time.Minute)
+	case "copy": // copy CLUSTER SERVICE LOSS: until there is one to go on with
+		s, err := service(arg(1), arg(2))
+		if err != nil {
+			return err
+		}
+		loss, err := strconv.Atoi(arg(3))
+		if err != nil {
+			return err
+		}
+		if s.FailoverLossMinutes != loss {
+			if err := svc.SetFailover(ctx, s.ID, core.Failover{LossMinutes: loss}); err != nil {
+				return err
+			}
+		}
+		said := ""
+		for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+			if s, err = service(arg(1), arg(2)); err != nil {
+				return err
+			}
+			if s.IfLost == nil {
+				continue
+			}
+			if said != s.IfLost.Text {
+				said = s.IfLost.Text
+				fmt.Println(said)
+			}
+			if s.IfLost.Does == core.LostCopy {
+				return nil
+			}
+		}
+		return errors.New("it got no copy")
 	case "failover": // failover CLUSTER SERVICE MINUTES
 		s, err := service(arg(1), arg(2))
 		if err != nil {
@@ -390,7 +436,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return svc.SetFailover(ctx, s.ID, minutes)
+		return svc.SetFailover(ctx, s.ID, core.Failover{Minutes: minutes})
 	case "drain": // drain CLUSTER MACHINE SERVICE: until SERVICE has left
 		from, err := machine(arg(1), arg(2))
 		if err != nil {
@@ -439,6 +485,7 @@ func run() error {
 				return err
 			}
 			open := again
+			failed := slices.ContainsFunc(c.Machines, func(m core.ClusterMachine) bool { return m.Update == core.SystemUpdateSetupFailed })
 			for _, m := range c.Machines {
 				if again && m.Name == arg(3) && m.Update != "" {
 					if err := svc.SetUpUpdates(ctx, m.ID); err != nil {
@@ -451,7 +498,7 @@ func run() error {
 					fmt.Println(s)
 				}
 				switch {
-				case m.Update == core.SystemUpdateOff && m.UpdateDetail == "", m.Update == core.SystemUpdateSetup, m.Update == "":
+				case m.Update == core.SystemUpdateOff && (m.UpdateDetail == "" || !failed), m.Update == core.SystemUpdateSetup, m.Update == "":
 					looked[m.Name] = time.Time{}
 				case looked[m.Name].IsZero():
 					looked[m.Name] = time.Now()

@@ -37,7 +37,7 @@ tried for real).
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
-| 16 | A server of the cluster dies: services move | built | Virtual servers only, on 2026-12-26 also services with data, which waited or started elsewhere from their backup as chosen (D142). Trying it stops real services |
+| 16 | A server of the cluster dies: its services go on elsewhere, also without Galactus (D163) | built | Virtual servers only, which lost power, came back and were cut off. DNS at a provider only against imitations. Trying it stops real services: [checklist 7](#what-only-the-user-can-do) |
 | 17 | Servers of the cluster update themselves at night, and Galactus turns that on where it is missing | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 60 | Secrets of a project (D162) | built | Virtual servers only. To try it: enter a key for a project under Deploy > Clusters > **Secrets** and deploy an app that uses it |
@@ -74,7 +74,7 @@ tried for real).
 | 46 | Questions, answered in the console | seen | 2026-12-25: a question with three answers and a recommendation, answered within minutes, reached the working session |
 | 47 | Discord | built | A stand-in only. [Checklist 8](#what-only-the-user-can-do) |
 | | **Less urgent** | | |
-| 61 | Trouble in the background: a service that keeps failing, a failed backup or update, the server's full disk (D165) | built | Nothing of it has gone wrong on this installation since |
+| 61 | Trouble in the background: a service that keeps failing, a failed backup or update, the server's full disk (D164) | built | Nothing of it has gone wrong on this installation since |
 | 48 | Pushing to GitHub, commits signed as the person who asked | seen | 2026-12-25: "Verified" on GitHub |
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
@@ -83,7 +83,7 @@ tried for real).
 | 53 | Sessions are refused preview links and give the address of the deployed application (D159) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
-| 58 | Programs with a window, watched and operated live (D161) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job through an installed helper, a machine's own screen |
+| 58 | Programs with a window, watched and operated live (D161) | partly | 2026-12-26 in this installation, on `thebeast` (no monitor) with its installed helper: a terminal window ran with `run --display`, was on the picture and got its link; the machine's own screen was refused; display and link ended with the job. Watched and typed into in Chromium only with a control plane started for the test, on `linus.laptop.nix`. Not seen: the link opened in this installation, a real phone, a machine's own screen |
 | 59 | A session writes the project memory of an imported repository (D160) | partly | 2026-12-26: the real Claude Code in a control plane started for the test, with a public Rust program (hexyl) on a stand-in GitHub that had a README and its own `docs/DECISIONS.md`. The three missing files came, nothing else changed. Not seen: the button in this installation, a repository of the owner |
 
 ### Helpers on 2026-12-25, 22:08 UTC
@@ -122,6 +122,8 @@ the row above.
    this version running, every server must stop saying "updates not set up yet". If one says
    "updates not set up", the reason is on its card, and what to do in
    [cluster.md](cluster.md#servers-from-before-there-were-updates).
+   Under each service "If its server dies" must name another server within some minutes. To try it, switch
+   off one server at the provider at a quiet time: its services must answer again after about four minutes.
 8. **Discord**, if you want it: [discord-setup.md](discord-setup.md), sections 1 to
    5. Write an idea into a project's channel and answer a question with its button.
 9. **Deployed application.** Open the address of a deployed project, on the phone and logged

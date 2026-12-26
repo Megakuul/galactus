@@ -61,6 +61,11 @@ type Config struct {
 	// appears (the NixOS module's galactus-install.path). Otherwise galactusd
 	// starts that itself, and a systemd service that restarts waits for it.
 	InstallUnit bool `json:"install_unit"`
+	// ClusterAgents are the programs that galactusd brings to the servers of
+	// clusters, by system ("x86_64-linux"), so that they take over from each
+	// other (internal/clusteragent). Without one for its system a server takes
+	// no part in that.
+	ClusterAgents map[string]string `json:"cluster_agents"`
 
 	// PreviewDomain is the domain under which previews are served, each on
 	// its own subdomain: "preview.example.org" serves <id>.preview.example.org.

@@ -31,6 +31,44 @@ func (w *clusterWorld) scheduled(name, id string) bool {
 	return w.rem.scheduled[name+"/"+id]
 }
 
+// A service with data goes on with a copy from the start, one from before there
+// were copies too, until somebody chooses.
+func TestFailoverDefault(t *testing.T) {
+	ctx := context.Background()
+	w := newClusterWorld(t, 0, "a", "b")
+	w.up("proj1")
+	db, _ := w.at("db")
+	if web, _ := w.at("web"); db.FailoverLossMinutes != core.DefaultFailoverLoss || db.FailoverChosen || web.FailoverLossMinutes != 0 {
+		t.Fatalf("new ones: %+v %+v", db, web)
+	}
+	again := func(change func(v *clusterService)) core.ClusterService {
+		t.Helper()
+		change(&db)
+		if err := kvPutJSON(ctx, w.svc.store, nsClusterServices, db.ID, db); err != nil {
+			t.Fatal(err)
+		}
+		w.svc.Close()
+		w.start()
+		v, _ := w.at("db")
+		return v
+	}
+	if v := again(func(v *clusterService) { v.FailoverLossMinutes = 0 }); v.FailoverLossMinutes != core.DefaultFailoverLoss {
+		t.Errorf("an old one: %+v", v)
+	}
+	if v := again(func(v *clusterService) { v.FailoverLossMinutes, v.FailoverMinutes = 0, 15 }); v.FailoverLossMinutes != 0 || v.FailoverMinutes != 15 {
+		t.Errorf("an old one with a choice: %+v", v)
+	}
+	if err := w.svc.SetFailover(ctx, db.ID, core.Failover{}); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.Close()
+	w.start()
+	w.up("proj1")
+	if v, _ := w.at("db"); v.FailoverLossMinutes != 0 || v.FailoverMinutes != 0 {
+		t.Errorf("somebody wants to be asked: %+v", v)
+	}
+}
+
 func TestFailoverOfData(t *testing.T) {
 	ctx := context.Background()
 	w := newClusterWorld(t, 10*time.Millisecond, "a", "b")
@@ -57,11 +95,11 @@ func TestFailoverOfData(t *testing.T) {
 		id      string
 		minutes int
 	}{{web.ID, 15}, {db.ID, 1}, {db.ID, -5}, {db.ID, 100000}} {
-		if err := w.svc.SetFailover(ctx, c.id, c.minutes); !errors.Is(err, core.ErrInvalid) {
+		if err := w.svc.SetFailover(ctx, c.id, core.Failover{Minutes: c.minutes}); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%+v: %v", c, err)
 		}
 	}
-	if err := w.svc.SetFailover(ctx, db.ID, 15); err != nil {
+	if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 15}); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := w.svc.Audit(ctx, w.id, 1); err != nil || len(l) != 1 || l[0].Action != "set failover" || !strings.Contains(l[0].Detail, "db: start from the latest backup after 15 minutes") {
@@ -142,13 +180,13 @@ func TestFailoverImpossible(t *testing.T) {
 		w := newClusterWorld(t, 10*time.Millisecond, "a", "b")
 		w.up("proj1")
 		db, on := w.at("db")
-		if err := w.svc.SetFailover(ctx, db.ID, 5); err != nil {
+		if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 5}); err != nil {
 			t.Fatal(name, err)
 		}
 		c.prepare(w, other(on))
 		w.lose(t, on)
 		w.silent(w.machine(on).ID, 5*time.Minute)
-		eventually(t, name, func() bool { v, _ := w.at("db"); return v.MoveError != "" && !v.Moving })
+		eventually(t, name, func() bool { v, _ := w.at("db"); return v.MoveError != "" && !v.Moving && v.FailoverAt.IsZero() })
 		v, m := w.at("db")
 		if m != on || !v.Waiting || !v.FailoverAt.IsZero() || !strings.Contains(v.MoveError, c.want) || len(w.rem.restored) != 0 {
 			t.Errorf("%s: on %s, restored %v, %+v", name, m, w.rem.restored, v)
@@ -165,7 +203,7 @@ func TestFailoverTooLate(t *testing.T) {
 	if _, err := w.svc.Backup(ctx, "proj1", "main", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.svc.SetFailover(ctx, db.ID, 5); err != nil {
+	if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 5}); err != nil {
 		t.Fatal(err)
 	}
 	block := make(chan struct{})

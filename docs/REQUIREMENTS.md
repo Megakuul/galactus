@@ -566,7 +566,7 @@ project.
 - **Behaves:** Every disk in use is watched. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,
   or it is full, it reaches the phone and Discord and stands on Home. Only when the main
-  disk is full nothing new starts (D83, D91, D139, D165).
+  disk is full nothing new starts (D83, D91, D139, D164).
 - **Proof:** Fill the second disk: a warning names it, its caches are deleted,
   and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
@@ -902,15 +902,18 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 ### R10.7 A dead server is not a dead project
 
 - **Wants:** Everything runs on elsewhere by itself.
-- **Behaves:** Services without data move after three minutes. For those with
-  data you choose per service: wait for you, or start from the latest backup
-  (D66, D142). The console says when the others have no room.
-- **Proof:** Switch off one of three servers: within minutes every address
-  answers again.
-- **Built:** yes. **Stand-ins:** yes, with virtual servers, also both
-  choices for data (2026-12-26). **For real:** no: not on the cluster of three servers.
-- **Note:** It starts with a build, one service after the other, so it can take
-  long for big projects. Open.
+- **Behaves:** After about four minutes every service of a dead server runs on
+  another one, also while Galactus is away. Services with data go on with a copy
+  that is at most one minute old, or older if you allow it per service; or they start from the latest
+  backup, or wait for you. No service ever runs twice on the same data. A server that comes back
+  starts nothing old. Records at Cloudflare or Hetzner follow by themselves once
+  you gave a token. The console says for every service what would happen if
+  its server died now (D163, [cluster.md](cluster.md#when-a-server-dies)).
+- **Proof:** Switch off Galactus and then one of three servers: within minutes every address
+  answers again, with the data. Switch both on: nothing runs twice.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers that lose power, come back and are
+  cut off; the DNS providers only as imitations. **For real:** no.
+- **Limits:** with two servers this needs Galactus; starting from a backup always does.
 
 ### R10.8 Backups in the console
 
@@ -980,7 +983,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   a restart), a failed or overdue backup, a failed update of a server or of Galactus
   and a full disk of the server reach administrators and maintainers on the phone and
   Discord once, stand on Home, and go when it is over. What comes and goes is told once
-  a day at most, unless it became worse or a new version fails too (D140, D165).
+  a day at most, unless it became worse or a new version fails too (D140, D164).
 - **Proof:** A server dies at night: one message that names it and what waits
   for you.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.

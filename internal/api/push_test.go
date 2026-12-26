@@ -558,6 +558,14 @@ func TestPushFailover(t *testing.T) {
 	next("Proj p1: db runs elsewhere with its backup of 25 Dec 04:30 UTC. What was written there since is lost.")
 	e.bus.Publish(core.TopicClusters, view(true, moved))
 	b.none("the old server is back")
+	copied := moved
+	copied.Restored = &core.ServiceRestored{MachineID: "m2", Machine: "node-2", Backup: moved.Restored.Backup.Add(time.Hour), At: time.Now(), Copy: true}
+	e.bus.Publish(core.TopicClusters, view(true, copied))
+	if p, _ := b.next("a copy"); p.Tag != "server-m2" || !strings.Contains(p.Body, "db went on elsewhere with the copy of its data of 25 Dec 05:30 UTC") {
+		t.Errorf("payload %+v", p)
+	}
+	e.bus.Publish(core.TopicClusters, view(true, copied))
+	b.none("the same copy")
 }
 
 func TestPushLostServerOnlyToWhoSeesClusters(t *testing.T) {

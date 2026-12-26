@@ -12,7 +12,7 @@ const (
 )
 
 // Trouble is something that went wrong in the background, does not go away by
-// itself and is worth a message (D165). A lost server is a LostServer and a
+// itself and is worth a message (D164). A lost server is a LostServer and a
 // lost login part of its account.
 type Trouble struct {
 	// ID stays the same while it lasts, e.g. "service/ID".

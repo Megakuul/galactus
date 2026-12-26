@@ -110,7 +110,7 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 		names := make([]string, len(l.Services))
 		for i, v := range l.Services {
 			names[i] = b.serviceName(ctx, v) + " " + v.Outlook(time.Now())
-			failed = failed || (v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "")
+			failed = failed || (v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "") || v.CopyProblem != ""
 		}
 		if told && (!failed || rec.Failed) {
 			continue
@@ -125,6 +125,21 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 			b.log.Warn("kv put", "err", err)
 		}
 	}
+	for _, v := range core.TookOver(all, time.Now()) {
+		// Not what the notice about its server says below.
+		var at time.Time
+		if ok, err := b.kvGetJSON(ctx, nsTaken, v.ID, &at); err != nil || ok && at.Equal(v.Restored.At) {
+			continue
+		}
+		if err := b.kvPutJSON(ctx, nsTaken, v.ID, v.Restored.At); err != nil {
+			b.log.Warn("kv put", "err", err)
+			continue
+		}
+		if told[v.Restored.MachineID] == nil {
+			b.post(ctx, "taken:"+v.ID, outboxPost{Text: fmt.Sprintf("🔁 Server **%s** was lost. %s went on elsewhere with %s. What was written after that is lost.",
+				v.Restored.Machine, b.serviceName(ctx, v), v.Restored.Data(fmt.Sprintf("<t:%d:f>", v.Restored.Backup.Unix())))})
+		}
+	}
 	for id := range told {
 		if !core.ServerSettled(all, id) {
 			continue
@@ -133,7 +148,7 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 		if ok, err := b.kvGetJSON(ctx, nsServer, id, &rec); err == nil && ok {
 			text := fmt.Sprintf("✅ ~~Server **%s** is gone~~ Settled: it answers again, or nothing on it waits for you any more.", rec.Name)
 			for _, v := range core.FailedOver(all, id) {
-				text += fmt.Sprintf("\n%s runs elsewhere with its backup of <t:%d:f>. What was written on that server since is lost.", b.serviceName(ctx, v), v.Restored.Backup.Unix())
+				text += fmt.Sprintf("\n%s runs elsewhere with %s. What was written on that server since is lost.", b.serviceName(ctx, v), v.Restored.Data(fmt.Sprintf("<t:%d:f>", v.Restored.Backup.Unix())))
 			}
 			if _, err := b.getAPI().Edit(&dg.MessageEdit{ID: rec.MessageID, Channel: rec.ChannelID, Content: &text, AllowedMentions: noMentions()}); err != nil && !isUnknown(err) {
 				b.log.Warn("edit the notice about a server", "server", id, "err", err)

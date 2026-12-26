@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -235,7 +236,14 @@ func (s *Service) DeleteCluster(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	delete(s.domains, id)
+	delete(s.dnsSaw, id)
 	s.mu.Unlock()
+	_ = os.Remove(s.dnsPath(id))
+	if gs, err := s.guards(ctx, id); err == nil {
+		for gid := range gs {
+			_ = s.store.KVDelete(ctx, nsGuards, gid)
+		}
+	}
 	done("deleted")
 	s.publishClusters()
 	return nil

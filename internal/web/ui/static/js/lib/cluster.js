@@ -101,6 +101,7 @@ export function serverMatter(clusters, id) {
 export function outlook(v, now = Date.now()) {
   if (v.failover_at) return `starts from its latest backup in about ${Math.max(1, Math.round((Date.parse(v.failover_at) - now) / 60e3))} min unless the server answers`;
   if (v.failover_minutes && v.move_error) return `could not start from its backup: ${v.move_error.split('\n')[0]}`;
+  if (v.copy_problem) return `did not go on with the copy of its data: ${v.copy_problem}. It waits for your decision`;
   return '';
 }
 
@@ -159,11 +160,32 @@ export function failedOver(prev, next) {
   return next.flatMap((c) => c.services).filter((v) => v.restored && before.has(v.id) && before.get(v.id) !== v.restored.at);
 }
 
-/** The choices for "If its server dies": [{value: minutes, label}], with the one that is set. */
-export function failoverChoices(set) {
-  const span = (m) => (m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
-  return [{ value: '0', label: 'Wait for me' }, ...[...new Set([5, 15, 30, 60, 240, 720, ...(set ? [set] : [])])].sort((a, b) => a - b)
-    .map((m) => ({ value: String(m), label: `Start from the latest backup after ${span(m)}` }))];
+const LOSSES = [1, 5, 15, 60];
+const WAITS = [5, 15, 30, 60, 240, 720];
+const span = (m) => (m === 1 ? '1 minute' : m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
+
+/** What is chosen for a service with data whose server dies: 'wait', 'copy:<minutes lost>' or 'backup:<after minutes>'. */
+export const failoverChoice = (v) => (v.failover_loss_minutes ? `copy:${v.failover_loss_minutes}` : v.failover_minutes ? `backup:${v.failover_minutes}` : 'wait');
+
+/** A choice as the API takes it. */
+export function failoverRequest(choice) {
+  const [how, n] = choice.split(':');
+  return { minutes: how === 'backup' ? Number(n) : 0, loss_minutes: how === 'copy' ? Number(n) : 0 };
+}
+
+/** The choices, with the one that is set. */
+export function failoverChoices(v) {
+  const all = (known, set) => [...new Set([...known, ...(set ? [set] : [])])].sort((a, b) => a - b);
+  return [{ value: 'wait', label: 'Wait for me' },
+    ...all(LOSSES, v.failover_loss_minutes).map((m) => ({ value: `copy:${m}`, label: `Copy, at most ${span(m)} lost` })),
+    ...all(WAITS, v.failover_minutes).map((m) => ({ value: `backup:${m}`, label: `Latest backup, after ${span(m)}` }))];
+}
+
+/** What would happen to a service if its server died now: {text, tone}, or null when it has. */
+export function ifLost(v) {
+  const l = v.if_lost;
+  if (!l) return null;
+  return { text: l.text, tone: l.does !== 'waits' ? 'ok' : v.failover_loss_minutes || v.failover_minutes || !v.spec.persistent ? 'warning' : 'muted' };
 }
 
 /** What to know when a machine could not be replaced: {text, hint}, or null when all it runs fits on the others. */

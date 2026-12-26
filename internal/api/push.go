@@ -31,6 +31,7 @@ const (
 	nsPushSubs = "api.push.subs"
 	keyVAPID   = "vapid"
 	keyServers = "lost-servers" // JSON list of machine IDs, see pusher.lostServers
+	keyTaken   = "taken-over"   // JSON, see pusher.taken
 
 	maxPushSubscriptions = 64
 	pushSendTimeout      = 15 * time.Second
@@ -117,11 +118,14 @@ type pusher struct {
 	// lostServers are the cluster machines announced as gone. Stored: a server
 	// may be gone for days, and Galactus restarts with every update.
 	lostServers []string
-	fullDisks   map[string]*diskNotice // node ID
-	closeDelay  time.Duration
-	closing     bool                   // closes are being collected (mu)
-	owed        map[string][]string    // subscription key -> tags to close there (mu)
-	closesSent  map[string][]time.Time // subscription key -> pushes that only closed (mu)
+	// taken is when a service that a server went on with by itself did so, of
+	// those announced.
+	taken      map[string]time.Time
+	fullDisks  map[string]*diskNotice // node ID
+	closeDelay time.Duration
+	closing    bool                   // closes are being collected (mu)
+	owed       map[string][]string    // subscription key -> tags to close there (mu)
+	closesSent map[string][]time.Time // subscription key -> pushes that only closed (mu)
 
 	// news is what the devices were told, or are about to be, and is not
 	// settled, by tag (mu). See push_told.go.
@@ -181,6 +185,10 @@ func newPusher(s *Server) (*pusher, error) {
 	}
 	if raw, err := s.deps.Store.KVGet(ctx, nsPush, keyServers); err == nil {
 		_ = json.Unmarshal(raw, &p.lostServers) // at worst it is told again
+	}
+	p.taken = map[string]time.Time{}
+	if raw, err := s.deps.Store.KVGet(ctx, nsPush, keyTaken); err == nil {
+		_ = json.Unmarshal(raw, &p.taken)
 	}
 	if err := p.loadTold(ctx); err != nil {
 		return nil, fmt.Errorf("api: loading what was announced: %w", err)
@@ -535,6 +543,26 @@ func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
 		}
 		tell(l.Machine.ID, l.Cluster.ID, "Server "+l.Machine.Name+" is gone", fmt.Sprintf("It does not answer (cluster %s). %s.", l.Cluster.Name, strings.Join(what, "; ")))
 	}
+	taken := map[string][]core.ClusterService{} // by the lost server
+	for _, v := range core.TookOver(all, time.Now()) {
+		if p.taken[v.ID].Equal(v.Restored.At) {
+			continue
+		}
+		p.taken[v.ID] = v.Restored.At
+		if id := v.Restored.MachineID; !slices.Contains(p.lostServers, id) { // else below
+			taken[id] = append(taken[id], v)
+		}
+	}
+	for id, vs := range taken {
+		what := make([]string, len(vs))
+		for i, v := range vs {
+			what[i] = p.title(v.Name, v.ProjectID) + " went on elsewhere with " + v.Restored.Data(v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
+		}
+		tell(id, vs[0].ClusterID, "Server "+vs[0].Restored.Machine+" was lost", strings.Join(what, "; ")+". What was written after that is lost.")
+	}
+	if len(taken) > 0 {
+		p.store(keyTaken, p.taken)
+	}
 	p.lostServers = slices.DeleteFunc(p.lostServers, func(id string) bool {
 		moved := core.FailedOver(all, id)
 		if len(moved) == 0 || !core.ServerSettled(all, id) {
@@ -542,7 +570,7 @@ func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
 		}
 		what := make([]string, len(moved))
 		for i, v := range moved {
-			what[i] = fmt.Sprintf("%s runs elsewhere with its backup of %s", p.title(v.Name, v.ProjectID), v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
+			what[i] = p.title(v.Name, v.ProjectID) + " runs elsewhere with " + v.Restored.Data(v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
 		}
 		tell(id, moved[0].ClusterID, "Server "+moved[0].Restored.Machine+" was replaced", strings.Join(what, "; ")+". What was written there since is lost.")
 		return true
@@ -558,15 +586,17 @@ func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
 const failedSuffix = "/failed"
 
 func failoverFailed(v core.ClusterService) bool {
-	return v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != ""
+	return v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "" || v.CopyProblem != ""
 }
 
-func (p *pusher) storeServers() {
+func (p *pusher) storeServers() { p.store(keyServers, p.lostServers) }
+
+func (p *pusher) store(key string, v any) {
 	ctx, cancel := context.WithTimeout(p.s.ctx, 3*time.Second)
 	defer cancel()
-	b, _ := json.Marshal(p.lostServers)
-	if err := p.s.deps.Store.KVPut(ctx, nsPush, keyServers, b); err != nil {
-		p.s.log.Warn("api: storing the servers that were announced as gone", "err", err)
+	b, _ := json.Marshal(v)
+	if err := p.s.deps.Store.KVPut(ctx, nsPush, key, b); err != nil {
+		p.s.log.Warn("api: storing what was announced about servers", "err", err)
 	}
 }
 

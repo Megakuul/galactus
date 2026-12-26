@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem, lostText, outlook, failedOver, restoreView, restoresEnded, failoverChoices } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem, lostText, outlook, failedOver, restoreView, restoresEnded, failoverChoice, failoverChoices, failoverRequest, ifLost } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -28,9 +28,24 @@ test('a service that runs from a backup is told once', () => {
 });
 
 test('the choice that is set can be shown, whatever it is', () => {
-  assert.deepEqual(failoverChoices(0).map((c) => c.value), ['0', '5', '15', '30', '60', '240', '720']);
-  assert.equal(failoverChoices(90).find((c) => c.value === '90').label, 'Start from the latest backup after 90 minutes');
-  assert.equal(failoverChoices(60).length, 7);
+  const values = (v) => failoverChoices(v).map((c) => c.value);
+  assert.deepEqual(values({}), ['wait', 'copy:1', 'copy:5', 'copy:15', 'copy:60', 'backup:5', 'backup:15', 'backup:30', 'backup:60', 'backup:240', 'backup:720']);
+  const label = (v) => failoverChoices(v).find((c) => c.value === failoverChoice(v)).label;
+  assert.equal(label({ failover_minutes: 90 }), 'Latest backup, after 90 minutes');
+  assert.equal(label({ failover_loss_minutes: 1 }), 'Copy, at most 1 minute lost');
+  assert.equal(label({ failover_loss_minutes: 30 }), 'Copy, at most 30 minutes lost');
+  assert.equal(label({}), 'Wait for me');
+  assert.deepEqual(['wait', 'copy:5', 'backup:60'].map(failoverRequest), [{ minutes: 0, loss_minutes: 0 }, { minutes: 0, loss_minutes: 5 }, { minutes: 60, loss_minutes: 0 }]);
+});
+
+test('what would happen is a warning where something else was wanted', () => {
+  const v = (does, more) => ({ if_lost: { does, text: 'x' }, spec: { persistent: true }, ...more });
+  assert.equal(ifLost({ spec: {} }), null);
+  assert.equal(ifLost(v('copy', { failover_loss_minutes: 1 })).tone, 'ok');
+  assert.equal(ifLost(v('waits', { failover_loss_minutes: 1 })).tone, 'warning');
+  assert.equal(ifLost(v('waits')).tone, 'muted', 'that is the choice');
+  assert.equal(ifLost(v('waits', { spec: {} })).tone, 'warning', 'without data it should move');
+  assert.match(outlook({ copy_problem: 'its copy was 5m old' }), /did not go on .*: its copy was 5m old\. It waits/);
 });
 
 test('services are grouped by project, both in order of their names', () => {
