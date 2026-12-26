@@ -34,13 +34,13 @@ func TestScreens(t *testing.T) {
 	defer f.nodes.AllJobs()[0].Cancel()
 	defer f.nodes.AllJobs()[1].Cancel()
 
-	create := func(c cl, req wire.PreviewRequest) (wire.PreviewView, int, string) {
+	create := func(c cl, req wire.ScreenRequest) (wire.ScreenView, int, string) {
 		t.Helper()
-		var pv wire.PreviewView
-		code, we, _ := c.call(t, "POST", wire.PathPreviews, jsonBody(req), &pv)
+		var pv wire.ScreenView
+		code, we, _ := c.call(t, "POST", wire.PathScreens, jsonBody(req), &pv)
 		return pv, code, we.Message
 	}
-	if _, code, msg := create(a, wire.PreviewRequest{Screen: true}); code != 400 || !strings.Contains(msg, "run --display") {
+	if _, code, msg := create(a, wire.ScreenRequest{}); code != 400 || !strings.Contains(msg, "run --display") {
 		t.Fatalf("no job with a display: %d %s", code, msg)
 	}
 
@@ -59,22 +59,19 @@ func TestScreens(t *testing.T) {
 		return net.Dial("tcp", still.Listener.Addr().String())
 	}
 	// Without --job: the one with a display, though two jobs run.
-	pv, code, msg := create(a, wire.PreviewRequest{Screen: true})
+	pv, code, msg := create(a, wire.ScreenRequest{})
 	if code != 200 || pv.JobID != game || pv.Port != proto.ScreenPort || pv.URL == "" || pv.Warning != "" {
 		t.Fatalf("screen: %d %s %+v", code, msg, pv)
 	}
-	if _, code, msg := create(a, wire.PreviewRequest{Screen: true, Job: plain}); code != 400 || !strings.Contains(msg, "shows no screen") {
+	if _, code, msg := create(a, wire.ScreenRequest{Job: plain}); code != 400 || !strings.Contains(msg, "shows no screen") {
 		t.Fatalf("a job without a display: %d %s", code, msg)
 	}
-	if _, code, _ := create(b, wire.PreviewRequest{Screen: true, Job: game}); code != 404 {
+	if _, code, _ := create(b, wire.ScreenRequest{Job: game}); code != 404 {
 		t.Fatalf("another session's job: %d", code)
 	}
-	// The number that stands for a screen is no port, in no way of asking.
-	f.nodes.LocalTunnels = true
-	for _, req := range []wire.PreviewRequest{{Port: proto.ScreenPort, Job: game}, {Port: proto.ScreenPort, Node: "workstation", Local: true}} {
-		if _, code, _ := create(a, req); code != 400 {
-			t.Fatalf("%+v: %d", req, code)
-		}
+	// No port of a job, whatever is asked for (D159).
+	if code, _, _ := a.call(t, "POST", wire.PathScreens, jsonBody(map[string]any{"job": game, "port": 3000}), &pv); code == 200 && pv.Port != proto.ScreenPort {
+		t.Fatalf("a port was opened: %+v", pv)
 	}
 
 	if code, _, raw := a.call(t, "GET", wire.PathScreenshot+"?job="+game, nil, nil); code != 200 || string(raw) != "\x89PNGgame" {
@@ -93,16 +90,28 @@ func TestScreens(t *testing.T) {
 	for _, l := range []proto.LiveScreen{"", proto.LiveScreenOff} {
 		ws.Capabilities.LiveScreen, ws.Capabilities.Screenshots = l, "on"
 		f.nodes.SetNode(ws)
-		if _, code, _ := create(a, wire.PreviewRequest{Screen: true, Node: "workstation"}); code != http.StatusForbidden {
+		if _, code, _ := create(a, wire.ScreenRequest{Node: "workstation"}); code != http.StatusForbidden {
 			t.Fatalf("real screen with %q: %d", l, code)
 		}
 	}
 	ws.Capabilities.LiveScreen = proto.LiveScreenView
 	f.nodes.SetNode(ws)
-	if pv, code, msg := create(a, wire.PreviewRequest{Screen: true, Node: "workstation"}); code != 200 || pv.JobID != "" || pv.Port != proto.ScreenPort {
+	if pv, code, msg := create(a, wire.ScreenRequest{Node: "workstation"}); code != 200 || pv.JobID != "" || pv.Port != proto.ScreenPort {
 		t.Fatalf("allowed real screen: %d %s %+v", code, msg, pv)
 	}
-	if _, code, msg := create(b, wire.PreviewRequest{Screen: true, Node: "workstation"}); code != http.StatusForbidden || !strings.Contains(msg, "has not run a job there") {
+	if _, code, msg := create(b, wire.ScreenRequest{Node: "workstation"}); code != http.StatusForbidden || !strings.Contains(msg, "has not run a job there") {
 		t.Fatalf("real screen of a machine the session does not use: %d %s", code, msg)
+	}
+
+	// Closing takes the link away, and only from the session it belongs to.
+	path := strings.Replace(wire.PathScreen, "{id}", pv.ID, 1)
+	if code, _, _ := b.call(t, "DELETE", path, nil, nil); code != 404 {
+		t.Fatalf("closing another session's screen: %d", code)
+	}
+	if code, _, _ := a.call(t, "DELETE", path, nil, nil); code != 200 {
+		t.Fatalf("closing: %d", code)
+	}
+	if code, _, _ := a.call(t, "DELETE", path, nil, nil); code != 404 {
+		t.Fatalf("closing twice: %d", code)
 	}
 }

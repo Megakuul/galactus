@@ -52,7 +52,8 @@ type Deps struct {
 	Projects    core.Projects
 	Bus         core.Bus
 	Deployments core.Deployments
-	Previews    core.Previews
+	// Previews backs `galactus screen`, the only links a session can make.
+	Previews core.Previews
 	// Access, when set, shows each session only the nodes and model
 	// accounts that the user it works for may use.
 	Access core.Access
@@ -72,9 +73,6 @@ type Deps struct {
 	// Attachments keeps the pictures of questions. Nil: questions are text.
 	Attachments *attach.Store
 
-	// PreviewDomain is config.PreviewDomain. It is only used by `galactus
-	// doctor` to say whether previews are configured before one was created.
-	PreviewDomain string
 	// ArtifactMaxFile and ArtifactMaxSession cap one artifact and all
 	// artifacts of a session, in bytes. Zero: 256 MiB and 1 GiB. An upload
 	// over either is refused.
@@ -147,10 +145,6 @@ type Server struct {
 
 	artifactMu sync.Mutex
 	closeOnce  sync.Once
-
-	// previewsOK remembers whether creating a preview worked: 0 unknown,
-	// 1 yes, -1 refused for lack of a preview domain.
-	previewsOK atomic.Int32
 
 	// stopping: galactusd shuts down, see Stopping.
 	stopping atomic.Bool
@@ -453,10 +447,9 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("POST "+wire.PathQuestions, ss.handleAsk)
 	mux.HandleFunc("GET "+wire.PathQuestion, ss.handleQuestion)
 	mux.HandleFunc("POST "+wire.PathQuestionImages, ss.handleQuestionImage)
-	mux.HandleFunc("GET "+wire.PathPreviews, ss.handlePreviews)
-	mux.HandleFunc("POST "+wire.PathPreviews, ss.handlePreviewCreate)
-	mux.HandleFunc("DELETE "+wire.PathPreview, ss.handlePreviewDelete)
 	mux.HandleFunc("GET "+wire.PathScreenshot, ss.handleScreenshot)
+	mux.HandleFunc("POST "+wire.PathScreens, ss.handleScreenCreate)
+	mux.HandleFunc("DELETE "+wire.PathScreen, ss.handleScreenDelete)
 	mux.HandleFunc("POST "+wire.PathPR, ss.handleShip)
 	mux.HandleFunc("POST "+wire.PathShip, ss.handleShip)
 	mux.HandleFunc("GET "+wire.PathStatus, ss.handleStatus)

@@ -127,6 +127,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | PUT | `/nodes/{id}/limits` | `Limits` -> `{}` |
 | POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `EnrolCommand`: `{"token": "...", "command": "galactus-node enrol ... && galactus-node run", "enrol": "galactus-node enrol --url ... --token ...", "permission_flags": ["--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"], "isolation_flag": "--require-isolation", "isolation_option": "--isolation", "run": "galactus-node run", "service": "galactus-node service install"}` (see "Enrol command" below) |
 | GET | `/nodes/{id}/screenshot` | -> `image/png` |
+| POST | `/nodes/{id}/screen` | -> `Preview` of the machine's own live screen, to be opened like any preview; `manage` on the node |
 | POST | `/jobs/{id}/cancel` | -> `{}` |
 
 ## Live updates
@@ -223,13 +224,16 @@ finish 401; rate limits 429 with `Retry-After`.
 
 ## Previews
 
+No route opens a port any more, and the previews of ports there were are removed (D159).
+What the list still holds are live screens (D161, below), which outlive a restart.
+`open` is the login for deployed projects under the preview domain too.
+
 Each preview is served on its own hostname `<id>.<preview_domain>` so that a
 previewed page never shares an origin with the UI.
 
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/previews?session={id}` | -> `[Preview]` |
-| POST | `/previews` | `{"node_id", "job_id", "port", "session_id", "project_id"}` -> `Preview` |
 | DELETE | `/previews/{id}` | -> `{}` |
 | GET | `/previews/{id}/open` | -> 302 to the preview host (top-level navigation, not fetch) |
 
@@ -274,7 +278,7 @@ Types are in `internal/core/deploy.go`.
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` when the restore has begun. It goes on by itself, also over a restart of galactusd; `restore` in the service says how it goes: `step` (`save`, `stop`, `copy`, `start`, `check`), `ended_at`, `error`, and `saved_at` or `save_error` for the data it had before. 409 while the project's services there are busy |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
-| GET | `/deployments/{id}` | -> `Deployment` |
+| GET | `/deployments/{id}` | -> `Deployment`; `automatic: true` when an update of the default branch started it |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
 | POST | `/deployments/rollback` | `{"project_id", "cluster_id"}` -> `Deployment` |
@@ -553,7 +557,7 @@ served at `/` with its paths and query untouched. Upstream it sees
 `Host: localhost:<port>`, `Origin`/`Referer` rewritten to that, and
 `X-Forwarded-Host`/`X-Forwarded-Proto` with its public name.
 
-**IDs are stable.** `POST /previews` returns the existing preview for the same
+**IDs are stable.** `Create` returns the existing preview for the same
 node, job and port. Beyond that, when the request names a session (directly
 or through its job) and an earlier preview of that session on that port is
 gone (its job ended), the new preview gets the earlier one's ID and thus its
@@ -561,7 +565,7 @@ host name. A dev server that is restarted keeps its address, and no new TLS
 certificate is needed. The name stays reserved for the session and port for
 100 days after its last use. Two live previews never share an ID.
 
-**Screens (D160).** Port 1 is no port but a screen: with `job_id` the display the
+**Screens (D161).** Port 1 is no port but a screen: with `job_id` the display the
 helper made for that job, without one the machine's own. The latter takes `manage` on
 the node, to create and to open, whatever the preview is filed under, and never shares
 its ID with a job's. What its owner allows is in `Node.capabilities.live_screen`
@@ -1214,7 +1218,7 @@ the sandbox is off only administrators may call it. Errors as for `POST /session
 `POST /projects/{id}/memory` (as for `resync`; no body) -> `{"session": Session,
 "started": true}`. Starts a session that writes those of `docs/IDEA.md`,
 `REQUIREMENTS.md`, `STATUS.md` and `DECISIONS.md` that are missing or empty on the
-default branch, from the code and the documents there (D159). Its delivery is refused
+default branch, from the code and the documents there (D160). Its delivery is refused
 when it changes anything else, until a user writes to the session. While an earlier
 one has not come to its end that one is returned with `started` false; 409 when
 nothing is missing.
@@ -1300,7 +1304,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | project `manage` | `PATCH`, `DELETE /projects/{id}` |
 | account `use` | `POST /accounts/{id}/check`, naming it in `POST /sessions`, in a handoff or as a project's account |
 | account `manage` | remove, disable, the login terminal |
-| node `use` | `GET /nodes/{id}`, `POST /previews` for it |
+| node `use` | `GET /nodes/{id}` |
 | node `manage` | remove, limits, screenshot |
 | `instance.manage` (administrators, maintainers) | `/server`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `GET /disk/usage`, `POST /disk/clean` |
 | `settings.manage` (administrators) | `/settings/*`, `PUT /disk`, `PUT /sessions/cleanup`, `PUT /ideas/auto` |

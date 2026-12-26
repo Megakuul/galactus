@@ -7,7 +7,7 @@ Starting points for using Galactus, and fixtures that exercise it.
 | [`global-config/`](global-config/) | A complete global defaults repository (requirement R5): the rules every agent session gets, one guide per language, per-agent notes, and the files every new project starts with. Fork it. |
 | [`projects/go-service/`](projects/go-service/) | The reference for a deployable project: Go HTTP service with SQLite, static binary, `galactus.json` with one persistent service, its domain and its health check, and a VM test that runs the package the way a cluster does. |
 | [`projects/rust-cli/`](projects/rust-cli/) | A cross-platform Rust CLI: Nix build on Linux and macOS, `scoopfile.json` and `rust-toolchain.toml` for Windows nodes, tests meant for `galactus matrix --os linux,darwin,windows -- cargo test`. |
-| [`projects/web-app/`](projects/web-app/) | A TypeScript web app with a dev server for `galactus run --detach` plus `galactus preview`, built reproducibly with `buildNpmPackage`. |
+| [`projects/web-app/`](projects/web-app/) | A TypeScript web app with a dev server for `galactus run --detach`, built reproducibly with `buildNpmPackage`. |
 | [`projects/gpu-demo/`](projects/gpu-demo/) | A headless Vulkan compute render checked pixel by pixel, for `galactus run --gpu --gpu-api vulkan -- make test`. |
 
 Every project has a `flake.nix` with a committed `flake.lock`, tests that

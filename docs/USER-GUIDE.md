@@ -456,7 +456,7 @@ inside a session prints this, grouped the same way:
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
 | The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, picture and result side by side (section 6) |
-| Showing results | `preview --port P`, `previews`, `preview --close ID`, `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | previews, live screens, screenshots, files for download |
+| Showing results | `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | live screens, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
 | Understanding | `brief [--goal ...]`, `check` | what you really want, with the accounts, machines and clusters it concerns; have the work checked by somebody else |
@@ -1192,25 +1192,16 @@ has never run.
 
 ## 9. Previews
 
-Previews let you open a web server an agent started on a node. The server
-needs `services.galactus.previewDomain` and a wildcard DNS record
-([deploy.md](deploy.md#1-dns)); without them `galactus preview` says so.
+There are none any more: they showed what one session was trying, not what is
+deployed. Sessions give you the address of the deployed application, which follows the
+default branch by itself ([Deploying](#deploying)). For a project that is deployed nowhere
+they show a screenshot or hand over a file. `galactus preview` only says so.
 
-The agent starts the server detached and asks for a preview:
+Programs with a window are the exception: a link to watch and operate one live is described
+under [Programs with a window](#programs-with-a-window).
 
-```sh
-JOB=$(galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173)
-galactus preview --job "$JOB" --port 5173
-```
-
-The URL appears in the session's side panel under **Previews** (and usually
-in the agent's message). Each preview has its own host
-`<id>.preview.example.org`. Opening it from the UI gives that one host a
-login cookie for 12 hours; the page cannot reach the Galactus UI or other
-previews. A preview stops working when its job ends; the **x** next to it
-removes it. After a restart of galactusd, reload preview pages: they are your project's own. Previews
-cannot call each other from the browser (a frontend preview cannot use a
-backend preview's URL).
+The preview domain of the server is still used for deployed projects in a cluster without a
+domain of its own.
 
 ### Programs with a window
 
@@ -1292,8 +1283,8 @@ the services of your other projects.
 3. **Deploy > Clusters > New cluster**, then **Add a server**: give the address
    of one you rented and the key, and Galactus installs it. You can add several
    at the same time.
-4. That is all. **Deploy** on a project, choose its address under the preview
-   domain, done: if it has never been deployed, an agent prepares it first,
+4. That is all. **Deploy** on a project, choose its address,
+   done: if it has never been deployed, an agent prepares it first,
    without asking you.
 
    What the agent writes is `galactus.json` at the root of the project. It says
@@ -1327,7 +1318,15 @@ more than one.
 
 ### Deploying
 
-- **Agents** run `galactus deploy CLUSTER`: it deploys the commit they are
+- **Updates come by themselves.** Once a project runs in a cluster, every update of its
+  default branch is deployed there, whether a session shipped it, you merged a pull request
+  or somebody pushed to GitHub (seen within two minutes). Whoever may write the default
+  branch thereby updates the running application; set the project to pull requests if you
+  want to decide. With a backup first, and back to the old version if the new one is not
+  healthy. A version that failed, that you canceled or rolled back is not tried again: the
+  next commit is. The list of deployments shows "default branch" for these.
+
+- **Agents** run `galactus deploy CLUSTER` the first time: it deploys the commit they are
   on and follows the log until the services are healthy. Exit 10: failed or
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.

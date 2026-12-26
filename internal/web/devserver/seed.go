@@ -181,7 +181,7 @@ func (s *server) seed() {
 
 	// ---------------------------------------------------------- previews
 	s.previews["m7q2galactusui4x"] = &core.Preview{ID: "m7q2galactusui4x", ProjectID: "galactus", SessionID: "live", NodeID: "atlas",
-		Port: 8080, URL: "https://m7q2galactusui4x." + previewDomain, CreatedAt: ago(19 * m)}
+		Port: proto.ScreenPort, URL: "https://m7q2galactusui4x." + previewDomain, CreatedAt: ago(19 * m)}
 	s.previews["t1r8grafanahome9"] = &core.Preview{ID: "t1r8grafanahome9", ProjectID: "homelab-infra", SessionID: "running-codex", NodeID: "titan",
 		Port: 3000, URL: "https://t1r8grafanahome9." + previewDomain, CreatedAt: ago(9 * m)}
 

@@ -44,6 +44,7 @@ import (
 	"github.com/megakuul/galactus/internal/nodes"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
+	"github.com/megakuul/galactus/internal/proto"
 	"github.com/megakuul/galactus/internal/session"
 	"github.com/megakuul/galactus/internal/settings"
 	"github.com/megakuul/galactus/internal/storage"
@@ -235,6 +236,20 @@ func (a *App) build() error {
 		return fmt.Errorf("previews: %w", err)
 	}
 	a.Previews.UseApps(a.Deployments)
+	// Sessions made these before they lost the command (D159). What they show
+	// is not what is deployed. Live screens are no ports and outlive a restart.
+	old, err := a.Previews.List(a.ctx, "")
+	if err != nil {
+		return fmt.Errorf("previews: %w", err)
+	}
+	for _, p := range old {
+		if p.Port == proto.ScreenPort {
+			continue
+		}
+		if err := a.Previews.Delete(a.ctx, p.ID); err != nil {
+			return fmt.Errorf("previews: %w", err)
+		}
+	}
 
 	a.models3D = &model3d.Service{Maker: model3d.NewStudio(), Settings: a.Settings, KV: a.Store,
 		LoginLost: func(service string) { a.Bus.Publish(core.TopicModels3DLogin, service) }}
@@ -252,10 +267,9 @@ func (a *App) build() error {
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
-		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
-		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
-		Disks:         disks,
-		PreviewDomain: cfg.PreviewDomain,
+		SocketDir:    filepath.Join(cfg.DataDir, "sock"),
+		ArtifactsDir: filepath.Join(cfg.DataDir, "artifacts"),
+		Disks:        disks,
 		// a.Sessions exists by the time a session can ask.
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
 			return a.Settings.SignCommit(a.Sessions.Prompter(sessionID), commit)

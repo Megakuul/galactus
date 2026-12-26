@@ -1035,7 +1035,7 @@ function screenSection(s, n) {
       const tab = window.open('', '_blank');
       busy(open, async () => {
         try {
-          const p = await api.previews.create({ node_id: id, port: SCREEN_PORT });
+          const p = await api.nodes.openScreen(id);
           if (tab) { tab.opener = null; tab.location.href = api.previews.openURL(p.id); } else window.location.href = api.previews.openURL(p.id);
         } catch (err) { if (tab) tab.close(); throw err; }
       });

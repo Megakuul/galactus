@@ -13,7 +13,7 @@ import (
 )
 
 // TestMemoryWithTheModel has the real Claude Code write the project memory of a
-// repository that exists (D159), through a whole control plane, and keeps what
+// repository that exists (D160), through a whole control plane, and keeps what
 // it wrote. Like TestRequestsWithTheModel it costs usage and only runs when
 // asked for, in the same way:
 //

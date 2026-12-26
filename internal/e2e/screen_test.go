@@ -19,7 +19,6 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/proto"
 )
 
 // TestScreen: a program with a window runs on a machine, and the user watches
@@ -158,7 +157,7 @@ galactus screen --node bench; echo own_rc=$?
 	// The machine's own screen from the console: the viewer opens and says
 	// how it is allowed, and shows nothing.
 	var own core.Preview
-	c.call("POST", "/previews", map[string]any{"node_id": h.NodeID, "port": proto.ScreenPort}, &own)
+	c.call("POST", "/nodes/"+h.NodeID+"/screen", nil, &own)
 	res, _ = c.navigate(s.origin+"/api/v1/previews/"+own.ID+"/open", "same-origin", nil)
 	c.navigate(res.Header.Get("Location"), "cross-site", nil)
 	if _, body := c.fetch(strings.TrimSuffix(own.URL, "/")+"/status", nil); !strings.Contains(body, "--live-screen=view") {

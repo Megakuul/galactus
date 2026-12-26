@@ -353,7 +353,8 @@ project.
   when Galactus started the window.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
   window began with the first request and kept its reset, and Galactus started one
-  on a real Claude Pro account by itself. The start after a reset was not watched yet.
+  by itself on a real Claude Pro account and, after an early reset of its limits, on
+  the Codex one. The start after a window ran its full five hours was not watched yet.
 
 ### R2.12 What an account can do
 
@@ -382,7 +383,7 @@ project.
 - **Behaves:** `docs/` has IDEA, REQUIREMENTS, STATUS and DECISIONS. New
   projects get them. For an imported repository, or a project that lacks some, a
   session writes the missing ones from the code and the documents, if you want;
-  it can change nothing else (D159).
+  it can change nothing else (D160).
 - **Proof:** A new session with another model says correctly what is done and
   what is next.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself.
@@ -701,7 +702,7 @@ project.
 
 - **Wants:** Use short moments: see, answer, write down, test.
 - **Behaves:** A web app that fits a phone and can be installed there.
-- **Proof:** On the bus: answer a question, look at a preview, write an idea.
+- **Proof:** On the bus: answer a question, open the deployed application, write an idea.
 - **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For
   real:** in daily use; not looked at by this check.
 
@@ -721,18 +722,18 @@ project.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.
 - **Built:** yes on Linux, partly elsewhere. **Stand-ins:** yes. **For real:**
-  REAL.md, row 56.
+  REAL.md, row 58.
 - **Note:** On Linux each program gets a display of its own, so nobody's screen is
-  shown (D160). On macOS and Windows there is none: a program is on the
+  shown (D161). On macOS and Windows there is none: a program is on the
   machine's own screen, which its owner has to allow. Of that one only the
   view works there, without input, and on Linux with GNOME or KDE not at all.
 
-### R9.4 Previews are safe
+### R9.4 What agents made is safe to open
 
 - **Wants:** A page an agent made cannot touch Galactus, and strangers do not
   see it.
-- **Behaves:** Each has its own address on a separate domain and asks for your
-  login (D18).
+- **Behaves:** Each deployed project has its own address on a separate domain and
+  asks for your login (D18, D109). Sessions make no preview links any more (D159).
 - **Proof:** Open the link in a private window: login.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes.
 
@@ -855,6 +856,18 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
   backup before it yes; the refusal for members no.
+
+### R10.13 What is on the default branch is what runs
+
+- **Wants:** "Every update to main automatically updates the application wherever
+  it is already deployed, without anyone running `galactus deploy` by hand", and
+  no preview links: sessions "point to the deployed application".
+- **Behaves:** Every update of the default branch, also from GitHub, is deployed in
+  each cluster the project runs in. A failure is announced and the old version goes
+  on; a rollback stands until the next commit (D159).
+- **Proof:** Ship to a project that runs on `hetzer`: minutes later its address
+  shows the new version, and nobody deployed.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ### R10.5 Who did what
 
@@ -1066,4 +1079,4 @@ Code in `internal/access`.
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
 - Graphics inside the Windows virtual machine; a macOS virtual machine.
-- Pulling deployments from Git, deployment scripts per project.
+- Deployment scripts per project.

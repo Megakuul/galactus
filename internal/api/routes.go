@@ -200,6 +200,7 @@ func (s *Server) routes() {
 	h("PUT /nodes/{id}/name", ruleOn(access.Node, access.Manage), s.renameNode)
 	h("PUT /nodes/{id}/limits", ruleOn(access.Node, access.Manage), s.setNodeLimits)
 	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
+	once("POST /nodes/{id}/screen", ruleOn(access.Node, access.Manage), s.openScreen)
 	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
 	h("GET /jobs/{id}/logs", ruleJob(access.Read), s.jobLogs)
 	once("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)
@@ -207,7 +208,6 @@ func (s *Server) routes() {
 	// GET /previews/{id}/open is not here: it is a page navigation with its
 	// own request checks, routed in serveAPI.
 	h("GET /previews", ruleOpen, s.listPreviews)
-	once("POST /previews", ruleOpen, s.createPreview)
 	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
 	// It uses the keys below, so it takes the same right.

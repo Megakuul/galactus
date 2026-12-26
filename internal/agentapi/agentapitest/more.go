@@ -384,6 +384,26 @@ func (f *Deployments) Cancel(context.Context, string) (core.Deployment, error) {
 	return core.Deployment{}, core.ErrForbidden
 }
 
+// Updates returns the clusters with a live deployment of the project.
+func (f *Deployments) Updates(ctx context.Context, projectID string) ([]core.UpdatedPlace, error) {
+	all, err := f.List(ctx, projectID, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []core.UpdatedPlace
+	for _, d := range all {
+		if d.State != core.DeployLive || slices.ContainsFunc(out, func(p core.UpdatedPlace) bool { return p.ClusterID == d.ClusterID }) {
+			continue
+		}
+		c, err := f.Cluster(ctx, d.ClusterID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, core.UpdatedPlace{ClusterID: c.ID, Cluster: c.Name, URL: "https://" + projectID + "." + c.Name + ".example.com"})
+	}
+	return out, nil
+}
+
 func (f *Deployments) Rollback(ctx context.Context, projectID, clusterID, sessionID string) (core.Deployment, error) {
 	c, err := f.Cluster(ctx, clusterID)
 	if err != nil {

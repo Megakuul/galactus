@@ -214,7 +214,7 @@ func TestMCPSession(t *testing.T) {
 			t.Errorf("tool %v: schema or description missing", tool["name"])
 		}
 	}
-	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screen", "screenshot", "artifact", "artifacts", "sync", "ship", "imagine", "clusters", "deploy", "deployments", "deploy_logs", "rollback", "backup", "backups", "status", "models", "doctor"} {
+	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "screen", "screenshot", "artifact", "artifacts", "sync", "ship", "imagine", "clusters", "deploy", "deployments", "deploy_logs", "rollback", "backup", "backups", "status", "models", "doctor"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool %s missing", want)
 		}
@@ -260,8 +260,6 @@ func TestMCPSession(t *testing.T) {
 	}
 	m.ok("jobs", nil, jobID)
 	m.ok("job_logs", map[string]any{"job": jobID}, "listening")
-	m.ok("preview", map[string]any{"port": 3000, "job": jobID}, "preview.example.com")
-	m.ok("previews", nil, jobID)
 	shot := m.ok("screenshot", nil, "screen of workstation")
 	img := shot.content[1].(map[string]any)
 	if data, _ := base64.StdEncoding.DecodeString(img["data"].(string)); img["type"] != "image" || img["mimeType"] != "image/png" || string(data) != "\x89PNG fake" {

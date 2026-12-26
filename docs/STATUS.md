@@ -14,6 +14,8 @@ and why something is as it is to `DECISIONS.md`.
 - **Machines:** three on Linux, one on Windows and one Mac take jobs. The Mac took
   none on the morning of 2026-12-25, because its disk was full.
 - **Cluster:** one with three real servers; a real project is deployed on it.
+- **Deployed projects follow their default branch** by themselves, and sessions make no
+  preview links any more (D159). Tested with fake servers; not yet seen on `hetzer`.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
 
@@ -21,7 +23,7 @@ and why something is as it is to `DECISIONS.md`.
 
 The list with the user's words is in `REQUESTS.md`, "Open".
 
-1. **The live screen works fully on Linux only (R9.3, D160).** Programs on macOS and
+1. **The live screen works fully on Linux only (R9.3, D161).** Programs on macOS and
    Windows are on the machine's own screen: view only, and only if its owner allows it.
 2. **No place for secrets (R10.9).** An app that needs an API key cannot be
    deployed in one action.

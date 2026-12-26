@@ -13,6 +13,18 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Following the default branch, no previews (D159): what was run
+
+- `internal/deploy`, all tests, in eight parts on `linus.laptop.nix`. New, with real git
+  repositories and fake servers (`follow_test.go`): an update is deployed; a project that runs
+  nowhere or is archived is not; a rollback stands, also over a restart and when it was made
+  before there was this; a branch that was set back; a session's branch that is ahead; two
+  updates while a backup runs give one deployment; an invalid `galactus.json` and one that
+  drops data fail once and visibly; a server that was away; a delivery wakes the loop.
+- `internal/e2e` on `thebeast`: a session that runs `galactus preview` gets exit 69.
+- Not run: a real cluster. Tests of `internal/session` that need bubblewrap cannot run in the
+  containers of the machines.
+
 ### Moving a session at a limit (D156): what was run
 
 With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race
@@ -122,7 +134,7 @@ What the trials found and what was changed:
 | How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
 | Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
 | How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
-| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D160) |
+| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D161) |
 | Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
 
 ## Console, ideas, sharing and Ask
@@ -1294,7 +1306,10 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
   that starts a window ran on that account: exit 0, 11,179 tokens in (8,448
   cached), 5 out, the percentage stayed at 0. It ran while that window was open, so
   it was not seen to open one itself; the request that opened it came from a normal
-  turn. The end of the window was not awaited. A free account has one
+  turn. The same evening the plan's limits were reset before their time (the week went
+  from 47 % to 0 %, no window ran; why is not known). Galactus started the next window at
+  23:33:10 UTC by itself, and three minutes later the usage showed it with the reset at
+  04:33:17. A free account has one
   limit of 30 days and no 5-hour window.
 - **Claude, real Pro account, on the installation, 2026-12-25.** The account had
   no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
@@ -1517,7 +1532,7 @@ the requests.
 - The session tests that need bubblewrap ran on the server, inside a session.
 - **Not run:** Codex and Antigravity with real accounts.
 
-### Live screen (D160) and memory of imported repositories (D159): what was run
+### Live screen (D161) and memory of imported repositories (D160): what was run
 
 - `TestScreen` in `internal/e2e` on `linus.laptop.nix`: galactusd, the helper and a
   session as processes; a terminal window started with `run --display`, its picture

@@ -674,41 +674,6 @@ func (s *server) workRoutes(api apiFunc, raw rawFunc) {
 		}
 		return out, nil
 	})
-	api("POST /previews", func(r *http.Request) (any, error) {
-		var in core.Preview
-		if err := decode(r, &in); err != nil {
-			return nil, err
-		}
-		if in.JobID != "" {
-			j := s.jobs[in.JobID]
-			if j == nil {
-				return nil, notFound("job")
-			}
-			if in.NodeID == "" {
-				in.NodeID = j.NodeID
-			}
-		}
-		switch {
-		case s.nodes[in.NodeID] == nil:
-			return nil, notFound("node")
-		case in.Port < 1 || in.Port > 65535:
-			return nil, invalid("port must be between 1 and 65535")
-		}
-		if err := atLeast(s.previewLevel(s.userL(r), &in), levelUse); err != nil {
-			return nil, err
-		}
-		for _, p := range s.previews {
-			if p.NodeID == in.NodeID && p.JobID == in.JobID && p.Port == in.Port {
-				return p, nil
-			}
-		}
-		id := randID(16)
-		p := &core.Preview{ID: id, ProjectID: in.ProjectID, SessionID: in.SessionID, NodeID: in.NodeID, JobID: in.JobID,
-			Port: in.Port, URL: "https://" + id + "." + previewDomain, CreatedAt: time.Now().UTC()}
-		s.previews[id] = p
-		s.publish(core.TopicPreview, p)
-		return p, nil
-	})
 	api("DELETE /previews/{id}", func(r *http.Request) (any, error) {
 		id := r.PathValue("id")
 		if s.previews[id] == nil {

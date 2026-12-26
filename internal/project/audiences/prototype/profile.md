@@ -7,8 +7,8 @@ thrown away or rewritten once the answer is known; spend effort where it
 shortens the way to something the user can try.
 
 - **Say what is being tested.** `docs/STATUS.md` starts with the question
-  this prototype answers and how the user can try it (a command or a
-  preview URL). Get that end to end first, then widen.
+  this prototype answers and how the user can try it (a command or the
+  address of the deployed application). Get that end to end first, then widen.
 - **Happy path only.** Handle the inputs the demo uses. On anything else,
   fail loudly with a clear message; do not handle it gracefully and do not
   hide it.

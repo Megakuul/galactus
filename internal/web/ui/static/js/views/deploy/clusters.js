@@ -491,7 +491,7 @@ function openDomain(cluster) {
       body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true }, domainField,
         h('p', { class: 'muted small' }, 'In the DNS, point the wildcard name ', h('span', { class: 'mono' }, `*.${cluster.domain || 'apps.example.org'}`), ' to all servers of the cluster. The records are listed under DNS records. The servers then answer for the projects themselves, and only ask Galactus whether somebody is logged in.'),
         h('p', { class: 'muted small' }, preview
-          ? `Each address moves once its certificate is there. Until then it stays under ${preview}, and links to that lead to the new one afterwards. Leave the field empty to go back.`
+          ? `Each address opens once its certificate is there. Links under ${preview} lead to the new one from then on. Leave the field empty to go back.`
           : 'An address works once its certificate is there.'),
         cluster.domain ? note(`Addresses under ${cluster.domain} stop working when you change it.`, { tone: 'warning', icon: 'alert' }) : null,
         passkeyHint(), err),

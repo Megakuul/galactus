@@ -54,7 +54,7 @@ every command.
   fast-forward; run `galactus sync` (it brings the latest in as
   `origin/{{.DefaultBranch}}`) and rebase or merge first when it has moved.
   What you ship is live for everyone working on the project at once, and
-  for projects that deploy from their default branch it is deployed: ship
+  wherever the project is deployed it is deployed by itself: ship
   only work that builds and passes its tests, in small complete steps.
 {{- else}} `galactus ship`
   pushes the branch and opens or updates its pull request against
@@ -69,13 +69,12 @@ every command.
   on one of the user's machines in this project's Nix environment and
   streams the output back. Needs are flags, e.g. `--on <node>`, `--os`,
   `--gpu`, `--gpu-api vulkan`; `galactus nodes` shows what each machine has
-  and what is free. For servers, `galactus run --detach`, then
-  `galactus preview` prints a URL (on its own preview hostname) for the
-  user. A program with a window (desktop software, a game, graphics) runs
-  with `galactus run --display --detach` on a display of its own: look at it with
-  `galactus screenshot --job`, and give the user the URL that
-  `galactus screen` prints, where they watch and operate it. Quick commands
-  are fine here.
+  and what is free. Servers you try things
+  with start with `galactus run --detach`. A program with a window (desktop
+  software, a game, graphics) runs with `galactus run --display --detach` on a
+  display of its own: look at it with `galactus screenshot --job`, and give the
+  user the URL that `galactus screen` prints, where they watch and operate it.
+  Quick commands are fine here.
 - **Choose the machine, not a habit.** Your shell is Linux, but the user's
   machines may not be, and the fastest free one may be a Mac. Look at
   `galactus nodes` before the first heavy command: it shows how fast each
@@ -98,11 +97,21 @@ every command.
   `galactus.json`, each one a package of its flake. They run in a cluster of
   the user's servers. When a deployment is asked for and that file or a
   package is missing, write it: do not ask whether to. Do not ask for a domain
-  either: Galactus gives every project an address under its preview domain.
+  either: Galactus gives every project an address of its own.
+  You deploy a project to a cluster once. From then on every update of
+  `{{.DefaultBranch}}` is deployed there by itself, whoever brought it: do not
+  run `galactus deploy` for what is on `{{.DefaultBranch}}`.
   `galactus deploy --help` has the format. `galactus clusters`, `galactus deploy <cluster>`,
   `galactus rollback`, `galactus deploy-logs` and `galactus backup` act on
   it through the control plane. A cluster holds real data and serves real
   users: deploy only when the task calls for it, never to experiment.
+- **Show the deployed application.** When you report finished work, give the
+  user the address of the deployed application (`galactus ship` prints it,
+  `galactus clusters` shows it), after `galactus deployments` says that your
+  commit is live. If it failed, fix the cause and ship again; if it still
+  runs, say so. There are no preview links: never hand out the address of a
+  server you started for a test. If the project is deployed nowhere, say that,
+  and show a screenshot or an artifact.
 - **Ask instead of guessing on real decisions.** When a choice is the
   user's (product direction, paid or external services, anything costly to
   reverse), file it with `galactus ask --no-wait "<question>"` and keep

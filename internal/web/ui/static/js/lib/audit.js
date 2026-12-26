@@ -15,5 +15,5 @@ export const auditActions = (entries) => [...new Set(entries.map((e) => e.action
 export function matchAudit(e, action, text, project) {
   const q = text.trim().toLowerCase();
   return (!action || e.action === action)
-    && (!q || [e.action, e.detail, e.result, project, e.session_id ? '' : 'you'].some((v) => String(v || '').toLowerCase().includes(q)));
+    && (!q || [e.action, e.detail, e.result, project, e.automatic ? 'default branch' : e.session_id ? '' : 'you'].some((v) => String(v || '').toLowerCase().includes(q)));
 }

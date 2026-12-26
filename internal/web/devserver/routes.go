@@ -805,6 +805,22 @@ func (s *server) routes(mux *http.ServeMux) {
 		s.after(12*time.Second, func() { s.enrolGanymede(owner) })
 		return core.NewEnrolCommand("", "http://"+r.Host, tok), nil
 	})
+	api("POST /nodes/{id}/screen", func(r *http.Request) (any, error) {
+		nid := r.PathValue("id")
+		if s.nodes[nid] == nil {
+			return nil, notFound("node")
+		}
+		for _, p := range s.previews {
+			if p.NodeID == nid && p.JobID == "" && p.Port == proto.ScreenPort {
+				return p, nil
+			}
+		}
+		id := randID(16)
+		p := &core.Preview{ID: id, NodeID: nid, Port: proto.ScreenPort, URL: "https://" + id + "." + previewDomain, CreatedAt: time.Now().UTC()}
+		s.previews[id] = p
+		s.publish(core.TopicPreview, p)
+		return p, nil
+	})
 	raw("GET /nodes/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(s.opt.latency * 5) // a real capture takes a moment
 		s.mu.Lock()

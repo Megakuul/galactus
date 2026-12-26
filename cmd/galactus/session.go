@@ -41,102 +41,27 @@ func (fs *flagSet) noArgs(args []string) (code int, done bool) {
 
 // ---------------------------------------------------------------- preview
 
-const previewUsage = `usage: galactus preview --port P [--job JOB | --node NODE] [--json]
-       galactus preview --local --node NODE --port P [--json]
-       galactus preview --close ID
-
-Prints a URL the user can open (after logging in to Galactus) to reach TCP
-port P of one of your jobs: web apps, API servers, anything speaking HTTP or
-WebSocket. Each preview has its own hostname. Start the server with
-"galactus run --detach" first and let it listen on 0.0.0.0 or localhost,
-port P.
-
---job names the job; --node alone means your one running job on that
-machine; with neither, your only running detached job is used. Asking again
-for the same job and port returns the same URL. Put the URL in a question or
-in your final message so the user can try the result. A preview stops
-working when its job ends; --close removes one earlier (IDs: galactus
-previews).
-
---local --node NODE reaches port P of the machine's own localhost, outside
-any job (a service the user runs there). Machines refuse that unless their
-owner allows it (helper started with --allow-local-tunnels); galactus then
-exits 126 with the machine's answer, and nothing is created.
-
-If the control plane has no preview domain, this exits 69 and says so: show
-the result with "galactus screenshot" or on a test deployment instead.
-
-Example:
-  JOB=$(galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173)
-  galactus preview --job "$JOB" --port 5173
-`
-
-func (a *app) cmdPreview(args []string) int {
-	fs := a.flags("preview", previewUsage)
-	port := fs.Int("port", 0, "TCP `PORT` the server listens on")
-	node := fs.String("node", "", "machine `NODE` name or ID")
-	job := fs.String("job", "", "`JOB` ID whose machine and network to use")
-	local := fs.Bool("local", false, "with --node: the machine's own localhost, outside any job (the machine must allow it)")
-	closeID := fs.String("close", "", "remove the preview with this `ID`")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if code, done := fs.noArgs(args); done {
-		return code
-	}
-	if *closeID != "" {
-		if *port != 0 || *node != "" || *job != "" || *local {
-			return fs.usageErr("--close takes only the preview ID")
-		}
-		c, code, ok := a.connect()
-		if !ok {
-			return code
-		}
-		var res wire.PreviewView
-		if err := c.do(context.Background(), "DELETE", pathFor(wire.PathPreview, *closeID), nil, nil, &res); err != nil {
-			return a.fail(err)
-		}
-		if *asJSON {
-			return a.printJSON(res)
-		}
-		fmt.Fprintf(a.stdout, "closed preview %s (%s)\n", res.ID, res.URL)
-		return 0
-	}
-	if *port == 0 {
-		return fs.usageErr("--port is required")
-	}
-	if *local && (*node == "" || *job != "") {
-		return fs.usageErr("--local needs --node NODE and no --job")
-	}
-	c, code, ok := a.connect()
-	if !ok {
-		return code
-	}
-	var res wire.PreviewView
-	if err := c.do(context.Background(), "POST", wire.PathPreviews, nil, wire.PreviewRequest{Port: *port, Node: *node, Job: *job, Local: *local}, &res); err != nil {
-		return a.fail(err)
-	}
-	if *asJSON {
-		return a.printJSON(res)
-	}
-	fmt.Fprintln(a.stdout, res.URL)
-	if res.Warning != "" {
-		fmt.Fprintf(a.stderr, "galactus: warning: %s\n", res.Warning)
-	}
-	return 0
-}
+const noPreviews = `there are no preview links any more, and nothing was created. Point the user to
+the deployed application: "galactus clusters" shows its address, and what "galactus ship" puts on
+the default branch is deployed there by itself. For what is deployed nowhere, show
+a picture or hand over a file with "galactus artifact", and say that it is not deployed. A program
+with a window has "galactus screen" and "galactus screenshot --job"`
 
 const screenUsage = `usage: galactus screen [--job JOB] [--json]
        galactus screen --node NODE [--json]
+       galactus screen --close ID
 
 Prints a URL where the user watches and operates a program with a window,
 live, in the browser or on the phone: desktop programs, games, emulators,
-graphics. It asks for the user's login, like every preview.
+graphics. It asks for the user's login. It shows
+work in progress: what is delivered runs at the project's address.
 
 Start the program with "galactus run --display --detach" first. It gets a
 display of its own (1920x1080, Wayland and X11), so it needs no monitor and
 nobody's desktop is touched; add --gpu for hardware rendering. Without --job,
 your only running job with a display is shown. The URL stops working when the
-job ends; "galactus preview --close ID" removes it earlier (IDs: galactus
-previews). To look at the display yourself: "galactus screenshot --job JOB".
+job ends; --close removes it earlier (the ID is the first part of the URL's
+host name). To look at the display yourself: "galactus screenshot --job JOB".
 
 --node NODE shows the machine's own screen instead, with whatever its user
 has on it. Only people who manage that machine can open the URL, and only
@@ -155,23 +80,32 @@ func (a *app) cmdScreen(args []string) int {
 	fs := a.flags("screen", screenUsage)
 	job := fs.String("job", "", "`JOB` ID whose display to show")
 	node := fs.String("node", "", "show the real screen of the machine `NODE`")
+	closeID := fs.String("close", "", "remove the live screen with this `ID`")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if code, done := fs.noArgs(args); done {
 		return code
 	}
-	if *job != "" && *node != "" {
-		return fs.usageErr("give --job or --node, not both")
+	if *job != "" && *node != "" || *closeID != "" && *job+*node != "" {
+		return fs.usageErr("give only one of --job, --node and --close")
 	}
 	c, code, ok := a.connect()
 	if !ok {
 		return code
 	}
-	var res wire.PreviewView
-	if err := c.do(context.Background(), "POST", wire.PathPreviews, nil, wire.PreviewRequest{Screen: true, Node: *node, Job: *job}, &res); err != nil {
+	method, path, body := "POST", wire.PathScreens, any(wire.ScreenRequest{Node: *node, Job: *job})
+	if *closeID != "" {
+		method, path, body = "DELETE", pathFor(wire.PathScreen, *closeID), nil
+	}
+	var res wire.ScreenView
+	if err := c.do(context.Background(), method, path, nil, body, &res); err != nil {
 		return a.fail(err)
 	}
 	if *asJSON {
 		return a.printJSON(res)
+	}
+	if *closeID != "" {
+		fmt.Fprintf(a.stdout, "closed live screen %s\n", res.ID)
+		return 0
 	}
 	fmt.Fprintln(a.stdout, res.URL)
 	if res.Warning != "" {
@@ -180,40 +114,11 @@ func (a *app) cmdScreen(args []string) int {
 	return 0
 }
 
-const previewsUsage = `usage: galactus previews [--json]
-
-Lists this session's previews: ID, URL, machine, port and job. Remove one
-with "galactus preview --close ID".
-`
-
-func (a *app) cmdPreviews(args []string) int {
-	fs := a.flags("previews", previewsUsage)
-	asJSON := fs.Bool("json", false, "print JSON")
-	if code, done := fs.noArgs(args); done {
-		return code
-	}
-	c, code, ok := a.connect()
-	if !ok {
-		return code
-	}
-	var ps []wire.PreviewView
-	if err := c.do(context.Background(), "GET", wire.PathPreviews, nil, nil, &ps); err != nil {
-		return a.fail(err)
-	}
-	if *asJSON {
-		return a.printJSON(ps)
-	}
-	if len(ps) == 0 {
-		fmt.Fprintln(a.stdout, "no previews in this session")
-		return 0
-	}
-	tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PREVIEW\tURL\tMACHINE\tPORT\tJOB")
-	for _, p := range ps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", p.ID, p.URL, orDash(p.NodeName), p.Port, orDash(p.JobID))
-	}
-	tw.Flush()
-	return 0
+// cmdPreview answers sessions that remember the command from before D159. No
+// help mentions it.
+func (a *app) cmdPreview([]string) int {
+	fmt.Fprintln(a.stderr, "galactus: "+noPreviews)
+	return wire.ExitUnavailable
 }
 
 // ---------------------------------------------------------------- sync
@@ -279,7 +184,7 @@ Shows this session as it is now: its state, model and how many messages of
 the user are queued for the end of your turn; the project and its GitHub
 repository; the branch and, where the control plane can tell, the checkout
 as git sees it (uncommitted, unpushed, ahead of and behind the default
-branch); your open questions, running jobs and previews.
+branch); your open questions and running jobs.
 `
 
 func (a *app) cmdStatus(args []string) int {
@@ -365,12 +270,6 @@ func (a *app) cmdStatus(args []string) int {
 		}
 		fmt.Fprintf(w, "  %s  %s on %s  %s%s\n", j.ID, j.State, orDash(j.NodeName), shellJoin(j.Argv), d)
 	}
-	if len(st.Previews) > 0 {
-		fmt.Fprintf(w, "previews   %d\n", len(st.Previews))
-		for _, pv := range st.Previews {
-			fmt.Fprintf(w, "  %s  %s  port %d on %s\n", pv.ID, pv.URL, pv.Port, orDash(pv.NodeName))
-		}
-	}
 	return 0
 }
 
@@ -380,7 +279,7 @@ const doctorUsage = `usage: galactus doctor [--json]
 
 Checks, without changing anything, what you can use right now and prints one
 line per area: the socket to the control plane, the session, machines for
-"galactus run", previews, clusters, artifacts, sync, and the git
+"galactus run", clusters, artifacts, sync, and the git
 working tree you are in. Each line is ok, warn (works, with a caveat),
 unavailable (not usable now; the rest still works) or fail (galactus itself
 is broken), followed by what to do about it.

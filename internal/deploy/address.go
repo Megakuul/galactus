@@ -20,10 +20,11 @@ import (
 //     record points to the machines, and their proxies answer (proxyConfig):
 //     they ask internal/preview whether the browser is logged in, and pass the
 //     request on themselves;
-//   - <name>.<preview domain> otherwise, and until the certificate for the
-//     other one is there (certs.go). That wildcard record points to the control
-//     plane: internal/preview answers and passes requests on through DialApp.
-//     Once the address has moved, it redirects there.
+//   - <name>.<preview domain> only if its cluster has none. That wildcard
+//     record points to the control plane: internal/preview answers and passes
+//     requests on through DialApp. Links to it from before the cluster had a
+//     domain go on working and are redirected once the certificate for the new
+//     address is there (certs.go), but nobody is sent there any more (D159).
 //
 // The names are unique over all clusters, so that an address can move. The
 // user can open one to everyone (PublishService).
@@ -76,10 +77,15 @@ func (s *Service) movedLocked(a address) string {
 	return ""
 }
 
-// urlLocked is where a is reachable now, "" if nowhere: the caller holds mu.
+// urlLocked is the address people are given for a, "" if it has none: the
+// caller holds mu. Under a cluster's domain it opens once its certificate is
+// there.
 func (s *Service) urlLocked(a address) string {
-	if u := s.movedLocked(a); u != "" || s.cfg.PreviewDomain == "" {
-		return u
+	if d := s.domains[a.ClusterID]; d != "" {
+		return "https://" + a.Name + "." + d
+	}
+	if s.cfg.PreviewDomain == "" {
+		return ""
 	}
 	scheme := "https"
 	if u, err := url.Parse(s.cfg.PublicURL); err == nil && u.Scheme != "" {

@@ -564,6 +564,8 @@ export const nodes = {
   enrolToken: (ttlMinutes) => again('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
   // Must be fetched and shown from a blob: URL; an <img src> is refused.
   screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
+  /** A live screen of the machine itself: a preview to open with previews.openURL. */
+  openScreen: (id) => once(`/nodes/${e(id)}/screen`),
 };
 
 /** The machine Galactus runs on: core.ServerStatus; administrators only. */
@@ -587,7 +589,6 @@ export const jobs = {
 
 export const previews = {
   list: (session, o) => list('/previews' + qs({ session }), o),
-  create: (body) => once('/previews', body),
   remove: (id) => del(`/previews/${e(id)}`),
   /** A top-level navigation target, never fetched. */
   openURL: (id) => `${BASE}/previews/${e(id)}/open`,

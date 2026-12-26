@@ -642,6 +642,8 @@ The only way work leaves the sandbox. What it does is the project's setting
                 ship again. The default branch is never force-pushed or
                 rewritten. What you ship is live for everyone on the project
                 at once: ship work that builds and passes its tests.
+                Wherever the project is deployed, every update of the default
+                branch is deployed by itself; ship prints the addresses.
   pull_request  pushes the session branch and opens its pull request, or
                 updates it (title and body too) if one is open. Prints the
                 PR URL. Needs --title.
@@ -716,6 +718,7 @@ func (a *app) ship(name, usage string, args []string) int {
 	}
 	if res.Mode != core.DeliveryPush {
 		fmt.Fprintln(a.stdout, res.URL)
+		a.sayDeploys("once it is merged, it is deployed", res.Deploys)
 		return 0
 	}
 	short := res.Commit
@@ -724,13 +727,37 @@ func (a *app) ship(name, usage string, args []string) int {
 	}
 	if res.Unchanged {
 		fmt.Fprintf(a.stdout, "%s already contains %s; nothing to push\n", res.Branch, short)
+		a.sayDeploys(res.Branch+" is deployed", res.Deploys)
 		return 0
 	}
 	fmt.Fprintf(a.stdout, "pushed %s to %s\n", short, res.Branch)
 	if res.URL != "" {
 		fmt.Fprintln(a.stdout, res.URL)
 	}
+	a.sayDeploys("it is now deployed", res.Deploys)
 	return 0
+}
+
+// sayDeploys tells where shipped work goes live without anybody deploying it.
+// It goes to stderr: scripts read the pull request's address from stdout.
+func (a *app) sayDeploys(what string, places []core.UpdatedPlace) {
+	for _, p := range places {
+		on, at := "", ""
+		if p.Cluster != "" {
+			on = " to " + p.Cluster
+		}
+		if p.URL != "" {
+			at = ": " + p.URL
+		}
+		fmt.Fprintf(a.stderr, "galactus: %s%s by itself%s\n", what, on, at)
+	}
+	switch {
+	case len(places) == 0:
+	case places[0].Cluster == "":
+		fmt.Fprintln(a.stderr, "galactus: this takes minutes. Give the user this address, and say that the new version appears there when it is live")
+	default:
+		fmt.Fprintln(a.stderr, "galactus: this takes minutes; do not run \"galactus deploy\" for it. \"galactus deployments\" shows the commit and whether it is live or failed: look before you report, and give the user this address")
+	}
 }
 
 // ---------------------------------------------------------------- text

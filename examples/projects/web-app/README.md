@@ -3,8 +3,7 @@
 A small TypeScript web app: a shared counter with a JSON API, served by a
 plain `node:http` server. The only dependencies are `typescript` and
 `@types/node` (build time). It is the starter for web projects and shows
-how a dev server is run on a node and shown to the owner through a preview
-URL.
+how a dev server is run on a node.
 
 ## Layout
 
@@ -27,15 +26,15 @@ nix flake check -L
 nix build && ./result/bin/web-app --port 8080
 ```
 
-## Showing it to the owner from a Galactus session
+## Trying it from a Galactus session
 
 ```sh
 JOB=$(galactus run --detach -- sh -c 'npm ci && npm run dev -- --host 0.0.0.0 --port 5173')
-galactus preview --job "$JOB" --port 5173
+galactus logs "$JOB" -f
 ```
 
-`galactus preview` prints a URL the owner can open; put it in the PR or a
-question. The server must listen on `0.0.0.0` or localhost.
+The owner sees the deployed application, not this server: once the project
+runs in a cluster, every update of its default branch is deployed by itself.
 
 ## Dependencies and the lock file
 

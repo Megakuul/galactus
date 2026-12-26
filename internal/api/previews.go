@@ -15,6 +15,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 // Previews are served by internal/preview on their own host names. This file
@@ -46,48 +47,14 @@ func (s *Server) listPreviews(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-func (s *Server) createPreview(w http.ResponseWriter, r *http.Request) {
+// openScreen makes the live screen of a machine itself, for who manages it.
+// Whether anything is shown is decided on the machine, at each connection.
+func (s *Server) openScreen(w http.ResponseWriter, r *http.Request) {
 	p := s.previews(w)
 	if p == nil {
 		return
 	}
-	var in struct {
-		NodeID    string `json:"node_id"`
-		JobID     string `json:"job_id"`
-		Port      int    `json:"port"`
-		SessionID string `json:"session_id"`
-		ProjectID string `json:"project_id"`
-	}
-	if !readJSON(w, r, &in, false) {
-		return
-	}
-	if in.NodeID == "" || in.Port < 1 || in.Port > 65535 {
-		httpError(w, http.StatusBadRequest, "node_id and a port between 1 and 65535 are required")
-		return
-	}
-	// ID, URL and CreatedAt are the service's to assign.
-	// A preview opens a port of a node to the browser, so the node must be
-	// the user's to use, and what it is filed under theirs to work in.
-	if !s.allow(w, r, access.Node, in.NodeID, access.Use) {
-		return
-	}
-	me := currentUser(r)
-	if in.SessionID != "" {
-		if err := atLeast(s.sessionLevel(r.Context(), me, in.SessionID), access.Use); err != nil {
-			s.writeErr(w, r, err)
-			return
-		}
-	}
-	if in.ProjectID != "" && !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
-		return
-	}
-	if (in.SessionID == "" && in.ProjectID == "" || ownScreen(core.Preview{JobID: in.JobID, Port: in.Port})) && !s.allow(w, r, access.Node, in.NodeID, access.Manage) {
-		// Filed under nothing, it is a window into the node itself.
-		return
-	}
-	out, err := p.Create(r.Context(), core.Preview{
-		NodeID: in.NodeID, JobID: in.JobID, Port: in.Port, SessionID: in.SessionID, ProjectID: in.ProjectID,
-	})
+	out, err := p.Create(r.Context(), core.Preview{NodeID: r.PathValue("id"), Port: proto.ScreenPort})
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

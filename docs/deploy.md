@@ -459,7 +459,7 @@ on NixOS, `galactus-node run --allow-screenshots` everywhere else (add it to
 the service, launch agent or scheduled task below). Leave it off on a
 machine someone works at. Watching it live is
 `liveScreen = "view"` (or `"control"`), `galactus-node config --live-screen=view`
-elsewhere. Programs with a window need neither on Linux (D160).
+elsewhere. Programs with a window need neither on Linux (D161).
 
 **Windows VM (optional, experimental).** `windowsVm.enable` puts QEMU/KVM,
 UEFI firmware with secure boot keys, swtpm and the virtio drivers on the

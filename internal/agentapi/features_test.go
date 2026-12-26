@@ -137,7 +137,7 @@ func TestStatusIsLive(t *testing.T) {
 	if st.Session.State != core.SessionRunning || st.Project.Name != "Demo" || st.Branch != "galactus/s1" {
 		t.Fatalf("status %+v", st)
 	}
-	if st.Jobs == nil || st.Previews == nil || st.OpenQuestions == nil {
+	if st.Jobs == nil || st.OpenQuestions == nil {
 		t.Fatalf("empty lists must be [] in JSON, not null: %+v", st)
 	}
 
@@ -476,96 +476,6 @@ func TestLogsComeFromTheScheduler(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- previews
-
-func TestPreviews(t *testing.T) {
-	f := newFixture(t, workstation(), laptop())
-	f.nodes.Listening = map[int]bool{3000: true}
-	f.nodes.Script = func(j *agentapitest.Job) {
-		j.Phase(proto.PhaseRunning, "")
-		<-j.Canceled()
-	}
-	pathA, _ := f.open(t, "sA", "p1")
-	pathB, _ := f.open(t, "sB", "p1")
-	a, b := cl{pathA}, cl{pathB}
-
-	s := a.run(t, wire.RunRequest{Argv: []string{"serve"}, Cwd: f.dir, Detach: true})
-	s.next(t)
-	s.next(t)
-	s.conn.Close()
-	jobID := f.nodes.AllJobs()[0].Job().ID
-	defer f.nodes.AllJobs()[0].Cancel()
-
-	var pv wire.PreviewView
-	if code, we, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000}), &pv); code != 200 {
-		t.Fatalf("create: %d %+v", code, we)
-	}
-	if pv.URL != "https://"+pv.ID+".preview.example.com/" || pv.JobID != jobID || pv.NodeName != "workstation" || pv.SessionID != "sA" || pv.ProjectID != "p1" || pv.Warning != "" {
-		t.Fatalf("preview %+v", pv)
-	}
-	var again wire.PreviewView
-	a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Job: jobID}), &again)
-	if again.ID != pv.ID {
-		t.Fatalf("same job and port gave another preview: %s and %s", pv.ID, again.ID)
-	}
-	var closed wire.PreviewView
-	// --node alone means this session's job running there.
-	a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 4000, Node: "workstation"}), &closed)
-	if closed.Warning == "" || closed.JobID != jobID {
-		t.Fatalf("no warning for a port nobody listens on: %+v", closed)
-	}
-	// A machine's own localhost needs --local, and the machine's consent.
-	if code, we, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Node: "laptop"}), nil); code != 400 || !strings.Contains(we.Message, "--local") {
-		t.Fatalf("job-less preview without --local: %d %+v", code, we)
-	}
-	code, we, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Node: "workstation", Local: true}), nil)
-	if code != http.StatusForbidden || we.Code != wire.CodeForbidden || !strings.Contains(we.Message, "--allow-local-tunnels") {
-		t.Fatalf("local preview the node refuses: %d %+v", code, we)
-	}
-	f.nodes.LocalTunnels = true
-	var local wire.PreviewView
-	if code, we, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Node: "workstation", Local: true}), &local); code != 200 || local.JobID != "" {
-		t.Fatalf("local preview: %d %+v %+v", code, we, local)
-	}
-	a.call(t, "DELETE", "/v1/previews/"+local.ID, nil, nil)
-	if code, _, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Job: jobID, Local: true, Node: "workstation"}), nil); code != 400 {
-		t.Fatalf("--local with --job: %d", code)
-	}
-	if code, _, _ := a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 0}), nil); code != 400 {
-		t.Fatalf("port 0: %d", code)
-	}
-
-	var list []wire.PreviewView
-	a.call(t, "GET", wire.PathPreviews, nil, &list)
-	if len(list) != 2 {
-		t.Fatalf("A lists %d previews", len(list))
-	}
-	_, _, raw := b.call(t, "GET", wire.PathPreviews, nil, &list)
-	if len(list) != 0 || strings.TrimSpace(string(raw)) != "[]" {
-		t.Fatalf("B sees A's previews: %s", raw)
-	}
-	if code, _, _ := b.call(t, "DELETE", "/v1/previews/"+pv.ID, nil, nil); code != 404 {
-		t.Fatalf("B closing A's preview: %d", code)
-	}
-	if code, _, _ := b.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 3000, Job: jobID}), nil); code != 404 {
-		t.Fatalf("B previewing A's job: %d", code)
-	}
-	if code, _, _ := a.call(t, "DELETE", "/v1/previews/"+pv.ID, nil, nil); code != 200 {
-		t.Fatalf("A closing its preview: %d", code)
-	}
-	a.call(t, "GET", wire.PathPreviews, nil, &list)
-	if len(list) != 1 || list[0].ID != closed.ID {
-		t.Fatalf("after close: %+v", list)
-	}
-
-	// Without a preview domain the agent is told what to do instead.
-	f.previews.Domain = ""
-	code, we, _ = a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 5000, Node: "workstation"}), nil)
-	if code != http.StatusNotImplemented || we.Code != wire.CodeUnavailable || !strings.Contains(we.Message, "no preview domain") || !strings.Contains(we.Message, "galactus screenshot") || !strings.Contains(we.Message, "deploy it to a cluster") {
-		t.Fatalf("no domain: %d %+v", code, we)
-	}
-}
-
 // ---------------------------------------------------------------- deploy
 
 func deployScript(lines []string, hold <-chan struct{}, err error) agentapitest.DeployScript {
@@ -824,7 +734,7 @@ func TestBackupsAndNoRestore(t *testing.T) {
 func TestDeploymentsSwitchedOff(t *testing.T) {
 	f := newFixture(t, workstation())
 	deps := f.deps()
-	deps.Deployments, deps.Previews, deps.ArtifactsDir = nil, nil, ""
+	deps.Deployments, deps.ArtifactsDir = nil, ""
 	deps.SocketDir = filepath.Join(f.sockDir, "off")
 	srv := agentapi.New(deps)
 	defer srv.Close()
@@ -837,7 +747,7 @@ func TestDeploymentsSwitchedOff(t *testing.T) {
 	for _, tc := range [][2]string{
 		{"GET", wire.PathClusters}, {"POST", wire.PathDeployments}, {"GET", wire.PathDeployments},
 		{"POST", "/v1/clusters/x/rollback"}, {"GET", "/v1/clusters/x/backups"},
-		{"POST", wire.PathPreviews}, {"GET", wire.PathArtifacts}, {"POST", wire.PathArtifacts + "?name=a"}, {"POST", wire.PathSync},
+		{"GET", wire.PathArtifacts}, {"POST", wire.PathArtifacts + "?name=a"}, {"POST", wire.PathSync},
 	} {
 		body := `{"cluster":"x","port":80}`
 		code, we, _ := c.call(t, tc[0], tc[1], strings.NewReader(body), nil)
@@ -1075,7 +985,7 @@ func TestDoctor(t *testing.T) {
 		return m
 	}
 	m := status()
-	for name, want := range map[string]string{"session": wire.CheckOK, "run": wire.CheckOK, "preview": wire.CheckWarn, "deploy": wire.CheckOK, "artifact": wire.CheckOK, "sync": wire.CheckUnavailable} {
+	for name, want := range map[string]string{"session": wire.CheckOK, "run": wire.CheckOK, "deploy": wire.CheckOK, "artifact": wire.CheckOK, "sync": wire.CheckUnavailable} {
 		if m[name].Status != want {
 			t.Errorf("%s: %+v, want %s", name, m[name], want)
 		}
@@ -1085,18 +995,6 @@ func TestDoctor(t *testing.T) {
 	}
 	if !strings.Contains(m["deploy"].Detail, "staging, prod") || !strings.Contains(m["deploy"].Detail, "without machines: fresh") {
 		t.Errorf("deploy: %s", m["deploy"].Detail)
-	}
-
-	// What it learned from use: previews work, or have no domain.
-	f.nodes.LocalTunnels, f.nodes.Listening = true, map[int]bool{80: true, 81: true}
-	c.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 80, Node: "workstation", Local: true}), nil)
-	if m = status(); m["preview"].Status != wire.CheckOK {
-		t.Errorf("preview after one was created: %+v", m["preview"])
-	}
-	f.previews.Domain = ""
-	c.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 81, Node: "workstation", Local: true}), nil)
-	if m = status(); m["preview"].Status != wire.CheckUnavailable || !strings.Contains(m["preview"].Hint, "screenshot") {
-		t.Errorf("preview without a domain: %+v", m["preview"])
 	}
 
 	f2 := newFixture(t, laptop())

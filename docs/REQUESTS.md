@@ -23,7 +23,7 @@ Everything of the entries below that is not done, most useful first. Each is a
 piece of work of its own.
 
 1. [~] **Live screen with input** (R9.3, "Testing support for all project
-   types"). Done on Linux: `galactus run --display` and `galactus screen` (D160).
+   types"). Done on Linux: `galactus run --display` and `galactus screen` (D161).
    Missing: a display of their own for programs on macOS and Windows, and input there.
 2. [ ] **Secrets of a project** (R10.9, "deploying without questions"). Enter them
    in the console per project and cluster; the service gets them, no session, no
@@ -828,7 +828,7 @@ Let agents turn a picture into a detailed, textured 3D model with a dedicated im
 **Audit:** [x] Compared, and the owner asked which one (D154).
 Seen 2026-12-25: the comparison and the question. [b] `galactus
 make3d` and the limit in Settings > Integrations, with the recommended service
-(Tripo). [x] The owner chose "Tripo", 2026-12-25. [x] The key, 2026-12-25: Tripo took it, but
+(Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
 [b] Log in with Tripo and its MCP server (D158), against a stand-in. [ ] The owner logs in. [ ] The first
@@ -855,3 +855,10 @@ not picked by the user: nobody was watching.
 window, in the service's row and as a notification (D150). Not used on the real
 server yet. [x] Settings > Backups: **Test the recovery** and **If this server is
 lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
+
+### Asked 2026-12-25 (updates of main, no previews)
+Updates to main must update the running application, and preview.deterministi.cc must not be used anymore. [...] The live system "hetzer" still runs commit 8abfffe from 2026-12-25, although main has moved on several times since. Sessions instead start a preview on preview.deterministi.cc and hand out that link, so the user tried an old version and thought that nothing had been fixed. Wanted: Every update to main automatically updates the application wherever it is already deployed (for Claw: the service `claw` on hetzer), without anyone running `galactus deploy hetzer` by hand. Sessions no longer create or hand out preview.deterministi.cc links. When they report finished work, they point to the deployed application. This is about how Galactus, the control plane, handles delivery and deployment, for every project and not only Claw.
+
+**Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
+deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+`previewDomain` are still there; clusters without a domain need them.
