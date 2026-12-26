@@ -576,6 +576,11 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 			"Built both logos.\n\nYou still have to pick the logo that goes live.\n\nBoth are in docs/logos.",
 			"Built both logos. The logo that goes live is your decision; the page shows A for now.",
 			"Built both logos. The one that goes live is still to be decided.",
+			"I built both logos. The one that goes live is still to be decided.",
+			"I built both logos and shipped the page with A. Which of them stays is an open decision.",
+			"We still need a decision on which logo goes live. Both are in docs/logos.",
+			"I picked the font. Which logo goes live is still open.",
+			"Ich habe beide Logos gebaut. Welches live geht, muss noch entschieden werden.",
 		} {
 			t.Run(fmt.Sprint(c.name, i), func(t *testing.T) {
 				h := newHarness(t, config.Sandbox{Disabled: true})
@@ -603,6 +608,28 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 					t.Errorf("never asked about it\n%s", h.dump(s.ID))
 				}
 			})
+		}
+	}
+}
+
+func TestOwnChoice(t *testing.T) {
+	for text, want := range map[string]bool{
+		"I picked the font. It fits.":                   true,
+		"We have finally decided on a timer.":           true,
+		"Ich habe die blaue Farbe gewählt.":             true,
+		"Entschieden habe ich mich für A.":              true,
+		"I built both. One is to be decided.":           false,
+		"I picked the font; you pick the logo.":         false,
+		"I decided nothing. The decision is still due.": false,
+		"I chose A for you to confirm.":                 false,
+	} {
+		if ownChoice(text) != want {
+			t.Errorf("%q: %v", text, !want)
+		}
+	}
+	for _, text := range []string{"Welches live geht, muss noch entschieden werden.", "Which one stays is still open.", "Das ist noch offen.", "The name is to be agreed."} {
+		if !mayAsk(text) {
+			t.Errorf("%q says nothing is left to decide", text)
 		}
 	}
 }

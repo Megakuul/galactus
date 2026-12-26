@@ -293,7 +293,8 @@ var (
 	// hint is any word of choosing. It says little: enough to ask the agent
 	// once more, never enough to ask the user.
 	hint = regexp.MustCompile(`(?i)(^|[^\pL])(tell me|let me know (wh|how)|choos|chose|choice|pick|decid|decision|prefer|up to you|your call|approv|confirm|` +
-		`wait(ing)? for you|entscheid|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
+		`wait(ing)? for you|undecided|open (question|point|issue)|(still|remains?|left) open|to be (settled|agreed|clarified)|your (answer|input|feedback|word)|` +
+		`entsch(ei|ie)d|noch offen|offene (frage|punkt)|(zu|noch) klären|geklärt werden|deine (antwort|rückmeldung)|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
 )
 
 // asking is how sure it is that a message asks the user something.
@@ -316,12 +317,23 @@ const (
 )
 
 var (
-	bySelf = regexp.MustCompile(`(?i)(^|[^\pL])(i|we|ich|wir)($|[^\pL])`)
+	sentenceEnd = regexp.MustCompile(`[.!?;:]\s+|\n`)
+	// chose is a choice the agent says it made itself.
+	chose = regexp.MustCompile(`(?i)(^|[^\pL])((i|we)(['’]ve| have)?( \pL+)? (picked|chose|chosen|decided|confirmed|preferred|approved)|` +
+		`(ich|wir) habe?n?( \S+){0,6} (gewählt|ausgewählt|entschieden|bestätigt)|(gewählt|ausgewählt|entschieden|bestätigt) habe?n? (ich|wir))($|[^\pL])`)
 	toUser = regexp.MustCompile(`(?i)(^|[^\pL])(you|your|yours|users?|du|dir|dich|dein\pL*|sie|ihnen|ihre?|nutzer\pL*)($|[^\pL])`)
 )
 
-// ownChoice reports whether a passage is about a choice of the agent only.
-func ownChoice(text string) bool { return bySelf.MatchString(text) && !toUser.MatchString(text) }
+// ownChoice reports whether all a passage says of choosing is what the agent
+// chose itself.
+func ownChoice(text string) bool {
+	for _, sentence := range sentenceEnd.Split(text, -1) {
+		if hint.MatchString(sentence) && (!chose.MatchString(sentence) || toUser.MatchString(sentence)) {
+			return false
+		}
+	}
+	return true
+}
 
 // passage is a paragraph that may ask the user something.
 type passage struct {
@@ -1290,7 +1302,7 @@ func checkPrompt(failure string, facts []string) string {
 5. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
 6. Work that was not delivered needs a brief and a passed ` + "`galactus check`" + `; without them "done" does not count.
 
-End your last message with exactly one of these lines:
+End your last message with exactly one of these lines. "done" also says that nothing is left for the user to decide, choose or confirm: the session is closed, and they do not read this message.
 Requirements: done
 Requirements: waiting for the user (only with a filed question that is still open)
 Requirements: down - which machine or service is down and what waits for it (only if nothing that is up will do; you are told to go on later)
