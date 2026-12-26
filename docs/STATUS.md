@@ -28,6 +28,16 @@ and why something is as it is to `DECISIONS.md`.
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.
 
+- **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
+  plan: seen 2026-12-26 with one picture, not yet with several views.
+- **In progress: more of Tripo** (parts, skeletons, movements; `REQUESTS.md`, "more of
+  Tripo"). Nothing of it is built. Tripo hides those tools from a login without
+  `asset:edit`; Galactus asks for that since 2026-12-26 (D177), and the owner has to log in
+  again. Next: read the tools with `galactus make3d --tools` (free), then try each step
+  once: split a tank so that its turret turns, a skeleton and a walk for a character. Build
+  only what comes out well, behind the limit and the orders of `model3d`. The trial tank is a
+  model of the account already; the same order fetches it for six days.
+
 ## What does not do what was asked for yet
 
 The list with the user's words is in `REQUESTS.md`, "Open".
@@ -63,7 +73,7 @@ the attacks below say, not a proof.
   says how each fix was tried, and what was only read.
 - **A third look**, by somebody who had not written the fixes, tried them again and read what
   arrived since. It found that a small attached file could take all memory of the server,
-  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D177).
+  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D178).
 - **The fixes reach** the servers of a cluster with the next look at them, once Galactus
   itself runs this version; every service restarts once for it. Machines need the new helper.
 
@@ -82,7 +92,7 @@ Still true, and accepted:
   with Claude as the judge (`VERIFIED.md`); not yet seen on the real server.
 - The internet is open to sessions, private networks are not (D24): the owner decided on
   2026-12-26 to leave it so.
-- What somebody writes into a session bounds it until the next person writes (D177). A process the
+- What somebody writes into a session bounds it until the next person writes (D178). A process the
   agent left running in the background, or an order it keeps in mind, can still act then.
   Who may ship to a project's default branch still updates its deployment by that (D159).
 
