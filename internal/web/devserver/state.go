@@ -129,6 +129,7 @@ type server struct {
 	shares  map[string]*share // key: kind + "/" + ID
 
 	projects   map[string]*core.Project
+	wentBack   map[string][]core.CodeState // by project, newest first
 	memory     map[string]core.Memory
 	sess       map[string]*core.Session
 	events     map[string][]core.Event

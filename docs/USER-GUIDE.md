@@ -1347,6 +1347,19 @@ after each turn that left new commits, so that work is visible and safe there
 before it is shipped. While a pull request of the branch is open it does not:
 then only `galactus ship` moves what you are reviewing.
 
+### Going back to an earlier state
+
+In the menu of a project (the three dots beside its buttons), **Go back to an earlier
+state…** lists the states its code was in. Pick one to see what that undoes, then
+**Go back**. Galactus adds a new commit with the files as they were; nothing is
+deleted from the history, and you can go forward again the same way. In a project
+with pull requests it opens one. Open sessions keep their work.
+
+Only the code goes back. The database and the files of the running application stay
+as they are, and older code may not understand them. The dialog therefore shows the
+last backup of each place the project runs, with a button to take one more. The
+older code is then deployed there by itself.
+
 ## 12. Deployments
 
 Projects are deployed to clusters: a few NixOS servers that share the services

@@ -167,6 +167,31 @@ type Delivered struct {
 	DeliveredAt time.Time `json:"delivered_at"`
 }
 
+// CodeState is a state the project's default branch was in.
+type CodeState struct {
+	Commit  string    `json:"commit"`
+	Subject string    `json:"subject"`
+	Author  string    `json:"author"`
+	At      time.Time `json:"at"`
+}
+
+// GoingBack is what going back to an earlier state would do. Nothing was
+// done yet.
+type GoingBack struct {
+	To CodeState `json:"to"`
+	// Tip is the default branch as it is now. GoBack wants it again, so that
+	// nothing is undone that nobody has seen.
+	Tip CodeState `json:"tip"`
+	// Undone are the states after To, newest first, at most 50 of Count.
+	Undone []CodeState `json:"undone"`
+	Count  int         `json:"count"`
+	// Files is how many files change.
+	Files int `json:"files"`
+	// PullRequest: the project takes changes as pull requests, so this one
+	// is one too.
+	PullRequest bool `json:"pull_request"`
+}
+
 // Values of Project.AutoPush.
 const (
 	AutoPushOn  = "on"

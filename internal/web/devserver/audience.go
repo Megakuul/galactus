@@ -2,9 +2,13 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha1"
+	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -316,6 +320,63 @@ func (s *server) audienceRoutes(api apiFunc) {
 		s.publish(core.TopicProject, p)
 		return p, nil
 	})
+	api("GET /projects/{id}/states", func(r *http.Request) (any, error) {
+		p := s.projects[r.PathValue("id")]
+		if p == nil {
+			return nil, notFound("project")
+		}
+		out, before := []core.CodeState{}, r.URL.Query().Get("before")
+		for _, st := range s.codeStates(p) {
+			if before == "" {
+				out = append(out, st)
+			}
+			if st.Commit == before {
+				before = ""
+			}
+		}
+		if n, _ := strconv.Atoi(r.URL.Query().Get("limit")); n > 0 && len(out) > n {
+			out = out[:n]
+		}
+		return out, nil
+	})
+	look := func(p *core.Project, commit string) (core.GoingBack, error) {
+		if p == nil {
+			return core.GoingBack{}, notFound("project")
+		}
+		all := s.codeStates(p)
+		for i, st := range all {
+			if st.Commit == commit {
+				return core.GoingBack{To: st, Tip: all[0], Undone: all[:i], Count: i, Files: 3 * i, PullRequest: p.Delivery == core.DeliveryPullRequest}, nil
+			}
+		}
+		return core.GoingBack{}, invalid("%s was never a state of %s", commit, p.DefaultBranch)
+	}
+	api("GET /projects/{id}/states/{commit}", func(r *http.Request) (any, error) {
+		return look(s.projects[r.PathValue("id")], r.PathValue("commit"))
+	})
+	api("POST /projects/{id}/go-back", func(r *http.Request) (any, error) {
+		var in struct{ Commit, Tip string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		p := s.projects[r.PathValue("id")]
+		l, err := look(p, in.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if l.Tip.Commit != in.Tip {
+			return nil, conflict("%s has moved since you looked, its newest commit is %q. Nothing was changed; look again", p.DefaultBranch, l.Tip.Subject)
+		}
+		sha := fmt.Sprintf("%x", sha1.Sum([]byte(in.Commit+in.Tip)))
+		if l.PullRequest {
+			return core.Delivery{Mode: core.DeliveryPullRequest, Commit: sha, Branch: "galactus/back-to-" + in.Commit[:10], PR: &core.PullRequest{Number: 99, Title: "revert: go back"}}, nil
+		}
+		if s.wentBack == nil {
+			s.wentBack = map[string][]core.CodeState{}
+		}
+		s.wentBack[p.ID] = append([]core.CodeState{{Commit: sha, Subject: "revert: go back to " + in.Commit[:10], Author: "Nova", At: time.Now().UTC()}}, s.wentBack[p.ID]...)
+		return core.Delivery{Mode: core.DeliveryPush, Commit: sha, Branch: p.DefaultBranch}, nil
+	})
 	api("PUT /projects/{id}/repository", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
 			return nil, err
@@ -364,4 +425,14 @@ func (s *server) audienceRoutes(api apiFunc) {
 		}
 		return audienceView(prof), nil
 	})
+}
+
+// codeStates are the made-up states of the project's default branch.
+func (s *server) codeStates(p *core.Project) []core.CodeState {
+	out := append([]core.CodeState{}, s.wentBack[p.ID]...)
+	for i, t := range []string{"feat(sync): keep notes in step between devices", "fix: the list jumped while typing", "feat: dark theme", "refactor: one place for dates",
+		"feat(search): find words inside attachments", "fix: crash without a network", "docs: how to run it", "feat: first version", "chore: start"} {
+		out = append(out, core.CodeState{Commit: fmt.Sprintf("%x", sha1.Sum([]byte(t))), Subject: t, Author: "Nova", At: demoStart.Add(-time.Duration(i*i+1) * 7 * time.Hour)})
+	}
+	return out
 }

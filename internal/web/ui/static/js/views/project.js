@@ -12,6 +12,7 @@ import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, atWork, shortCo
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
+import { openGoBack } from './go-back.js';
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
@@ -329,6 +330,7 @@ export function mount(root, params, ctx) {
       project.github_repo ? { icon: 'external', label: 'Open on GitHub', href: `https://github.com/${project.github_repo}`, external: true } : null,
       work ? { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') } : null,
       withSettings ? { icon: 'settings', label: 'Project settings', run: () => tabsEl.select('settings') } : null,
+      manage ? { icon: 'history', label: 'Go back to an earlier state…', run: () => openGoBack(project) } : null,
       manage ? 'sep' : null,
       manage ? { icon: 'archive', label: 'Archive project', danger: true, run: archive } : null,
     ], { title: project.name }) });

@@ -535,6 +535,18 @@ func fakeAdapters(rec *recorder, d *Deps) {
 	d.CreateRepository = func(_ context.Context, id, repo string) (core.Project, error) {
 		return core.Project{ID: id, GitHubRepo: repo}, rec.call("Projects.CreateRepository %s %s", id, repo)
 	}
+	d.CodeStates = func(_ context.Context, id, before string, limit int) ([]core.CodeState, error) {
+		return []core.CodeState{{Commit: "abcdef0", Subject: "feat: one"}}, rec.call("Projects.CodeStates %s %q %d", id, before, limit)
+	}
+	d.LookBack = func(_ context.Context, id, commit string) (core.GoingBack, error) {
+		return core.GoingBack{To: core.CodeState{Commit: commit}, Count: 3}, rec.call("Projects.LookBack %s %s", id, commit)
+	}
+	d.GoBack = func(_ context.Context, id, commit, tip string) (core.Delivery, error) {
+		if tip == "old" {
+			return core.Delivery{}, fmt.Errorf("%w: main has moved since you looked", core.ErrConflict)
+		}
+		return core.Delivery{Mode: core.DeliveryPush, Commit: "new", Branch: "main"}, rec.call("Projects.GoBack %s %s %s", id, commit, tip)
+	}
 	d.Audiences = func(context.Context) ([]core.AudienceProfile, error) { return profiles, nil }
 	d.AudienceInstructions = func(_ context.Context, projectID string) (core.AudienceProfile, string, error) {
 		return profiles[1], "Tests are the specification.", rec.call("Projects.AudienceInstructions %s", projectID)

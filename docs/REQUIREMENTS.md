@@ -436,7 +436,8 @@ project.
   if both sides have something new Galactus says so and changes nothing (D61,
   D139).
 - **Proof:** A local project with five commits is linked to a repository that
-  has three: afterwards both have five.
+  has three: afterwards both have five. A session that was open meanwhile still
+  has its commits and its uncommitted files, and delivers to GitHub.
 - **Built:** yes. **Stand-ins:** yes. **For real:** cloning and pushing yes,
   linking no.
 
@@ -494,6 +495,21 @@ project.
 - **Proof:** A new project shows its favicon without a setting.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes, confirmed by the
   owner.
+
+### R4.6 Back to an earlier state
+
+- **Wants:** "Go back to an earlier state of a project's code from the console, as
+  a new commit and never by rewriting history. Say clearly that data is not rolled
+  back, and offer the backup."
+- **Behaves:** The menu of a project lists the states its code was in. Picking one
+  shows what that undoes, says that data stays as it is, and has a button for a
+  backup of each place the project runs. The files come back as a new commit, or
+  as a pull request where the project takes changes that way. Forward works the
+  same way. If something new was delivered meanwhile, nothing happens until you
+  have seen it (D171).
+- **Proof:** Three bad commits are undone with one, and the three are still in the
+  history.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ## R5 Your rules for all projects
 

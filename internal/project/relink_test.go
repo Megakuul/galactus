@@ -113,6 +113,94 @@ func TestSetFirstRepository(t *testing.T) {
 	}
 }
 
+// A project that has only ever been here gets its first repository in the
+// middle of the work: all of it is still there, and goes on.
+func TestLinkLocalProjectWithWork(t *testing.T) {
+	for _, how := range []string{"empty", "created", "copy"} {
+		t.Run(how, func(t *testing.T) { testLinkWithWork(t, how) })
+	}
+}
+
+func testLinkWithWork(t *testing.T, how string) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.svc.FlakeLockTimeout = 0
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := e.svc.repoDir(p)
+	if how == "copy" { // somebody pushed it there by hand a while ago
+		gitT(t, e.gitRoot, "clone", "--quiet", "--bare", repo, "me/new.git")
+	}
+	checkout := func(id string) string {
+		t.Helper()
+		dir, _, err := e.svc.Checkout(ctx, p.ID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	done := checkout("done")
+	for _, n := range []string{"one", "two", "three", "four"} {
+		commitIn(t, done, "feat: "+n, map[string]string{n + ".txt": n + "\n"})
+	}
+	if _, err := e.svc.Deliver(ctx, p.ID, "done", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	tip := gitT(t, repo, "rev-parse", "main")
+	// Work that is nowhere else yet, committed and not.
+	open := checkout("open")
+	mine := commitIn(t, open, "feat: mine", map[string]string{"mine.txt": "1\n"})
+	if err := os.WriteFile(filepath.Join(open, "draft.txt"), []byte("not committed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	bare := filepath.Join(e.gitRoot, "me/new.git")
+	if how == "created" {
+		_, err = e.svc.CreateRepository(ctx, p.ID, "me/new")
+	} else {
+		if how == "empty" {
+			gitT(t, e.gitRoot, "init", "--quiet", "--bare", "--object-format=sha1", "-b", "main", bare)
+		}
+		_, err = e.svc.SetRepository(ctx, p.ID, "me/new")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if gitT(t, bare, "rev-parse", "main") != tip || gitT(t, repo, "rev-parse", "main") != tip {
+		t.Error("the finished work is not on both sides")
+	}
+	if gitT(t, open, "rev-parse", "HEAD") != mine {
+		t.Error("the commit of the open session")
+	}
+	if b, _ := os.ReadFile(filepath.Join(open, "draft.txt")); string(b) != "not committed\n" {
+		t.Error("the uncommitted file")
+	}
+	// Its commit is still known to be only here, and closing says so.
+	if st, err := e.svc.CheckoutStatus(ctx, p.ID, "open"); err != nil || st.Unpushed != 1 {
+		t.Errorf("%+v %v", st, err)
+	}
+	if err := e.svc.ReleaseCheckout(ctx, p.ID, "open"); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("closing would lose it: %v", err)
+	}
+	if err := e.svc.Push(ctx, p.ID, "open"); err != nil {
+		t.Fatal(err)
+	}
+	if branch := gitT(t, open, "branch", "--show-current"); gitT(t, bare, "rev-parse", branch) != mine {
+		t.Error("the branch is not on GitHub")
+	}
+	os.Remove(filepath.Join(open, "draft.txt"))
+	if _, err := e.svc.Deliver(ctx, p.ID, "open", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if gitT(t, bare, "rev-parse", "main") != mine {
+		t.Error("the open session cannot deliver to GitHub")
+	}
+	e.noTokenOnDisk()
+}
+
 // Finished work that only this server has is not hidden by a repository that
 // is behind: it is pushed, or the change is refused.
 func TestSetRepositoryBehind(t *testing.T) {

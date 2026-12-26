@@ -701,6 +701,9 @@ own, and the default branch is the repository's.
 | Method | Path | Body -> Response |
 |---|---|---|
 | PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
+| GET | `/projects/{id}/states?before=&limit=` | -> `[{"commit", "subject", "author", "at"}]`, the states the default branch was in, newest first. `before` continues after that commit |
+| GET | `/projects/{id}/states/{commit}` | what going back to it would do: `{"to", "tip", "undone": [state], "count", "files", "pull_request"}` (`core.GoingBack`) |
+| POST | `/projects/{id}/go-back` | `{"commit", "tip"}` -> `Delivery`. The files of `commit` as a new commit, or a pull request. `tip` is that of the look; 409 if the branch moved since |
 | PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name", "create"?: true}` -> `Project`. `create` makes a new private repository. Users who may not link existing ones get 403 without it. 409 if both sides have commits the other lacks. **Needs a fresh passkey confirmation** |
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |

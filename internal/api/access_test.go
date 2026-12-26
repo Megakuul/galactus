@@ -103,10 +103,13 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"project_id":"p1","text":"x"}`), 403)
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 403)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1/states", ""), 200)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"a","tip":"b"}`), 403)
 
 	// Use: work in it, on accounts that are also shared.
 	e.share(access.Project, "p1", map[string]access.Level{access.Everyone: access.Use})
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"a","tip":"b"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 200)
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 200)
 	if got := e.srv.access.SessionActor(context.Background(), "s-new"); got != bob.ID {

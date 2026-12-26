@@ -183,9 +183,18 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 	if err := begin(d); err != nil {
 		return none, err
 	}
+	return s.land(ctx, p, d, branch, remoteHead, tip)
+}
+
+// land puts d.Commit, a descendant of tip, onto the default branch d.Branch.
+// Everything about it was checked; not is a branch that must not be meant.
+func (s *Service) land(ctx context.Context, p *core.Project, d core.Delivery, not, remoteHead, tip string) (core.Delivery, error) {
+	none := core.Delivery{}
+	repo, def, sha, hasRemote := s.repoDir(*p), d.Branch, d.Commit, p.GitHubRepo != ""
+	ref, tracking := "refs/heads/"+def, "refs/remotes/origin/"+def
 	if hasRemote {
 		// Checked again right before the one command that writes it.
-		if err := checkDeliverTarget(ref, def, branch, remoteHead, hasRemote); err != nil {
+		if err := checkDeliverTarget(ref, def, not, remoteHead, hasRemote); err != nil {
 			return none, err
 		}
 		// No force flag, no lease, no "+": git refuses whatever is not a

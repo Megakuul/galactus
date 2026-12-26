@@ -1769,3 +1769,14 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   time of a command, its name, and stopping it with a line on its standard error.
 - **Not tried:** the real server at its limit. How often heavy work ran on it before
   was never recorded; counting begins with this version.
+
+## Going back to an earlier state (D171), linking a local project with work
+
+- `internal/project/goback_test.go`: with a stand-in for GitHub, in both object formats, for a
+  local project and one with pull requests: the files are those of the old state, the history
+  has everything, open sessions keep their work, a push in between stops it, forward again.
+- The dialog in headless Chromium against the demo server, wide and phone-sized.
+- `TestLinkLocalProjectWithWork`: a project that was only here, with four delivered commits and
+  an open session with a commit and an uncommitted file, linked to an empty repository, one
+  Galactus creates and an older copy. Nothing is lost and the session delivers to GitHub.
+- **Not tried:** both with the real GitHub.

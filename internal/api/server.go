@@ -100,9 +100,14 @@ type Deps struct {
 	// A nil one answers 501, and /meta lists no audiences.
 	UpdateProject func(ctx context.Context, id string, in core.UpdateProject) (core.Project, error)
 	// DeleteProject backs POST /projects/{id}/delete. Nil: 501.
-	DeleteProject        func(ctx context.Context, id string) (core.ProjectDeletion, error)
-	SetRepository        func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
-	CreateRepository     func(ctx context.Context, id, repo string) (core.Project, error) // the same with "create"
+	DeleteProject    func(ctx context.Context, id string) (core.ProjectDeletion, error)
+	SetRepository    func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
+	CreateRepository func(ctx context.Context, id, repo string) (core.Project, error) // the same with "create"
+	// The states of the default branch, what going back to one would do, and
+	// doing it (*project.Service). Nil: 501.
+	CodeStates           func(ctx context.Context, projectID, before string, limit int) ([]core.CodeState, error)
+	LookBack             func(ctx context.Context, projectID, commit string) (core.GoingBack, error)
+	GoBack               func(ctx context.Context, projectID, commit, tip string) (core.Delivery, error)
 	Audiences            func(ctx context.Context) ([]core.AudienceProfile, error)
 	AudienceInstructions func(ctx context.Context, projectID string) (core.AudienceProfile, string, error)
 	Audience             func(ctx context.Context, id string) (core.AudienceProfile, string, error)

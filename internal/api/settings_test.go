@@ -65,6 +65,23 @@ func TestSetRepository(t *testing.T) {
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 501)
 }
 
+func TestGoBack(t *testing.T) {
+	e := newEnv(t).login()
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/states?before=abc&limit=5", ""), 200); !strings.Contains(got, `"subject":"feat: one"`) {
+		t.Errorf("answer: %s", got)
+	}
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/states/abcdef0", ""), 200); !strings.Contains(got, `"count":3`) {
+		t.Errorf("answer: %s", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"abcdef0","tip":"old"}`), 409)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"abcdef0","tip":"t"}`), 200)
+	for _, c := range []string{`Projects.CodeStates p1 "abc" 5`, "Projects.LookBack p1 abcdef0", "Projects.GoBack p1 abcdef0 t"} {
+		if !e.rec.has(c) {
+			t.Errorf("%s is missing in:\n%s", c, e.rec.all())
+		}
+	}
+}
+
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries, s.deps.DeleteProject = nil, nil, nil, nil, nil, nil, nil, nil

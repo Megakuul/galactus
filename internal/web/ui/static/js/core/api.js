@@ -334,6 +334,12 @@ export const projects = {
   setRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo }),
   /** Creates it on GitHub, private and empty, and links the project to it; needs a fresh passkey confirmation. */
   createRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo, create: true }),
+  /** The states its default branch was in, newest first: [{commit, subject, author, at}]. `before` continues after that commit. */
+  states: (id, { before, limit } = {}, o) => get(`/projects/${e(id)}/states` + qs({ before, limit }), o),
+  /** What going back to a state would do: {to, tip, undone, count, files, pull_request}. */
+  lookBack: (id, commit, o) => get(`/projects/${e(id)}/states/${e(commit)}`, o),
+  /** Brings its files back as a new commit; `tip` is that of lookBack, 409 if the branch moved since. Resolves to the delivery. */
+  goBack: (id, commit, tip) => once(`/projects/${e(id)}/go-back`, { commit, tip }),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
