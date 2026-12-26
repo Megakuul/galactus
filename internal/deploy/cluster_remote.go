@@ -477,6 +477,9 @@ p=$(tar -C ` + shellQuote(srcDir) + ` -c -f - . | systemd-run --quiet --collect 
   -- /bin/sh -c ` + shellQuote(unprivilegedBuild) + ` build ` + shellQuote(pkg) + `)
 case "$p" in /nix/store/*) ;; *) echo "the build gave no store path" >&2; exit 1 ;; esac
 nix-store --realise "$p" --add-root "$R/"` + shellQuote(commit) + ` >/dev/null
+# On the disk before it counts: nix holds a path for good that a power cut left
+# with empty files, and then neither runs it nor builds it again.
+sync -f /nix/store || exit 1
 echo "GALACTUS_PACKAGE=$p"
 `
 	var out bytes.Buffer

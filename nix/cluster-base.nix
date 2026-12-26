@@ -108,7 +108,7 @@ in
           case "$(systemctl show -P ActiveState galactus-backup.service)" in activating | active) return 0 ;; esac
           pgrep -u root -x 'nix|nix-build|nix-store|restic' >/dev/null && return 0
           # Of root's processes only: a service may call its own what it likes.
-          pgrep -u root . | sed 's|.*|/proc/&/environ|' | xargs -r grep -qzs '^GALACTUS_DEPLOYMENT='
+          [ -n "$(pgrep -u root . | sed 's|.*|/proc/&/environ|' | xargs -r grep -lzs '^GALACTUS_DEPLOYMENT=')" ]
         }
         ssh_answers() { [ -n "$(ssh-keyscan -T 5 -p "$ssh_port" 127.0.0.1 2>/dev/null)" ]; }
         before_switch() {

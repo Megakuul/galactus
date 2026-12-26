@@ -852,6 +852,7 @@ echo "$*" >> '`+calls+`'
 	stub("systemd-run", `echo "$*" > '`+dir+`/build'; tar -t -f - > '`+dir+`/source'; cat '`+dir+`/built'`)
 	stub("readlink", `echo the same kernel`)
 	stub("nix-store", `ln -sfn "$2" "$4"`)
+	stub("sync", `echo "$*" >> '`+dir+`/synced'`)
 	stub("curl", "printf 404")
 	stub("journalctl", "echo it said this")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -1094,6 +1095,9 @@ echo "$*" >> '`+calls+`'
 		if !strings.Contains(string(args), want) {
 			t.Errorf("the build lacks %q:\n%s", want, args)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "synced")); err != nil {
+		t.Error("a power cut would leave the build broken")
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "source")); !strings.Contains(string(b), "flake.nix") {
 		t.Errorf("the source did not arrive: %q", b)
