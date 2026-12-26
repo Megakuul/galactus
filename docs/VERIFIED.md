@@ -1447,6 +1447,8 @@ The second review read what the first had not. How its fixes were tried:
   logged out. **Not run:** signing in to Antigravity in the console, and a real
   account's session across the hour after which its access is renewed.
 - **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
+- **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
+  the finished code of `internal/deploy` and `internal/clusteragent`. The first takes about 26 minutes there.
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
   got the file's name and "Permission denied", and its own port only. The same
