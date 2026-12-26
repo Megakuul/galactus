@@ -162,7 +162,7 @@ What the trials found and what was changed:
 | Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
 | How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
 | Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D161) |
-| Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
+| Secrets projects need for tests | **Still open.** There is no store for secrets of tests (those of deployed services: D162); `galactus run -e KEY=VALUE` passes values the agent already has |
 
 ## Console, ideas, sharing and Ask
 

@@ -162,7 +162,8 @@ your passkey.
 - **A new value** restarts the running services that get it, without a new
   deployment. Deleting one restarts them without it. Whether they are healthy
   with the new value is not checked: look at the service.
-- **A value** is kept exactly as entered, line breaks included, up to 64 KiB.
+- **A value** is kept exactly as entered, line breaks included, up to 64 KiB. Only spaces
+  around a value of one line, which slip in when copying, are dropped by the console.
   A project can have 100 in a cluster, 256 KiB together.
 - Names consist of letters, digits and `_`. `PORT`, `HOST`, `STATE_DIRECTORY` and
   names that begin with `GALACTUS_` are taken.
