@@ -145,11 +145,17 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 	}
 	var mine []core.Account // the accounts pictures may be made on
 	if req.Pictures {
-		start.Agent = core.AgentAntigravity // the only one that makes pictures
 		start.Pictures, start.PicturesRetry = true, req.Retry
 		var err error
-		if mine, err = ss.myAccounts(ctx, start.Agent); err != nil {
+		if mine, err = ss.pictureAccounts(ctx); err != nil {
 			writeCoreErr(w, err)
+			return
+		}
+		if start.Agent == "" {
+			start.Agent = pictureAgent(mine)
+		}
+		if start.Agent == core.AgentCodex && !slices.ContainsFunc(mine, func(a core.Account) bool { return a.Provider == core.AgentCodex }) {
+			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no Codex account this project may use makes pictures; ChatGPT's free plan has none")
 			return
 		}
 		q, about, err := ss.askedPictures(ctx, mine, mine)
@@ -171,6 +177,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}
 		if start.AccountID != "" {
 			start.AccountWhy = "picked by the user for the pictures"
+			start.Agent = mine[slices.IndexFunc(mine, func(a core.Account) bool { return a.ID == start.AccountID })].Provider
 		}
 	}
 	child, err := d.StartDelegate(ctx, ss.s.ID, start)
@@ -190,7 +197,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, core.ErrNoAccount) {
 			// The pool's text says when an account frees up.
-			if until := ss.picturesFrom(ctx); req.Pictures && !until.IsZero() {
+			if until := ss.picturesFrom(ctx, start.Agent); req.Pictures && !until.IsZero() {
 				writeJSON(w, wire.DelegateResult{Agent: string(start.Agent), Failed: "no account for the pictures: " + err.Error(), Until: until})
 				return
 			}
@@ -227,7 +234,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Pictures {
 		// Some may be made: the account that made them is named with them.
-		res.Failed, res.Until = failed, ss.picturesFrom(ctx)
+		res.Failed, res.Until = failed, ss.picturesFrom(ctx, start.Agent)
 		writeJSON(w, res)
 		return
 	}

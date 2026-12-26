@@ -66,6 +66,19 @@ func PlanSize(provider AgentKind, plan string) float64 {
 	return planSizes[provider][name]
 }
 
+// MakesPictures: the account's CLI has an image tool. Codex has none on
+// ChatGPT's free plan [RUN 0.179.0: the same prompt on Free and on Plus]. A
+// plan nobody has read yet counts as one that does.
+func (a Account) MakesPictures() bool {
+	switch a.Provider {
+	case AgentAntigravity:
+		return true
+	case AgentCodex:
+		return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(a.Info.Plan)), "chatgpt ") != "free"
+	}
+	return false
+}
+
 // KnownSize is the size of the account's plan: what the user set, else what
 // its plan is known to have, else 0.
 //

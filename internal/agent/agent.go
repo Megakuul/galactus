@@ -192,6 +192,10 @@ type PrivateDirs interface {
 	// ConversationFiles are the paths, relative to base, that hold the
 	// conversation ref.
 	ConversationFiles(ref string) []string
+	// PrivateSettings returns the directory of the account that holds
+	// everything of the CLI, base among it, and the file with the login in
+	// it, relative to that directory. A session gets a copy of its own.
+	PrivateSettings(account string) (root, login string)
 }
 
 // UsageCommand is implemented by adapters whose CLI reports the account's

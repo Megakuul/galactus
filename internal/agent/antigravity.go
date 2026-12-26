@@ -203,6 +203,13 @@ func (Antigravity) PrivateDirs(account string) (string, []string, map[string]str
 		}
 }
 
+// PrivateSettings: settings, hooks, MCP servers, plugins and rules are spread
+// over $HOME/.gemini. Google's refresh tokens work any number of times, so
+// each session renews the login for itself, in its copy.
+func (Antigravity) PrivateSettings(account string) (root, login string) {
+	return filepath.Join(account, ".gemini"), filepath.Join("antigravity-cli", "antigravity-oauth-token")
+}
+
 func (Antigravity) ConversationFiles(ref string) []string {
 	if !validUUID(ref) {
 		return nil

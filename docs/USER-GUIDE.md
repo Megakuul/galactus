@@ -861,12 +861,14 @@ session ends it. A session that itself runs on Antigravity is not told: a Claude
 or Codex account takes it over and has the pictures made, or you are asked where the
 project allows none (see [Sessions that stop too early](#sessions-that-stop-too-early)).
 
-This needs a connected Antigravity account that the project may use. Google
+This needs a connected Antigravity account that the project may use, or a Codex account
+with a paid ChatGPT plan (the free one makes no pictures in the CLI). Codex makes them when
+no Google account is signed in, when you pick its account, or when you ask for it. Google
 limits pictures separately from text, per account, and apart from the Gemini
 website: pictures can still work there when Antigravity refuses them. A refusal
 is remembered on the account until Google's reset and shown on its card; text
 work goes on. Galactus then asks you whether to go on with another of your
-Google accounts, because Google's staff say that switching by itself to get past
+accounts, because Google's staff say that switching by itself to get past
 a limit is not allowed and can get accounts suspended. After your answer only
 the missing pictures are made, and it holds for that session until the refused
 account makes pictures again. You can also type the answer; if it is not clear

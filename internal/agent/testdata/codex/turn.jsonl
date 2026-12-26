@@ -13,5 +13,8 @@
 {"type":"item.completed","item":{"id":"item_6","type":"mcp_tool_call","server":"galactus","tool":"nodes","arguments":{},"result":{"content":[{"type":"text","text":"[]"}],"structured_content":null},"error":null,"status":"completed"}}
 {"type":"item.completed","item":{"id":"item_7","type":"web_search","query":"go test flags","action":{"type":"search"}}}
 {"type":"item.completed","item":{"id":"item_2","type":"todo_list","items":[{"text":"read the code","completed":true},{"text":"fix the bug","completed":true}]}}
+{"type":"item.started","item":{"id":"item_9","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_10","type":"tool_call","tool":"image_generation"}}
+{"type":"item.completed","item":{"id":"item_10","type":"tool_call","tool":"image_generation"}}
 {"type":"item.completed","item":{"id":"item_8","type":"agent_message","text":"Fixed the bug and added a test."}}
 {"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"cache_write_input_tokens":0,"output_tokens":122,"reasoning_output_tokens":0}}

@@ -11,7 +11,6 @@ package session
 // login is copied, never renewed. It takes three small turns.
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -23,22 +22,6 @@ import (
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
-
-// plainTree hands out a repository without a commit.
-type plainTree struct{ *fakeProjects }
-
-func (p plainTree) Checkout(_ context.Context, _, sessionID string) (string, string, error) {
-	dir := p.dir(sessionID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", "", err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
-		return "", "", err
-	}
-	cmd := exec.Command("git", "init", "-q", "-b", "galactus/"+sessionID)
-	cmd.Dir = dir
-	return dir, "galactus/" + sessionID, cmd.Run()
-}
 
 // realCLI is a harness with one real CLI and the login of GALACTUS_REAL_HOME.
 func realCLI(t *testing.T) (*harness, core.AgentKind) {
@@ -180,5 +163,39 @@ func TestRealAside(t *testing.T) {
 	}
 	if err := h.m.CloseAside(t.Context(), s.ID, window); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestRealPicture: the real Codex changes a picture of the working tree the
+// way `galactus imagine --agent codex --ref` asks it to. It costs a picture.
+func TestRealPicture(t *testing.T) {
+	h, kind := realCLI(t)
+	picture, err := os.ReadFile(os.Getenv("GALACTUS_REAL_PICTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := h.start(core.StartSession{Agent: kind, Model: os.Getenv("GALACTUS_REAL_MODEL"), Pictures: true})
+	dir := h.projects.dir(s.ID)
+	if err := os.WriteFile(filepath.Join(dir, "pick.png"), picture, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.send(s.ID, "Generate 1 picture(s) with your image generation tool (generate_image, or image_gen in Codex).\n\nWhat they show:\nThe same picture with the circle in blue instead.\n\n"+
+		"Start from these pictures and pass them to the tool as input images:\n- "+dir+"/pick.png\n\n"+
+		"Codex keeps what its tool made below $CODEX_HOME/generated_images.\nCopy the result into the working tree as 1.png. Never draw a picture with code. End with one line that says what it shows.")
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(time.Second) {
+		if x, err := h.m.Get(t.Context(), s.ID); err != nil || x.State == core.SessionFailed || time.Now().After(deadline) {
+			t.Fatalf("%v\n%s", err, h.dump(s.ID))
+		} else if x.State == core.SessionIdle && h.count(s.ID, core.EventAssistant, "") > 0 {
+			break
+		}
+	}
+	made, err := os.ReadFile(filepath.Join(dir, "1.png"))
+	if err != nil || h.count(s.ID, core.EventToolUse, "image_generation") == 0 {
+		t.Fatalf("%v\n%s", err, h.dump(s.ID))
+	}
+	if to := os.Getenv("GALACTUS_REAL_MADE"); to != "" {
+		if err := os.WriteFile(to, made, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

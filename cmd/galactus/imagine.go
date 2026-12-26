@@ -36,9 +36,11 @@ const imagineUsage = `usage: galactus imagine [--n 3 | --variant TEXT...] [--asp
 
 Generates pictures and prints their paths, one per line. An Antigravity
 (Google) agent makes them with its image model (Nano Banana) in this
-working tree; that spends the usage of the user's Antigravity account and
-takes a minute or so per picture. The quota for pictures is small: make two or
-three directions, not six, and never one you do not need.
+working tree, or Codex (OpenAI) where the project has no Google account that
+is signed in, or with --agent codex (not on ChatGPT's free plan). That spends
+the usage of the user's account and takes a minute or so per picture. The
+quota for pictures is small: make two or three directions, not six, and never
+one you do not need.
 
 For work whose look matters and is not settled: a game, a 3D model, a scene,
 a page, a logo. Show a few directions, let the user pick, then build after the
@@ -147,7 +149,8 @@ missing. For --views, --material and --pose, and with --later for others, Galact
 remembers it and tells this session when to do that, also after your turn has
 ended; do not wait or poll. --forget takes that back.
 
-Google gives each account a quota for pictures, apart from the one for text.
+Google gives each account a quota for pictures, apart from the one for text;
+with Codex they count as usage of the ChatGPT plan.
 When it is used up, no other account is taken without the user: this command
 asks them which one to go on with, prints the ID of that question and exits 3.
 Once it is answered with an account: galactus imagine --resume DIR --question ID
@@ -157,7 +160,7 @@ pictures go to the account the user picked without --question.
 credits. Which account made or refused the pictures is on stderr, and how many
 pictures were taken from the quota: say so in your final message.
 
-Exit 69 when nothing could be made: no Antigravity account has pictures left or
+Exit 69 when nothing could be made: no account has pictures left or
 can work (with the time each one resets), or Google has no capacity. For
 directions to pick from, describe them in words then and ask with those. For a
 3D model, once the user has picked by words, order the picture of that direction
@@ -175,6 +178,7 @@ type picturePlan struct {
 	Variants  []string `json:"variants,omitempty"`
 	Refs      []string `json:"refs,omitempty"` // from the root of the working tree
 	Aspect    string   `json:"aspect,omitempty"`
+	Agent     string   `json:"agent,omitempty"` // that was asked for by name
 	Views     []string `json:"views,omitempty"`
 	Materials []string `json:"materials,omitempty"`
 	Poses     []pose   `json:"poses,omitempty"`
@@ -234,6 +238,7 @@ func (a *app) cmdImagine(args []string) int {
 	fs.Var(repeatFlag{&plan.Variants}, "variant", "`TEXT` that sets one picture apart, repeatable")
 	fs.Var(repeatFlag{&plan.Refs}, "ref", "a picture `PATH` in the working tree to start from, repeatable")
 	fs.StringVar(&plan.Aspect, "aspect", "", "aspect `RATIO`, e.g. 16:9, 1:1 or 9:16")
+	fs.StringVar(&plan.Agent, "agent", "", "`AGENT` that makes them: antigravity or codex (default: antigravity if it can)")
 	views := fs.String("views", "", "`VIEWS` of the object in --ref, up to 4 with commas, together in one picture: front,side,back,top")
 	fs.Var(repeatFlag{&plan.Materials}, "material", "a surface as \"`NAME: TEXT`\", made as a texture; repeatable, up to 8, four share one picture")
 	var poses []string
@@ -250,6 +255,9 @@ func (a *app) cmdImagine(args []string) int {
 	pos, code, done := fs.parse(args, true)
 	if done {
 		return code
+	}
+	if !slices.Contains([]string{"", string(core.AgentAntigravity), string(core.AgentCodex)}, plan.Agent) {
+		return fs.usageErr("--agent %s: antigravity and codex make pictures", plan.Agent)
 	}
 	if *timeout <= 0 {
 		return fs.usageErr("--timeout must be positive")
@@ -402,7 +410,7 @@ func (a *app) cmdImagine(args []string) int {
 		return fs.usageErr("%s has all %d pictures already", dir, plan.N)
 	case len(todo) > 0:
 		fmt.Fprintf(a.stderr, "galactus: %d picture(s) are being made; this takes some minutes\n", len(todo))
-		req := wire.DelegateRequest{Agent: string(core.AgentAntigravity), Prompt: imaginePrompt(plan, todo, filepath.ToSlash(dir)), Timeout: timeout.String(),
+		req := wire.DelegateRequest{Agent: plan.Agent, Prompt: imaginePrompt(plan, todo, root, filepath.ToSlash(dir)), Timeout: timeout.String(),
 			Pictures: true, Question: *question, Retry: *retry}
 		err = c.do(context.Background(), "POST", wire.PathDelegate, nil, req, &res)
 		if err == nil && res.Failed != "" {
@@ -419,7 +427,7 @@ func (a *app) cmdImagine(args []string) int {
 			return a.fail(err)
 		}
 		if res.Account != "" {
-			fmt.Fprintf(a.stderr, "galactus: %d picture(s) made by the Google account %q\n", n, res.Account)
+			fmt.Fprintf(a.stderr, "galactus: %d picture(s) made by the %s account %q\n", n, wire.PictureMaker(res.Agent), res.Account)
 		}
 		fmt.Fprintf(a.stderr, "galactus: %d picture(s) taken from the quota in this working tree so far\n", picturesTaken(root, abs))
 	}
@@ -451,12 +459,12 @@ func (a *app) cmdImagine(args []string) int {
 		case code != 0:
 			return code
 		case errors.As(err, &we) && we.Code == wire.CodeUnavailable:
-			fmt.Fprintf(a.stderr, "galactus imagine: %v\ngalactus: pictures need an Antigravity account the user has connected\n", err)
+			fmt.Fprintf(a.stderr, "galactus imagine: %v\ngalactus: pictures need an Antigravity or Codex account the user has connected\n", err)
 			return wire.ExitUnavailable
 		case err != nil:
 			return a.fail(err)
 		}
-		fmt.Fprintf(a.stderr, "galactus imagine: no picture was made%s. The agent said:\n%s\n", onAccount(res.Account), strings.TrimSpace(res.Text))
+		fmt.Fprintf(a.stderr, "galactus imagine: no picture was made%s. The agent said:\n%s\n", onAccount(res), strings.TrimSpace(res.Text))
 		return wire.ExitUnavailable
 	}
 	// What was finished before a limit or the timeout is still good.
@@ -614,33 +622,35 @@ func missing(made []string, n int) []int {
 	return out
 }
 
-func onAccount(name string) string {
-	if name == "" {
+func onAccount(res wire.DelegateResult) string {
+	if res.Account == "" {
 		return ""
 	}
-	return fmt.Sprintf(" on the Google account %q", name)
+	return fmt.Sprintf(" on the %s account %q", wire.PictureMaker(res.Agent), res.Account)
 }
 
 // picturesRefused says which account has no pictures left and how the others
 // stand, and asks the user whether to go on with one of them. It returns the
 // exit code: not answered yet, or unavailable when there is nothing to ask.
 func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, later bool) int {
-	r := res.Refused
+	r, maker := res.Refused, wire.PictureMaker(res.Agent)
 	without := ". D" + askInWords[1:]
 	if later {
 		without = "" // remindPictures says how to go on
 	}
 	when := func(until time.Time, guess bool) string {
 		if guess {
-			return "Google named no reset time; worth another try after " + until.UTC().Format("2006-01-02 15:04 MST")
+			return maker + " named no reset time; worth another try after " + until.UTC().Format("2006-01-02 15:04 MST")
 		}
 		return "resets " + until.UTC().Format("2006-01-02 15:04 MST")
 	}
-	fmt.Fprintf(a.stderr, "galactus imagine: the Google account %q has no pictures left (%s)\n", res.Account, when(r.Until, r.Guess))
+	fmt.Fprintf(a.stderr, "galactus imagine: the %s account %q has no pictures left (%s)\n", maker, res.Account, when(r.Until, r.Guess))
 	if r.Message != "" {
-		fmt.Fprintf(a.stderr, "Google said: %s\n", r.Message)
+		fmt.Fprintf(a.stderr, "%s said: %s\n", maker, r.Message)
 	}
-	fmt.Fprintln(a.stderr, "This is Antigravity's quota. The Gemini app and website have limits of their own, so pictures can still work there. Text work on the account goes on.")
+	if maker == "Google" {
+		fmt.Fprintln(a.stderr, "This is Antigravity's quota. The Gemini app and website have limits of their own, so pictures can still work there. Text work on the account goes on.")
+	}
 	var open []wire.PictureAccount
 	for _, x := range r.Accounts {
 		if x.Account == res.Account {
@@ -668,12 +678,12 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, la
 		return wire.ExitUnavailable
 	}
 	if len(open) == 0 {
-		fmt.Fprintf(a.stderr, "galactus: no other Google account this project may use has pictures left%s\n", without)
+		fmt.Fprintf(a.stderr, "galactus: no other account this project may use has pictures left%s\n", without)
 		return wire.ExitUnavailable
 	}
 	ask := wire.AskRequest{Recommended: wire.PicturesWithout,
 		Text:    r.Question,
-		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff say that changing accounts automatically to get past a limit is not allowed, so Galactus asks every time."}
+		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff and OpenAI's terms do not allow changing accounts automatically to get past a limit, so Galactus asks every time."}
 	for _, x := range open[:min(len(open), wire.MaxQuestionOptions-1)] {
 		ask.Options, ask.OptionNotes = append(ask.Options, x.Account), append(ask.OptionNotes, x.Plan)
 	}
@@ -689,10 +699,10 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, la
 	return wire.ExitNotAnswered
 }
 
-func imaginePrompt(plan picturePlan, todo []int, dir string) string {
+func imaginePrompt(plan picturePlan, todo []int, root, dir string) string {
 	var b strings.Builder
 	sheets := plan.sheets()
-	fmt.Fprintf(&b, "Generate %d picture(s) with your image generation tool (generate_image; if you only have an image-generator sub-agent, use that).\n\nWhat they show:\n%s\n", len(todo), plan.Prompt)
+	fmt.Fprintf(&b, "Generate %d picture(s) with your image generation tool (generate_image, or image_gen in Codex; if you only have an image-generator sub-agent, use that).\n\nWhat they show:\n%s\n", len(todo), plan.Prompt)
 	switch {
 	case len(sheets) > 0:
 		b.WriteString("\nThey are references for building and animating this as a 3D model. Exactly one picture for each of these numbers:\n")
@@ -718,9 +728,13 @@ func imaginePrompt(plan picturePlan, todo []int, dir string) string {
 		fmt.Fprintf(&b, "\nAspect ratio: %s.\n", plan.Aspect)
 	}
 	if len(plan.Refs) > 0 {
-		b.WriteString("\nStart from these pictures (paths from the root of the working tree) and pass them to the tool as input images:\n- " + strings.Join(plan.Refs, "\n- ") + "\n")
+		b.WriteString("\nStart from these pictures and pass them to the tool as input images:\n")
+		for _, r := range plan.Refs {
+			b.WriteString("- " + filepath.Join(root, r) + "\n")
+		}
 	}
 	fmt.Fprintf(&b, `
+Codex keeps what its tool made below $CODEX_HOME/generated_images.
 Copy each result into the directory %s (from the root of the working tree) and name it by its number and its real type: 1.jpg, 2.jpg and so on. Copy a picture as soon as it is made.
 Look at every picture. The quota for pictures is small: make one again, once, only if it is of no use for its purpose, not to improve it.
 Change nothing else in the working tree: no code, no documents, no commits. The project's notes on memory files do not apply to this task.

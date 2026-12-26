@@ -98,7 +98,7 @@ func TestImagine(t *testing.T) {
 		t.Errorf("no picture: exit %d %q %q", code, out, errOut)
 	}
 	p.err = fmt.Errorf("%w: none connected", core.ErrNoAccount)
-	if code, _, errOut := h.run(t, "imagine", "a tank"); code != wire.ExitUnavailable || !strings.Contains(errOut, "Antigravity account") {
+	if code, _, errOut := h.run(t, "imagine", "a tank"); code != wire.ExitUnavailable || !strings.Contains(errOut, "Antigravity or Codex account") {
 		t.Errorf("no account: exit %d %q", code, errOut)
 	}
 	for _, args := range [][]string{{}, {"-n", "7", "x"}, {"--out", "../elsewhere", "x"}, {"--ref", "/etc/hosts", "x"}} {

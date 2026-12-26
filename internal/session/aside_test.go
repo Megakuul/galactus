@@ -205,3 +205,21 @@ func TestImagesIn(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A run for pictures passes on the pictures its prompt lists, from the
+// working tree only.
+func TestPicturesInTree(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	for _, p := range []string{filepath.Join(dir, ".visuals", "1", "2.jpg"), filepath.Join(dir, "pick.png"), filepath.Join(outside, "x.png")} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := picturesInTree("Start from:\n- "+dir+"/.visuals/1/2.jpg\n- "+dir+"/pick.png\n- "+dir+"/../"+filepath.Base(outside)+"/x.png\n- "+dir+"/gone.png\nnot "+dir+"/pick.png\n", dir)
+	if want := []string{filepath.Join(dir, ".visuals", "1", "2.jpg"), filepath.Join(dir, "pick.png")}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

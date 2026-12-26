@@ -1058,3 +1058,19 @@ func execGit(args ...string) ([]byte, error) {
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	return cmd.CombinedOutput()
 }
+
+// plainTree hands out a repository without a commit.
+type plainTree struct{ *fakeProjects }
+
+func (p plainTree) Checkout(_ context.Context, _, sessionID string) (string, string, error) {
+	dir := p.dir(sessionID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		return "", "", err
+	}
+	cmd := exec.Command("git", "init", "-q", "-b", "galactus/"+sessionID)
+	cmd.Dir = dir
+	return dir, "galactus/" + sessionID, cmd.Run()
+}

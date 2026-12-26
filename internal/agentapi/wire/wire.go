@@ -569,6 +569,14 @@ type DelegateResult struct {
 	Refused *PictureRefusal `json:"refused,omitempty"`
 }
 
+// PictureMaker is the company behind an agent that makes pictures.
+func PictureMaker(agent string) string {
+	if agent == "codex" {
+		return "OpenAI"
+	}
+	return "Google"
+}
+
 // PathPictures: POST PicturesLater -> PicturesLaterResult.
 const PathPictures = "/v1/pictures"
 

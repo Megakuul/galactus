@@ -45,6 +45,29 @@ func (ss *session) myAccounts(ctx context.Context, kind core.AgentKind) ([]core.
 	}), nil
 }
 
+// pictureAccounts are those pictures can be made on, Google's first.
+func (ss *session) pictureAccounts(ctx context.Context) ([]core.Account, error) {
+	google, err := ss.myAccounts(ctx, core.AgentAntigravity)
+	if err != nil {
+		return nil, err
+	}
+	openai, err := ss.myAccounts(ctx, core.AgentCodex)
+	return slices.DeleteFunc(append(google, openai...), func(a core.Account) bool { return !a.MakesPictures() }), err
+}
+
+// pictureAgent makes the pictures when nobody chose: Antigravity, or Codex
+// where no Google account could. A Google account that is refused or at its
+// limit is no reason to change by itself: the user is asked, or it is waited.
+func pictureAgent(as []core.Account) core.AgentKind {
+	can := func(kind core.AgentKind) bool {
+		return slices.ContainsFunc(as, func(a core.Account) bool { return a.Provider == kind && !a.NeedsLogin })
+	}
+	if !can(core.AgentAntigravity) && can(core.AgentCodex) {
+		return core.AgentCodex
+	}
+	return core.AgentAntigravity
+}
+
 // accountLabel is what pictureChoices calls the account id.
 func accountLabel(as []core.Account, id string) string {
 	if i := slices.IndexFunc(as, func(a core.Account) bool { return a.ID == id }); i >= 0 {
@@ -62,8 +85,11 @@ func pictureChoices(as []core.Account) []string {
 		if name == "" {
 			name = a.ID
 		}
-		if r := []rune(name); len(r) > wire.MaxOptionLabel-5 {
-			name = string(r[:wire.MaxOptionLabel-5])
+		if r := []rune(name); len(r) > wire.MaxOptionLabel-15 {
+			name = string(r[:wire.MaxOptionLabel-15])
+		}
+		if a.Provider == core.AgentCodex {
+			name += " (Codex)"
 		}
 		out[i] = name
 		for n := 2; slices.Contains(out[:i], out[i]); n++ {
@@ -167,10 +193,10 @@ const askAgain = " Your answer was not clear to Galactus: please tap one."
 
 // pictureQuestion is what the user is asked about a refused account. It is
 // the same as long as the refusal lasts, and another for the next one.
-func pictureQuestion(label string, u core.Usage) string {
-	text := fmt.Sprintf("Google makes no more pictures on %q until %s.", label, u.PicturesUntil.UTC().Format("2 Jan 15:04 MST"))
+func pictureQuestion(kind core.AgentKind, label string, u core.Usage) string {
+	text := fmt.Sprintf("%s makes no more pictures on %q until %s.", wire.PictureMaker(string(kind)), label, u.PicturesUntil.UTC().Format("2 Jan 15:04 MST"))
 	if u.PicturesGuess {
-		text = fmt.Sprintf("Google refused more pictures on %q (%s) and did not say when it makes some again.", label, u.PicturesUntil.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
+		text = fmt.Sprintf("%s refused more pictures on %q (%s) and did not say when it makes some again.", wire.PictureMaker(string(kind)), label, u.PicturesUntil.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
 	}
 	return text + " Go on with another account?"
 }
@@ -182,7 +208,7 @@ func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as
 	texts := map[string]core.Account{}
 	for _, a := range refused {
 		if a.Usage.PicturesUntil.After(now) {
-			text := pictureQuestion(accountLabel(as, a.ID), a.Usage)
+			text := pictureQuestion(a.Provider, accountLabel(as, a.ID), a.Usage)
 			texts[text], texts[text+askAgain] = a, a
 		}
 	}
@@ -210,12 +236,12 @@ func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, mes
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	out := &wire.PictureRefusal{Until: refused.Usage.PicturesUntil, Guess: refused.Usage.PicturesGuess, Message: message}
-	as, err := ss.myAccounts(ctx, refused.Provider)
+	as, err := ss.pictureAccounts(ctx)
 	if err != nil {
 		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
 		return out
 	}
-	out.Question = pictureQuestion(accountLabel(as, refused.ID), refused.Usage)
+	out.Question = pictureQuestion(refused.Provider, accountLabel(as, refused.ID), refused.Usage)
 	if q, _, err := ss.askedPictures(ctx, []core.Account{refused}, as); err != nil {
 		slog.Warn("agentapi: looking for a question about pictures", "err", err)
 	} else if id, no := readPictureAnswer(q, as); q.Answered && id == "" && !no && !strings.HasSuffix(q.Text, askAgain) {
@@ -272,11 +298,12 @@ func (ss *session) recordPictures(ctx context.Context, a core.Account, limit *ag
 
 // picturesFrom is when the first of the accounts can make pictures again, zero
 // if one can now or nobody knows.
-func (ss *session) picturesFrom(ctx context.Context) time.Time {
+func (ss *session) picturesFrom(ctx context.Context, kind core.AgentKind) time.Time {
 	// The run may have ended because its time was up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	as, err := ss.myAccounts(ctx, core.AgentAntigravity)
+	as, err := ss.pictureAccounts(ctx)
+	as = slices.DeleteFunc(as, func(a core.Account) bool { return a.Provider != kind })
 	if err != nil {
 		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
 		return time.Time{}

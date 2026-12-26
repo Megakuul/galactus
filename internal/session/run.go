@@ -1056,6 +1056,11 @@ func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 	}
 	as := r.agentSession()
 	as.Images = imagesIn(prompt, r.uploadsDir())
+	r.mu.Lock()
+	if r.meta.Pictures { // it starts from pictures of the working tree
+		as.Images = append(as.Images, picturesInTree(prompt, r.dir)...)
+	}
+	r.mu.Unlock()
 	cmd, err := r.adapter.Headless(as, prompt)
 	if err != nil {
 		return nil, false, err

@@ -9,15 +9,49 @@ import (
 	"strings"
 )
 
+const (
+	// privateSettings is the session's copy of PrivateDirs.PrivateSettings,
+	// below its private directory.
+	privateSettings = "settings"
+	// privateFrom names the account the copy was made from, and
+	// privateLogin holds the login as it was copied last.
+	privateFrom  = "settings.from"
+	privateLogin = "settings.login"
+)
+
 // PreparePrivateDirs makes the directories below private that are mounted
-// over those of the account, and what they are mounted on. If private is new,
-// the conversation ref moves there from the account's directory, where it was
-// kept before. It returns the mounts as source and target.
-func PreparePrivateDirs(pd PrivateDirs, account, private, ref string) ([][2]string, error) {
+// over those of the account, and what they are mounted on: first a copy of all
+// the account's settings, then the directories for conversations. If private
+// is new, the conversation ref moves there from the account's directory, where
+// it was kept before. It returns the mounts as source and target, in order.
+func PreparePrivateDirs(pd PrivateDirs, account, private, ref string) (mounts [][2]string, err error) {
 	base, dirs, links := pd.PrivateDirs(account)
-	_, err := os.Stat(private)
-	fresh := errors.Is(err, os.ErrNotExist)
-	var mounts [][2]string
+	_, serr := os.Stat(private)
+	fresh := errors.Is(serr, os.ErrNotExist)
+	defer func() {
+		if err != nil && fresh { // half made, it must not pass for a session's
+			err = errors.Join(err, os.RemoveAll(private))
+		}
+	}()
+	root, login := pd.PrivateSettings(account)
+	inRoot, err := filepath.Rel(root, base)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	own := filepath.Join(private, privateSettings)
+	mounts = [][2]string{{own, root}}
+	if from, err := os.ReadFile(filepath.Join(private, privateFrom)); err != nil || string(from) != account {
+		if err := copySettings(root, own, login, inRoot, dirs, links); err != nil {
+			return nil, err
+		}
+		_ = os.Remove(filepath.Join(private, privateLogin))
+		if err := os.WriteFile(filepath.Join(private, privateFrom), []byte(account), 0o600); err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range dirs {
 		src, dst := filepath.Join(private, d), filepath.Join(base, d)
 		for _, p := range []string{src, dst} {
@@ -38,8 +72,7 @@ func PreparePrivateDirs(pd PrivateDirs, account, private, ref string) ([][2]stri
 	files := pd.ConversationFiles(ref)
 	for _, name := range files {
 		if err := copyTree(filepath.Join(base, name), filepath.Join(private, name)); err != nil {
-			// Not half a conversation, and tried again next time.
-			return nil, errors.Join(err, os.RemoveAll(private))
+			return nil, err // tried again next time
 		}
 	}
 	for _, name := range files {
@@ -48,6 +81,99 @@ func PreparePrivateDirs(pd PrivateDirs, account, private, ref string) ([][2]stri
 		}
 	}
 	return mounts, nil
+}
+
+// copySettings makes own a copy of root without the login and without what the
+// session has directories for. These are made as something to mount on.
+func copySettings(root, own, login, inRoot string, dirs []string, links map[string]string) error {
+	tmp := own + ".new"
+	if err := errors.Join(os.RemoveAll(tmp), os.MkdirAll(filepath.Join(tmp, inRoot), 0o700)); err != nil {
+		return err
+	}
+	skip := map[string]bool{login: true}
+	for _, d := range dirs {
+		skip[filepath.Join(inRoot, d)] = true
+	}
+	for name := range links {
+		skip[filepath.Join(inRoot, name)] = true
+	}
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		entries, err := os.ReadDir(filepath.Join(root, dir))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			name := filepath.Join(dir, e.Name())
+			switch {
+			case skip[name] || strings.HasPrefix(e.Name(), ".link-"):
+			case name == inRoot:
+				err = walk(name)
+			default:
+				err = copyTree(filepath.Join(root, name), filepath.Join(tmp, name))
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk("."); err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(tmp, inRoot, d), 0o700); err != nil {
+			return err
+		}
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(tmp, inRoot, name)); err != nil {
+			return err
+		}
+	}
+	return errors.Join(os.RemoveAll(own), os.Rename(tmp, own))
+}
+
+// SyncPrivateLogin gives the session's copy of the settings the account's
+// login when that has changed. In between the session's CLI renews its own.
+func SyncPrivateLogin(pd PrivateDirs, account, private string) error {
+	settings, login := pd.PrivateSettings(account)
+	data, err := os.ReadFile(filepath.Join(settings, login))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	last := filepath.Join(private, privateLogin)
+	if had, err := os.ReadFile(last); err == nil && bytes.Equal(had, data) {
+		return nil
+	}
+	// Through a root: the agent writes there and could have put a link where
+	// the login goes.
+	own, err := os.OpenRoot(filepath.Join(private, privateSettings))
+	if err != nil {
+		return err
+	}
+	defer own.Close()
+	if len(data) == 0 { // logged out
+		if err := own.Remove(login); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
+		if err := own.MkdirAll(filepath.Dir(login), 0o700); err != nil {
+			return err
+		}
+		tmp := login + ".new"
+		_ = own.Remove(tmp)
+		if err := own.WriteFile(tmp, data, 0o600); err != nil {
+			return err
+		}
+		if err := own.Rename(tmp, login); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(last, data, 0o600)
 }
 
 // replaceWithLink makes path a link to target. A file that is there is an

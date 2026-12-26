@@ -42,8 +42,8 @@ var credMu sync.Mutex
 func (r *run) prepareConfig() error {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
-		// The CLI needs the account's directory as it is (Antigravity: its
-		// credential store is not known well enough to carry files).
+		// The CLI needs the account's directory as it is (Antigravity: the
+		// sandbox mounts the session's own over it, agent.PrivateDirs).
 		r.configDir = r.account.ConfigDir
 		return os.MkdirAll(r.configDir, 0o700)
 	}
@@ -72,6 +72,13 @@ func (r *run) prepareConfig() error {
 func (r *run) syncCredentials() {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
+		if pd, ok := r.adapter.(agent.PrivateDirs); ok && r.m.sb.Enabled() {
+			credMu.Lock()
+			defer credMu.Unlock()
+			if err := agent.SyncPrivateLogin(pd, r.acct().ConfigDir, filepath.Join(r.base, "private")); err != nil {
+				r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
+			}
+		}
 		return
 	}
 	if _, err := r.m.accountCredential(pc, r.acct()); err != nil { // restores a backup
@@ -85,8 +92,9 @@ func (r *run) syncCredentials() {
 	}
 }
 
-// bindPrivateDirs has the CLI of a provider without private configuration
-// write its conversations below the session's directory (agent.PrivateDirs).
+// bindPrivateDirs gives the CLI of a provider without private configuration a
+// copy of the account's settings and has it write its conversations below the
+// session's directory (agent.PrivateDirs).
 // ref is the conversation it goes on with, if any. Without a sandbox there
 // are no mounts, and they stay in the account's directory.
 func (r *run) bindPrivateDirs(ref string) error {

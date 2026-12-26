@@ -1664,9 +1664,9 @@ the requests.
   9 seconds, while the session went on, with the word and "a red circle". The follow-up,
   which asked for a file, was refused with the reason. The session ended its turn as if nothing had been asked.
   Codex branched its conversation; Antigravity got Galactus's record.
-  It ran inside a delegate, where bubblewrap cannot be nested, so with the sandbox off:
-  that a side question *cannot* write is shown by `TestAsideOnlyLooks` with stand-in CLIs
-  and real bubblewrap, not by the real ones.
+  Run again in the real sandbox (bubblewrap, working tree read-only for the side
+  question), inside a delegate: the same answers after 3 and 8 seconds (Codex), 13 and 22
+  (Antigravity, on its private settings), and no file was written.
 - The hook that holds edits back until the brief is filed: both real CLIs were refused an
   edit, said why, and could edit after it.
 - Skills: the real Antigravity used one from `$HOME/.agents/skills`.
@@ -1712,3 +1712,20 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
   with what real firmware says. The real fleet names `thebeast` as "HP",
   "ProLiant ML350p Gen8"; the other machines follow with their helper's update.
+
+  with what real firmware says.
+
+## Pictures by Codex, and Antigravity's own settings (D169)
+
+- `TestRealPicture` on 2026-12-26: a real Codex session (0.179.0, `gpt-6-luna`, ChatGPT Plus)
+  in bubblewrap was given a red circle and made the same picture with a blue one, in 36
+  seconds, with its image tool. On a free account the same session had no such tool; such
+  accounts are not used for pictures (tests of `galactus imagine` and of the session).
+- `galactus imagine` with stand-ins: Codex by name, without a Google account that is
+  signed in, and as the user's pick after a refusal; never by itself after a refusal.
+- `TestAntigravitySettings` in real bubblewrap: what a session writes into its settings
+  reaches neither the account nor another session, and it keeps it over its turns. That a
+  new login of the account reaches the session is a test on files (`TestPrivateSettings`). The real Antigravity answered with such a copy (`TestRealAside`).
+- **Not run:** `galactus imagine --agent codex` in this installation, whose server is the
+  released version; a Codex account at its limit for pictures (its wording was never seen); an
+  Antigravity conversation on another Google account.
