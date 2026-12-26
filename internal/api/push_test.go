@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -290,7 +291,8 @@ func TestPushClientRefusesInternalAddresses(t *testing.T) {
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit <- struct{}{} }))
 	defer ts.Close()
 	client := newPushClient()
-	for _, u := range []string{ts.URL, "https://10.0.0.1/", "https://169.254.169.254/latest/meta-data/", "https://[::1]/", "https://localhost/"} {
+	for _, u := range []string{ts.URL, "https://10.0.0.1/", "https://169.254.169.254/latest/meta-data/", "https://[::1]/", "https://localhost/",
+		"https://100.64.0.1/", "https://[64:ff9b::a00:1]/", "https://[64:ff9b::7f00:1]/", "https://[2002:a00:1::1]/"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		req, _ := http.NewRequestWithContext(ctx, "POST", u, nil)
 		res, err := client.Do(req)
@@ -306,6 +308,21 @@ func TestPushClientRefusesInternalAddresses(t *testing.T) {
 	case <-hit:
 		t.Fatal("loopback server was reached")
 	default:
+	}
+}
+
+func TestPublicAddr(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"8.8.8.8": true, "2606:4700::1111": true, "::ffff:8.8.8.8": true, "100.63.255.255": true, "100.128.0.1": true,
+		// What a push service looks like from a network with IPv6 only.
+		"64:ff9b::808:808": true,
+		"100.64.0.1":       false, "100.127.255.254": false, "0.1.2.3": false, "192.0.0.8": false, "198.19.0.1": false, "255.255.255.255": false,
+		"::ffff:100.64.0.1": false, "64:ff9b::6440:1": false, "64:ff9b::a9fe:a9fe": false, "64:ff9b:1::a00:1": false,
+		"2002:7f00:1::": false, "2001::1": false, "fec0::1": false, "fd7a:115c:a1e0::1": false, "fe80::1%eth0": false, "::": false,
+	} {
+		if got := publicAddr(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s is public: %v, want %v", addr, got, want)
+		}
 	}
 }
 

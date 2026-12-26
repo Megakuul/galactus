@@ -246,6 +246,22 @@ func TestClusterGate(t *testing.T) {
 	status(t, ask("GET", own+"/", c, header(core.ClusterGateUpgrade, "websocket", "Origin", own)), http.StatusNoContent)
 	status(t, ask("CONNECT", own+"/", c, header("Origin", "https://open.apps.example")), http.StatusForbidden)
 
+	// It ends for who lost access to the project, and only for them.
+	enter := func(user string) func(*http.Request) {
+		t.Helper()
+		open, err := e.svc.OpenURL(core.WithActor(context.Background(), user), "shop", "login-"+user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := ask("GET", open, navigate())
+		status(t, res, http.StatusSeeOther)
+		return cookie(res.Cookies()[0])
+	}
+	bob, eve := enter("bob"), enter("eve")
+	e.svc.Withdraw(func(user string, p core.Preview) bool { return user != "bob" || p.ProjectID != "p1" })
+	status(t, ask("GET", own+"/", bob), http.StatusUnauthorized)
+	status(t, ask("GET", own+"/", eve), http.StatusNoContent)
+
 	// The one that is open needs nothing; the cookie of one opens no other.
 	status(t, ask("POST", "https://open.apps.example/hook", header("Sec-Fetch-Site", "cross-site")), http.StatusNoContent)
 	apps.mu.Lock()

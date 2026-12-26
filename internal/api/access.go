@@ -167,6 +167,12 @@ func ruleJob(want access.Level) rule {
 
 func ruleQuestion(want access.Level) rule {
 	return func(s *Server, r *http.Request, u access.User) error {
+		if want >= access.Use {
+			// An answer goes to the agent like a message.
+			if err := s.sandboxed(u); err != nil {
+				return err
+			}
+		}
 		if u.Everything() {
 			return nil
 		}
@@ -402,17 +408,27 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusConflict, "you cannot change your own role or disable yourself")
 		return
 	}
-	u, err := s.access.UpdateUser(r.Context(), id, in)
+	// Half of it must not be left when the browser goes away.
+	r = r.WithContext(context.WithoutCancel(r.Context()))
+	s.roles.Lock()
+	before, err := s.access.User(r.Context(), id)
+	var u access.User
+	if err == nil {
+		u, err = s.access.UpdateUser(r.Context(), id, in)
+	}
+	s.roles.Unlock()
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	if u.Disabled {
+	// What is open was let in under the old role. One who may do more now
+	// stays: nothing they have is too much.
+	if u.Disabled || u.Role.Below(before.Role) {
 		if err := s.auth.endUserSessions(r.Context(), u.ID, ""); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
-		if in.Disabled != nil {
+		if u.Disabled && in.Disabled != nil {
 			s.guard.Stop(r.Context(), u.ID)
 		}
 	}
@@ -633,13 +649,9 @@ func (s *Server) putShare(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := s.access.SetOwner(r.Context(), k, id, *in.Owner); err != nil {
-			s.writeErr(w, r, err)
-			return
-		}
 	}
-	if in.Grants != nil {
-		if err := s.access.SetGrants(r.Context(), k, id, in.Grants); err != nil {
+	if in.Owner != nil || in.Grants != nil {
+		if err := s.access.SetShare(r.Context(), k, id, in.Owner, in.Grants); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}

@@ -53,6 +53,9 @@ const (
 
 func (r Role) Valid() bool { return r.rank() > 0 }
 
+// Below reports whether r may do less than other.
+func (r Role) Below(other Role) bool { return r.rank() < other.rank() }
+
 // rank orders the roles, the one that may do most first; 0 is no role.
 func (r Role) rank() int {
 	switch r {
@@ -260,8 +263,8 @@ type Service struct {
 	kv  KV
 	now func() time.Time
 
-	// change makes reading a user and writing them back one step, so that a
-	// change of role and a block cannot overwrite each other.
+	// change makes reading a user or a share and writing it back one step, so
+	// that a change of role and a block cannot overwrite each other.
 	// It also guards redeeming an invitation.
 	change sync.Mutex
 
@@ -270,6 +273,26 @@ type Service struct {
 	users    map[string]User
 	shares   map[string]Share  // "kind/id"
 	sessions map[string]string // session ID -> user ID
+	onShares []func()
+}
+
+// OnShares calls f after every change of who owns something or whom it is
+// shared with. What was handed out under the old state, such as an open
+// connection, is f's to take back. The change waits for f, which must not make
+// one itself.
+func (s *Service) OnShares(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onShares = append(s.onShares, f)
+}
+
+func (s *Service) sharesChanged() {
+	s.mu.RLock()
+	fs := s.onShares
+	s.mu.RUnlock()
+	for _, f := range fs {
+		f()
+	}
 }
 
 func New(kv KV) *Service { return &Service{kv: kv, now: time.Now} }
@@ -724,6 +747,7 @@ func (s *Service) putShare(ctx context.Context, key string, sh Share) error {
 	s.mu.Lock()
 	s.shares[key] = sh
 	s.mu.Unlock()
+	s.sharesChanged()
 	return nil
 }
 
@@ -745,41 +769,55 @@ func (s *Service) Share(ctx context.Context, k Kind, id string) (Share, error) {
 
 // SetOwner records who owns a resource, keeping its grants.
 func (s *Service) SetOwner(ctx context.Context, k Kind, id, owner string) error {
-	sh, err := s.Share(ctx, k, id)
-	if err != nil {
-		return err
-	}
-	sh.Owner = owner
-	delete(sh.Grants, owner)
-	return s.putShare(ctx, shareKey(k, id), sh)
+	return s.SetShare(ctx, k, id, &owner, nil)
 }
 
-// SetGrants replaces whom a resource is shared with. Grantees must be users
-// or Everyone, levels Read or Use; accounts and nodes are only ever used.
+// SetGrants replaces whom a resource is shared with.
 func (s *Service) SetGrants(ctx context.Context, k Kind, id string, grants map[string]Level) error {
+	if grants == nil {
+		grants = map[string]Level{}
+	}
+	return s.SetShare(ctx, k, id, nil, grants)
+}
+
+// SetShare changes who owns a resource and whom it is shared with; nil leaves
+// either as it is. Both are one step, because an owner who hands it over and
+// is given a share of it at once has never lost it (OnShares). Grantees must
+// be users or Everyone, levels Read or Use; accounts and nodes are only ever
+// used.
+func (s *Service) SetShare(ctx context.Context, k Kind, id string, owner *string, grants map[string]Level) error {
+	// Two changes at once must not bring back what one of them took away.
+	s.change.Lock()
+	defer s.change.Unlock()
 	sh, err := s.Share(ctx, k, id)
 	if err != nil {
 		return err
 	}
-	next := map[string]Level{}
-	for g, l := range grants {
-		if l == None || g == sh.Owner {
-			continue
-		}
-		if l != Read && l != Use {
-			return fmt.Errorf("%w: a resource is shared for reading or for use", core.ErrInvalid)
-		}
-		if k != Project && l != Use {
-			return fmt.Errorf("%w: an %s is shared for use", core.ErrInvalid, k)
-		}
-		if g != Everyone {
-			if _, err := s.User(ctx, g); err != nil {
-				return fmt.Errorf("%w: unknown user %q", core.ErrInvalid, g)
-			}
-		}
-		next[g] = l
+	if owner != nil {
+		sh.Owner = *owner
+		delete(sh.Grants, *owner)
 	}
-	sh.Grants = next
+	if grants != nil {
+		next := map[string]Level{}
+		for g, l := range grants {
+			if l == None || g == sh.Owner {
+				continue
+			}
+			if l != Read && l != Use {
+				return fmt.Errorf("%w: a resource is shared for reading or for use", core.ErrInvalid)
+			}
+			if k != Project && l != Use {
+				return fmt.Errorf("%w: an %s is shared for use", core.ErrInvalid, k)
+			}
+			if g != Everyone {
+				if _, err := s.User(ctx, g); err != nil {
+					return fmt.Errorf("%w: unknown user %q", core.ErrInvalid, g)
+				}
+			}
+			next[g] = l
+		}
+		sh.Grants = next
+	}
 	return s.putShare(ctx, shareKey(k, id), sh)
 }
 
@@ -794,6 +832,7 @@ func (s *Service) Forget(ctx context.Context, k Kind, id string) error {
 	s.mu.Lock()
 	delete(s.shares, shareKey(k, id))
 	s.mu.Unlock()
+	s.sharesChanged()
 	return nil
 }
 

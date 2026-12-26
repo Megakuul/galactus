@@ -15,7 +15,7 @@ import * as sound from '../ui/sound.js';
 import * as ambience from '../ui/ambience.js';
 import { commits } from './commits.js';
 import { group, settingsPage } from './settings-page.js';
-import { pushState, enablePush, disablePush, openNotifications } from '../ui/notify.js';
+import { pushState, enablePush, disablePush, syncPush, openNotifications } from '../ui/notify.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, timeEl, segmented, toggle, setting, field, slider,
   skeleton, errorBox, note, section, toast, toastError, errMsg,
@@ -132,7 +132,7 @@ function passkeys(s) {
       return {
         body: [
           h('p', null, 'It can no longer be used to log in. The device or key it lives on may still list it; delete it there too.'),
-          note('Removing a passkey logs out every other device and browser. This one stays logged in.', { tone: 'warning', icon: 'alert' }),
+          note('Removing a passkey logs out every other device and browser and ends their notifications. This one stays logged in.', { tone: 'warning', icon: 'alert' }),
           h('p', { class: 'st-foot' }, 'You are first asked to confirm with a passkey, unless you did so in the last few minutes.'),
           err,
         ],
@@ -140,6 +140,9 @@ function passkeys(s) {
       };
     });
     if (!removed) return;
+    // The server ended the notifications to every browser it could not tell
+    // to be this one.
+    syncPush();
     keys = keys.filter((x) => x.id !== k.id);
     draw();
     toast('Passkey removed', { tone: 'ok' });

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/deploysetup"
 )
 
 // The routes in this file and in cluster.go reach servers that run the user's
@@ -134,8 +135,16 @@ func (s *Server) startDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A project that does not say what it runs gets a session that sees to
-	// it and deploys. The route is for administrators, who may drive agents.
-	out, err := s.deploySetup.Deploy(r.Context(), in)
+	// it and deploys. Who may not drive agents is told what is missing.
+	var out deploysetup.Result
+	var err error
+	if s.sandboxed(currentUser(r)) == nil {
+		out, err = s.deploySetup.Deploy(r.Context(), in)
+	} else {
+		var dep core.Deployment
+		dep, err = d.Deploy(r.Context(), in)
+		out.Deployment = &dep
+	}
 	if missing := (*core.MissingSecretsError)(nil); errors.As(err, &missing) {
 		// The console asks for them and deploys then.
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "missing_secrets": missing.Names})

@@ -153,11 +153,15 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 
 	// The same answer for a preview that is not the user's as for one that
 	// does not exist.
-	if pv, err := s.deps.Previews.Get(r.Context(), id); err != nil || s.previewLevel(r.Context(), sess.user, pv) < access.Read {
+	hidden := func() {
 		page(w, http.StatusNotFound, "There is no such preview, or it is not shared with you.", [2]string{"/", "Back to Galactus"})
+	}
+	pv, err := s.deps.Previews.Get(r.Context(), id)
+	if err != nil || s.previewLevel(r.Context(), sess.user, pv) < access.Read {
+		hidden()
 		return
 	}
-	target, err := s.gate.OpenURL(r.Context(), id, sess.hash)
+	target, err := s.gate.OpenURL(core.WithActor(r.Context(), sess.user.ID), id, sess.hash)
 	if err != nil {
 		if errors.Is(err, core.ErrNotFound) {
 			page(w, http.StatusNotFound, "This preview does not exist any more. Its job has ended or it was removed.",
@@ -165,6 +169,18 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 			return
 		}
 		s.writeErr(w, r, err)
+		return
+	}
+	// Asked again now that the token can be found by who takes access away:
+	// that may have happened in between.
+	if !s.auth.lives(r.Context(), sess) {
+		s.gate.RevokeLogin(sess.hash)
+		hidden()
+		return
+	}
+	if !s.maySeePreview(r.Context(), sess.user.ID, pv) {
+		s.withdraw()
+		hidden()
 		return
 	}
 	h.Set("Location", target)
