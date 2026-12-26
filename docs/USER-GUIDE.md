@@ -696,7 +696,9 @@ alone. The checks use allowance of the session's account.
 A question an agent only wrote in a message is filed by Galactus itself when no
 check comes soon (the account is at its limit) or when the agent calls itself done
 all the same. Where it is not clear whether something is a question, the agent is
-asked before the session counts as done. Where nobody can ask it (the checks or the
+asked before the session counts as done, up to three times. Galactus goes by the wording
+there, in English and German, and can miss an unusual one; every check tells the agent
+to file what you have to decide. Where nobody can ask it (the checks or the
 account are switched off), you get every question its last message contains; one
 without a question mark may be missed there, and the session then stays open for
 the longer time.

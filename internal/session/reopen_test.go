@@ -580,6 +580,10 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 			"I built both logos and shipped the page with A. Which of them stays is an open decision.",
 			"We still need a decision on which logo goes live. Both are in docs/logos.",
 			"I picked the font. Which logo goes live is still open.",
+			"I built both logos. I have not decided which one goes live.",
+			"Ich habe beide Logos gebaut. Ich habe noch nicht entschieden, welches live geht.",
+			"I picked the font, but which logo goes live is still to be decided.",
+			"I chose A for now, the final decision is still open.",
 			"Ich habe beide Logos gebaut. Welches live geht, muss noch entschieden werden.",
 		} {
 			t.Run(fmt.Sprint(c.name, i), func(t *testing.T) {
@@ -612,39 +616,32 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 	}
 }
 
-func TestOwnChoice(t *testing.T) {
-	for text, want := range map[string]bool{
-		"I picked the font. It fits.":                   true,
-		"We have finally decided on a timer.":           true,
-		"Ich habe die blaue Farbe gewählt.":             true,
-		"Entschieden habe ich mich für A.":              true,
-		"I built both. One is to be decided.":           false,
-		"I picked the font; you pick the logo.":         false,
-		"I decided nothing. The decision is still due.": false,
-		"I chose A for you to confirm.":                 false,
-	} {
-		if ownChoice(text) != want {
-			t.Errorf("%q: %v", text, !want)
-		}
-	}
-	for _, text := range []string{"Welches live geht, muss noch entschieden werden.", "Which one stays is still open.", "Das ist noch offen.", "The name is to be agreed."} {
+func TestOpenDecisionIsSeen(t *testing.T) {
+	for _, text := range []string{"Welches live geht, muss noch entschieden werden.", "Which one stays is still open.", "Das ist noch offen.",
+		"Die Wahl des Logos steht noch aus.", "The name is to be agreed.", "I have not decided which one goes live."} {
 		if !mayAsk(text) {
 			t.Errorf("%q says nothing is left to decide", text)
 		}
 	}
 }
 
-// What the agent answers about its own choice needs no further check.
-func TestOwnChoiceSettles(t *testing.T) {
+// An answer that speaks of choices again gets one more check, and is done once
+// it says nothing new.
+func TestAnswerSettles(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.followUps()
 	s := h.rested("say:There_you_pick_the_colour.")
 	h.finds("That described the page. I picked the font myself.\n\nRequirements: done")
-	h.follow(s.ID, core.SessionIdle)
-	h.waitState(s.ID, core.SessionIdle)
+	for range 4 {
+		h.follow(s.ID, core.SessionIdle)
+		h.waitState(s.ID, core.SessionIdle)
+	}
 	h.wantFollow(s.ID, core.FollowUpDone, "everything")
-	if n := h.checks(s.ID); n != 1 {
+	if n := h.checks(s.ID); n != 2 {
 		t.Errorf("%d checks", n)
+	}
+	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
+		t.Errorf("questions nobody asked: %+v", open)
 	}
 }
 

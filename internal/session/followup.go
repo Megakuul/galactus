@@ -101,13 +101,14 @@ type followRecord struct {
 
 // untold says how sure it is that a message asks something the agent was not
 // told about yet. One that was told, and still says it is done, has settled
-// what it was told, and nothing else. What it says about choices of its own
-// is then taken for its answer.
+// what it was told, and nothing else: whether a choice it speaks of is its own
+// or the user's cannot be told from the words, and one check too many costs
+// less than a decision nobody hears of. maxTells bounds them.
 func (rec *followRecord) untold(said string) asking {
 	most := askingNot
 	_, _, all := readAsked(said)
 	for _, p := range all {
-		if p.how > most && !slices.Contains(rec.Told, p.key) && (p.how > askingHint || rec.Tells == 0 || !ownChoice(p.key)) {
+		if p.how > most && !slices.Contains(rec.Told, p.key) {
 			most = p.how
 		}
 	}
@@ -294,7 +295,7 @@ var (
 	// once more, never enough to ask the user.
 	hint = regexp.MustCompile(`(?i)(^|[^\pL])(tell me|let me know (wh|how)|choos|chose|choice|pick|decid|decision|prefer|up to you|your call|approv|confirm|` +
 		`wait(ing)? for you|undecided|open (question|point|issue)|(still|remains?|left) open|to be (settled|agreed|clarified)|your (answer|input|feedback|word)|` +
-		`entsch(ei|ie)d|noch offen|offene (frage|punkt)|(zu|noch) klären|geklärt werden|deine (antwort|rückmeldung)|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
+		`entsch(ei|ie)d|noch offen|steht (noch )?aus|stehen (noch )?aus|offene (frage|punkt)|(zu|noch) klären|geklärt werden|deine (antwort|rückmeldung)|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
 )
 
 // asking is how sure it is that a message asks the user something.
@@ -315,25 +316,6 @@ const (
 	// agent's advice below it, or asks for a decision in so many words.
 	askingSure
 )
-
-var (
-	sentenceEnd = regexp.MustCompile(`[.!?;:]\s+|\n`)
-	// chose is a choice the agent says it made itself.
-	chose = regexp.MustCompile(`(?i)(^|[^\pL])((i|we)(['’]ve| have)?( \pL+)? (picked|chose|chosen|decided|confirmed|preferred|approved)|` +
-		`(ich|wir) habe?n?( \S+){0,6} (gewählt|ausgewählt|entschieden|bestätigt)|(gewählt|ausgewählt|entschieden|bestätigt) habe?n? (ich|wir))($|[^\pL])`)
-	toUser = regexp.MustCompile(`(?i)(^|[^\pL])(you|your|yours|users?|du|dir|dich|dein\pL*|sie|ihnen|ihre?|nutzer\pL*)($|[^\pL])`)
-)
-
-// ownChoice reports whether all a passage says of choosing is what the agent
-// chose itself.
-func ownChoice(text string) bool {
-	for _, sentence := range sentenceEnd.Split(text, -1) {
-		if hint.MatchString(sentence) && (!chose.MatchString(sentence) || toUser.MatchString(sentence)) {
-			return false
-		}
-	}
-	return true
-}
 
 // passage is a paragraph that may ask the user something.
 type passage struct {
