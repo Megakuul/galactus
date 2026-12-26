@@ -201,6 +201,10 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if delivered == nil {
 		return
 	}
+	plan := ss.passChecks(w, r, leaving{command: "galactus deploy " + c.Name, deploy: true, ref: req.Ref, unprepared: req.Unprepared})
+	if plan == nil {
+		return
+	}
 	defer ss.enter()()
 	// SkipBackup stays false: a session cannot deploy without the backup
 	// before it.
@@ -208,7 +212,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		ProjectID: ss.s.ProjectID,
 		SessionID: ss.s.ID,
 		Cluster:   c.ID,
-		Ref:       req.Ref,
+		Ref:       plan.commit, // what was looked at, also if a branch moved since
 		Address:   req.Address,
 	})
 	if err != nil {

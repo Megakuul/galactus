@@ -45,6 +45,8 @@ type DeliveryPlan struct {
 	Commit string
 	// Nothing: the default branch has the commit already.
 	Nothing bool
+	// Elsewhere: the working tree is on another commit.
+	Elsewhere bool
 	// Uncommitted counts the paths of the working tree that are not in it.
 	Uncommitted int
 	Checks      []ProjectCheck

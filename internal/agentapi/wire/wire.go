@@ -353,8 +353,9 @@ type DeployRequest struct {
 	// Address is the name of the project's address; empty keeps the
 	// one it has, or gives it one.
 	Address string `json:"address,omitempty"`
-	// Despite is that of PRRequest.
-	Despite string `json:"despite,omitempty"`
+	// Despite and Unprepared are those of PRRequest.
+	Despite    string   `json:"despite,omitempty"`
+	Unprepared []string `json:"unprepared,omitempty"`
 }
 
 // Outcomes of a deployment, a finer reading of its state.

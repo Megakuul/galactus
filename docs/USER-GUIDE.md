@@ -1451,11 +1451,12 @@ This project runs `just test` and `lint`, no `build`, and `web` only if it has a
   none is on. `"os": "linux"`, `"darwin"` or `"windows"` settles it.
 - One that fails stops the delivery, and the agent gets the end of its output. While no
   machine is on, the delivery waits. One may take an hour.
+- `galactus deploy` of work that is not on the default branch yet runs them as well.
 - An agent cannot deliver past a failed check. It can change the checks in the
   project's `galactus.json`, like any other file; the conversation then says what the
   delivery changed.
-- What you do yourself in the console, **Ship** in a session and going back to an
-  earlier state, does not run them. Sessions that write only the project memory do not either.
+- What you do yourself does not run them: **Ship** in a session, `/pr` on Discord,
+  deploying from the console and going back to an earlier state. Sessions that write only the project memory do not either.
 
 ## 12. Deployments
 

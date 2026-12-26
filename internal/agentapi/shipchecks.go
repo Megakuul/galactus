@@ -16,9 +16,9 @@ import (
 	"github.com/megakuul/galactus/internal/proto"
 )
 
-// The checks before a delivery (core.DeliveryCheck). `galactus ship` runs them
-// one after the other on machines, never here, and delivers only a commit
-// that passed. Like `galactus check` they go on when the agent's call is cut
+// The checks before a delivery (core.DeliveryCheck). `galactus ship`, and
+// `galactus deploy` of work that was not shipped, run them one after the other
+// on machines, never here, and let only a commit out that passed. Like `galactus check` they go on when the agent's call is cut
 // off, and the next call waits for the same run.
 
 const (
@@ -33,6 +33,7 @@ const (
 // what a delivery has to pass. Without it nothing is asked for.
 type planner interface {
 	PlanDelivery(ctx context.Context, projectID, checkoutID string) (core.DeliveryPlan, error)
+	PlanDeploy(ctx context.Context, projectID, checkoutID, ref string) (core.DeliveryPlan, error)
 }
 
 // teller (*session.Manager has it) shows a line in the session's conversation.
@@ -105,17 +106,34 @@ func (s *shipRun) progress() string {
 
 // shipPlan is what the checks of a delivery came to.
 type shipPlan struct {
+	commit  string
 	passed  []wire.ShipCheck
 	changed []string
 }
 
-// passChecks runs the project's checks for the work that is about to be
-// delivered. It returns nil after it answered the request itself: refused, or
-// still running.
-func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req wire.PRRequest) *shipPlan {
+// leaving is what goes out with which command.
+type leaving struct {
+	command string // as the agent runs it again
+	deploy  bool
+	ref     string // of a deployment
+	wait    int64  // milliseconds, 0 for the default
+	// unprepared: see core.JobRequest.
+	unprepared []string
+}
+
+// passChecks runs the project's checks for the work that is about to go out.
+// It returns nil after it answered the request itself: refused, or still
+// running.
+func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req leaving) *shipPlan {
 	pl, ok := ss.srv.deps.Projects.(planner)
 	if !ok {
-		return &shipPlan{}
+		return &shipPlan{commit: req.ref}
+	}
+	look := func(ref string) (core.DeliveryPlan, error) {
+		if req.deploy {
+			return pl.PlanDeploy(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ref)
+		}
+		return pl.PlanDelivery(r.Context(), ss.s.ProjectID, ss.s.Checkout())
 	}
 	refuse := func(code, format string, args ...any) *shipPlan {
 		status := http.StatusBadRequest
@@ -125,18 +143,21 @@ func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req wire.P
 		writeErr(w, status, code, fmt.Sprintf(format, args...))
 		return nil
 	}
-	plan, err := pl.PlanDelivery(r.Context(), ss.s.ProjectID, ss.s.Checkout())
+	plan, err := look(req.ref)
 	if err != nil {
 		writeCoreErr(w, err)
 		return nil
 	}
-	out := &shipPlan{changed: plan.Changed}
+	out := &shipPlan{commit: plan.Commit, changed: plan.Changed}
 	checks := slices.DeleteFunc(slices.Clone(plan.Checks), func(c core.ProjectCheck) bool { return !c.Applies })
 	if plan.Nothing || len(checks) == 0 {
 		return out
 	}
+	if plan.Elsewhere {
+		return refuse(wire.CodeBadRequest, "not deployed: commit %.12s is not on the default branch, so the checks of this project have to pass first, and they run on the working tree, which is on another commit. Check it out and deploy again, or ship it", plan.Commit)
+	}
 	if plan.Uncommitted > 0 {
-		return refuse(wire.CodeBadRequest, "not delivered: %d path(s) of the working tree are not committed, and the checks of this project run on the working tree. Commit what belongs to the work and remove or ignore the rest (git status), then ship again", plan.Uncommitted)
+		return refuse(wire.CodeBadRequest, "not delivered: %d path(s) of the working tree are not committed, and the checks of this project run on the working tree. Commit what belongs to the work and remove or ignore the rest (git status), then run `%s` again", plan.Uncommitted, req.command)
 	}
 	key := shipKey(plan.Commit, checks)
 	defer ss.enter()()
@@ -150,24 +171,24 @@ func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req wire.P
 		ctx, cancel := context.WithCancel(ss.ctx)
 		run = &shipRun{key: key, cancel: cancel, done: make(chan struct{}), now: "starting"}
 		ss.shipping = run
-		go ss.runShipChecks(ctx, run, checks, req.Unprepared)
+		go ss.runShipChecks(ctx, run, checks, req.unprepared)
 	}
 	ss.mu.Unlock()
 
 	wait := shipCheckWait
-	if req.WaitMS > 0 {
-		wait = min(time.Duration(req.WaitMS)*time.Millisecond, maxCheckWait)
+	if req.wait > 0 {
+		wait = min(time.Duration(req.wait)*time.Millisecond, maxCheckWait)
 	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
-	look := time.NewTicker(ss.srv.shipLook)
-	defer look.Stop()
+	tick := time.NewTicker(ss.srv.shipLook)
+	defer tick.Stop()
 	for !run.over() {
 		stalled, late := run.stalled(ss.srv.shipPatience), false
 		if !stalled {
 			select {
 			case <-run.done:
-			case <-look.C:
+			case <-tick.C:
 			case <-deadline.C:
 				late = true
 			case <-r.Context().Done():
@@ -177,9 +198,9 @@ func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req wire.P
 		switch {
 		case run.over():
 		case stalled:
-			return refuse(wire.CodeRunning, "not delivered yet: %s. The delivery waits for a machine; run `galactus ship` again to go on waiting, and do what does not depend on it meanwhile. If nothing else is left, say in your last message which machine is missing", run.progress())
+			return refuse(wire.CodeRunning, "not delivered yet: %s. It waits for a machine; run `%s` again to go on waiting, and do what does not depend on it meanwhile. If nothing else is left, say in your last message which machine is missing", run.progress(), req.command)
 		case late:
-			return refuse(wire.CodeRunning, "not delivered yet, the checks still run: %s. Run `galactus ship` again to wait for them; do not change the working tree meanwhile", run.progress())
+			return refuse(wire.CodeRunning, "not delivered yet, the checks still run: %s. Run `%s` again to wait for them; do not change the working tree meanwhile", run.progress(), req.command)
 		}
 	}
 	run.mu.Lock()
@@ -189,22 +210,22 @@ func (ss *session) passChecks(w http.ResponseWriter, r *http.Request, req wire.P
 	switch {
 	case err != nil:
 		if errors.Is(err, context.Canceled) {
-			return refuse(wire.CodeRunning, "not delivered: the checks were interrupted. Run `galactus ship` again")
+			return refuse(wire.CodeRunning, "not delivered: the checks were interrupted. Run `%s` again", req.command)
 		}
 		writeCoreErr(w, fmt.Errorf("not delivered: the checks could not run: %w", err))
 		return nil
 	case len(failed) > 0:
-		return refuse(wire.CodeBadRequest, "not delivered: %d of %d check(s) failed.\n\n%s\n\nFix the cause, commit, and ship again. Do not switch off or weaken a check to get through: they are the user's. If a check itself is wrong for this project, ask the user (galactus ask --no-wait)",
-			len(failed), len(checks), clipTail(strings.Join(failed, "\n\n"), allChecksTail))
+		return refuse(wire.CodeBadRequest, "not delivered: %d of %d check(s) failed.\n\n%s\n\nFix the cause, commit, and run `%s` again. Do not switch off or weaken a check to get through: they are the user's. If a check itself is wrong for this project, ask the user (galactus ask --no-wait)",
+			len(failed), len(checks), clipTail(strings.Join(failed, "\n\n"), allChecksTail), req.command)
 	}
 	// What passed must be what goes out.
-	now, err := pl.PlanDelivery(r.Context(), ss.s.ProjectID, ss.s.Checkout())
+	now, err := look(plan.Commit)
 	if err != nil {
 		writeCoreErr(w, err)
 		return nil
 	}
-	if shipKey(now.Commit, slices.DeleteFunc(slices.Clone(now.Checks), func(c core.ProjectCheck) bool { return !c.Applies })) != key || now.Uncommitted > 0 {
-		return refuse(wire.CodeBadRequest, "not delivered: the work changed while its checks ran. Ship again, and leave the working tree alone until it is done")
+	if shipKey(now.Commit, slices.DeleteFunc(slices.Clone(now.Checks), func(c core.ProjectCheck) bool { return !c.Applies })) != key || now.Uncommitted > 0 || now.Elsewhere {
+		return refuse(wire.CodeBadRequest, "not delivered: the work changed while its checks ran. Run `%s` again, and leave the working tree alone until it is done", req.command)
 	}
 	out.passed = passed
 	return out

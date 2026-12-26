@@ -27,6 +27,16 @@ func (p *planProjects) PlanDelivery(context.Context, string, string) (core.Deliv
 	return p.plan, nil
 }
 
+func (p *planProjects) PlanDeploy(_ context.Context, _, _, ref string) (core.DeliveryPlan, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	plan := p.plan
+	if ref != "" {
+		plan.Elsewhere, plan.Commit = ref != plan.Commit, ref
+	}
+	return plan, nil
+}
+
 func (p *planProjects) set(plan core.DeliveryPlan) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -218,5 +228,40 @@ func TestShipCheckRunsAgain(t *testing.T) {
 	}
 	if code, res, e := ship(wire.PRRequest{}); code != 200 || len(res.Checks) != 1 || n != 2 {
 		t.Fatalf("%d %+v %+v, %d runs", code, res, e, n)
+	}
+}
+
+// Deploying is another way out for work that was not shipped.
+func TestDeployRunsTheChecks(t *testing.T) {
+	f, pp, _ := shipFixture(t, workstation())
+	sock, _ := f.open(t, "s2", "p1")
+	c1, c2 := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	plan := core.DeliveryPlan{Commit: c1, Checks: []core.ProjectCheck{check("test", "x", "")}}
+	pp.set(plan)
+	bad := true
+	f.nodes.Script = func(j *agentapitest.Job) {
+		if bad {
+			j.Exit(1)
+		}
+	}
+	deploy := func(ref string) (int, string) {
+		code, e, raw := cl{sock}.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging", Ref: ref}), nil)
+		return code, e.Message + string(raw)
+	}
+	if code, msg := deploy(c1); code != 400 || !strings.Contains(msg, "1 of 1 check(s) failed") || !strings.Contains(msg, "galactus deploy staging") {
+		t.Fatalf("%d %s", code, msg)
+	}
+	if code, msg := deploy(c2); code != 400 || !strings.Contains(msg, "on another commit") {
+		t.Fatalf("a commit the working tree is not on: %d %s", code, msg)
+	}
+	bad = false
+	if code, msg := deploy(c1); code != 200 || len(f.nodes.AllJobs()) != 2 {
+		t.Fatalf("%d %s", code, msg)
+	}
+	// What was delivered passed then.
+	plan.Nothing = true
+	pp.set(plan)
+	if code, msg := deploy(c2); code != 200 || len(f.nodes.AllJobs()) != 2 {
+		t.Fatalf("%d %s", code, msg)
 	}
 }

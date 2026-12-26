@@ -151,7 +151,7 @@ var commandExits = map[string][]int{
 	"make3d":      {wire.ExitNotFound, wire.ExitConflict, wire.ExitUnavailable, wire.ExitForbidden},
 	"shrink3d":    {wire.ExitNotFound, wire.ExitConflict, wire.ExitNoCapacity, wire.ExitSIGINT, wire.ExitSIGTERM},
 	"clusters":    {wire.ExitUnavailable},
-	"deploy":      {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},
+	"deploy":      {wire.ExitNotFound, wire.ExitNotAnswered, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},
 	"deployments": {wire.ExitNotFound, wire.ExitUnavailable},
 	"deploy-logs": {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitDeployAttention, wire.ExitUnavailable, wire.ExitSIGINT},
 	"rollback":    {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},

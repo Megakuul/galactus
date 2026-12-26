@@ -689,6 +689,19 @@ func (a *app) cmdShip(args []string) int { return a.ship("ship", shipUsage, args
 // cmdPR keeps the name agents and older instructions use.
 func (a *app) cmdPR(args []string) int { return a.ship("pr", prUsage, args) }
 
+// unprepared are the platforms the project's checks would find no toolchain on.
+func (a *app) unprepared() []string {
+	cwd, err := a.getwd()
+	if err != nil {
+		return nil
+	}
+	root := gitRoot(cwd)
+	if root == "" {
+		return nil
+	}
+	return projectPlatforms(root).unprepared()
+}
+
 func (a *app) ship(name, usage string, args []string) int {
 	fs := a.flags(name, usage)
 	title := fs.String("title", "", "what is shipped, as a `TITLE` (required for a pull request)")
@@ -725,11 +738,7 @@ func (a *app) ship(name, usage string, args []string) int {
 		return code
 	}
 	req := wire.PRRequest{Title: *title, Body: *body, Despite: *despite, WaitMS: wait.Milliseconds()}
-	if cwd, err := os.Getwd(); err == nil {
-		if root := gitRoot(cwd); root != "" {
-			req.Unprepared = projectPlatforms(root).unprepared()
-		}
-	}
+	req.Unprepared = a.unprepared()
 	var res wire.ShipResult
 	if err := c.do(context.Background(), "POST", wire.PathShip, nil, req, &res); err != nil {
 		return a.fail(err)

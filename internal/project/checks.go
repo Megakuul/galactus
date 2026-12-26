@@ -101,12 +101,31 @@ func (s *Service) Checks(ctx context.Context, projectID string) ([]core.ProjectC
 // PlanDelivery says what the work of a checkout has to pass before Deliver. A
 // default branch that has moved is found here, before anything runs for long.
 func (s *Service) PlanDelivery(ctx context.Context, projectID, checkoutID string) (core.DeliveryPlan, error) {
+	return s.planDelivery(ctx, projectID, checkoutID, "")
+}
+
+// PlanDeploy says the same of a commit that a session deploys (ref as in
+// ResolveCommit). Nothing: it was delivered, and passed then.
+func (s *Service) PlanDeploy(ctx context.Context, projectID, checkoutID, ref string) (core.DeliveryPlan, error) {
+	_, commit, err := s.ResolveCommit(ctx, projectID, checkoutID, ref)
+	if err != nil {
+		return core.DeliveryPlan{}, err
+	}
+	return s.planDelivery(ctx, projectID, checkoutID, commit)
+}
+
+// planDelivery is about the tip of the checkout's branch, or about commit,
+// which is to be deployed.
+func (s *Service) planDelivery(ctx context.Context, projectID, checkoutID, commit string) (core.DeliveryPlan, error) {
 	var plan core.DeliveryPlan
 	size, err := s.WorkSize(ctx, projectID, checkoutID, "")
 	if err != nil {
 		return plan, err
 	}
 	plan.Commit, plan.Uncommitted = size.Head, size.Uncommitted
+	if commit != "" {
+		plan.Elsewhere, plan.Commit = commit != plan.Commit, commit
+	}
 	if plan.Commit == "" {
 		plan.Nothing = true
 		return plan, nil
@@ -138,7 +157,7 @@ func (s *Service) PlanDelivery(ctx context.Context, projectID, checkoutID string
 	if plan.Nothing, err = s.isAncestor(ctx, repo, plan.Commit, tip); err != nil || plan.Nothing {
 		return plan, err
 	}
-	if effectiveDelivery(p.Delivery) == core.DeliveryPush {
+	if commit == "" && effectiveDelivery(p.Delivery) == core.DeliveryPush {
 		if ff, err := s.isAncestor(ctx, repo, tip, plan.Commit); err != nil {
 			return plan, err
 		} else if !ff {

@@ -56,6 +56,16 @@ func TestPlanDelivery(t *testing.T) {
 	if list, err := e.svc.Checks(ctx, p.ID); err != nil || applying(list) != "go-test=go test ./...; web=npm test" {
 		t.Errorf("the default branch: %+v, %v", list, err)
 	}
+	old := gitT(t, dir, "rev-parse", "HEAD~1")
+	if plan, err = e.svc.PlanDeploy(ctx, p.ID, "sess0001", ""); err != nil || plan.Elsewhere || plan.Nothing || applying(plan.Checks) != "go-test=just test" {
+		t.Fatalf("deploying the tip: %+v, %v", plan, err)
+	}
+	if plan, err = e.svc.PlanDeploy(ctx, p.ID, "sess0001", old); err != nil || !plan.Elsewhere || plan.Nothing || plan.Commit != old || applying(plan.Checks) != "go-test=go test ./...; web=npm test" {
+		t.Fatalf("deploying another commit: %+v, %v", plan, err)
+	}
+	if plan, err = e.svc.PlanDeploy(ctx, p.ID, "sess0001", "main"); err != nil || !plan.Nothing {
+		t.Fatalf("deploying what was delivered: %+v, %v", plan, err)
+	}
 	commitIn(t, dir, "Broken", map[string]string{"galactus.json": `{"checks": {"x": {}}}`})
 	if _, err = e.svc.PlanDelivery(ctx, p.ID, "sess0001"); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "galactus.json") {
 		t.Fatal(err)

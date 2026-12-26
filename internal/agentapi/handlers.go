@@ -621,7 +621,7 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	m, ok := ss.checked().(memoryWriter)
 	memoryOnly := ok && m.MemoryOnly(r.Context(), ss.s.ID)
 	if !memoryOnly { // such a session delivers texts only
-		if plan = ss.passChecks(w, r, req); plan == nil {
+		if plan = ss.passChecks(w, r, leaving{command: "galactus ship", wait: req.WaitMS, unprepared: req.Unprepared}); plan == nil {
 			return
 		}
 	}
