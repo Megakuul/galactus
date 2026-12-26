@@ -1487,6 +1487,15 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   softer and more matt than in the picture, the road wheels are flatter, the mud and the trees plainer.
   The model as a GLB (39 MB, 530 000 triangles) was opened by itself in Blender and
   rendered from behind: complete, with its camouflage.
+- Real, 2026-12-26 02:09: Galactus woke the session after the reset, and `--resume` made
+  only the missing sheet: camouflage, track steel, mud and rubber, cut right (4 pictures in
+  all: two looks, the views, the materials). Put on the tank in place of the ones made by code,
+  with tints set anew, and rounds 4 and 5 of `galactus compare`, looked at: the mud
+  is mud with stones, the camouflage has the picture's colours, tracks and tyres are worn. The flat
+  road wheels were a mistake in the model, a lid over the dish, found only now. Still different: fewer
+  long scratches and less shine on the paint, simpler small parts on the turret,
+  plainer trees, no track marks behind the tank. The new GLB (36 MB, 530 000 triangles) was opened by
+  itself again and rendered from behind; mud on it is only a tint, since glTF cannot mix textures.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that

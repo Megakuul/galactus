@@ -33,9 +33,6 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 5. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
    of such a project (D167), but a session there that stopped too early still only asks.
    [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.
-6. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
-   built after its picture and its views, with textures made by code; the generated ones
-   wait for Google's quota for pictures and then replace them.
 
 ## What was seen working for real
 
