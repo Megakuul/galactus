@@ -28,6 +28,9 @@ taken back.
   `internal/api`, `internal/discord`, `internal/web/test/{render,sessions,notify}.test.mjs`.
 - The console in headless Chromium against the demo server: Home, badge and the filter under
   Agents agree, a limited session is not listed, writing to a closed session starts it.
+- The same again on the delivered version (2026-12-26, desktop and phone size), with one session
+  at rest made stuck by hand: its card names the reason and what to do, the counter equals
+  the cards, the filter lists the sessions with a question and the stuck one, no page errors.
 - Not run: the first sweep over the sessions that are open on the real server, and
   reopening with a real agent CLI.
 - Tests that start `bwrap` fail in the containers of the nodes (`Can't set hostname`), so the
