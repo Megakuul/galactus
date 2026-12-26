@@ -1371,3 +1371,16 @@ func TestDeleteIdea(t *testing.T) {
 		t.Errorf("%+v %v", l, err)
 	}
 }
+
+func TestCountJobs(t *testing.T) {
+	both(t, func(t *testing.T, s *Store) {
+		for i := range 4 {
+			if err := s.PutJob(ctx, core.Job{ID: fmt.Sprint("j", i), CreatedAt: ts(time.Duration(i) * time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, err := s.CountJobs(ctx, ts(time.Hour)); n != 3 || err != nil {
+			t.Fatalf("%d, %v", n, err)
+		}
+	})
+}

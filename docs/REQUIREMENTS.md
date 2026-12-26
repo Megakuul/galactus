@@ -565,8 +565,9 @@ project.
   and starts by itself; one always works; "Send now" does not wait (D170).
 - **Proof:** Eight sessions on 2 processors and 3.8 GB: some wait, all finish, and
   the console answers within a second.
-- **Built:** yes. **Stand-ins:** yes. **For real:** not yet: the numbers of the real
-  server are on its page and in `galactus doctor` once it runs this.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly, 2026-12-26: the real
+  server works out room for four, and a fifth waited; the room for each is still
+  assumed (REAL.md, row 60).
 
 ### R6.2 No session can do harm
 

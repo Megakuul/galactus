@@ -1190,6 +1190,8 @@ type Store interface {
 	GetJob(ctx context.Context, id string) (Job, error)
 	// ListJobs: newest first; sessionID "" = all; limit <= 0 = no limit.
 	ListJobs(ctx context.Context, sessionID string, limit int) ([]Job, error)
+	// CountJobs: how many were started since then.
+	CountJobs(ctx context.Context, since time.Time) (int, error)
 
 	PutQuestion(ctx context.Context, q Question) error
 	GetQuestion(ctx context.Context, id string) (Question, error)

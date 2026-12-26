@@ -727,13 +727,8 @@ func (m *Manager) ServerLoad(ctx context.Context) *core.ServerLoad {
 	slices.SortFunc(out.Programs, func(a, b core.HeavyProgram) int { return cmp.Or(b.Count-a.Count, strings.Compare(a.Name, b.Name)) })
 	out.Programs = out.Programs[:min(len(out.Programs), 8)]
 	if now.Sub(c.jobsAt) > 5*time.Minute {
-		if jobs, err := m.deps.Store.ListJobs(ctx, "", 5000); err == nil {
-			c.jobs, c.jobsAt = 0, now
-			for _, j := range jobs {
-				if now.Sub(j.CreatedAt) < loadDays*24*time.Hour {
-					c.jobs++
-				}
-			}
+		if n, err := m.deps.Store.CountJobs(ctx, now.Add(-loadDays*24*time.Hour)); err == nil {
+			c.jobs, c.jobsAt = n, now
 		}
 	}
 	out.Jobs = c.jobs

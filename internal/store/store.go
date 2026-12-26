@@ -65,7 +65,7 @@ type Store struct {
 
 	putNode, getNode, listNodes, deleteNode *sql.Stmt
 
-	putJob, getJob, listJobs, listJobsBySession *sql.Stmt
+	putJob, getJob, listJobs, listJobsBySession, countJobs *sql.Stmt
 
 	putQuestion, getQuestion                          *sql.Stmt
 	listQuestions, listQuestionsByProject             *sql.Stmt
@@ -375,6 +375,7 @@ func (s *Store) prepare() error {
 	s.getJob = p(r, "SELECT "+jobCols+" FROM jobs WHERE id = ?")
 	s.listJobs = p(r, "SELECT "+jobCols+" FROM jobs ORDER BY created_at DESC, id DESC LIMIT ?")
 	s.listJobsBySession = p(r, "SELECT "+jobCols+" FROM jobs WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+	s.countJobs = p(r, "SELECT count(*) FROM jobs WHERE created_at >= ?")
 
 	s.putQuestion = p(w, upsert("questions", questionCols))
 	s.getQuestion = p(r, "SELECT "+questionCols+" FROM questions WHERE id = ?")
@@ -1064,6 +1065,17 @@ func (s *Store) ListJobs(ctx context.Context, sessionID string, limit int) ([]co
 		return collect(ctx, s.listJobs, scanJob, limit)
 	}
 	return collect(ctx, s.listJobsBySession, scanJob, sessionID, limit)
+}
+
+// CountJobs returns how many jobs were started at or after since.
+func (s *Store) CountJobs(ctx context.Context, since time.Time) (int, error) {
+	t, err := encTime(since)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = s.countJobs.QueryRowContext(ctx, t).Scan(&n)
+	return n, err
 }
 
 // ---------------------------------------------------------------- questions

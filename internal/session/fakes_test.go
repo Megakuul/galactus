@@ -131,6 +131,18 @@ func (s *memStore) ListJobs(_ context.Context, sessionID string, _ int) ([]core.
 	return out, nil
 }
 
+func (s *memStore) CountJobs(_ context.Context, since time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, j := range s.jobs {
+		if !j.CreatedAt.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (s *memStore) ListQuestions(context.Context, string, bool) ([]core.Question, error) {
 	return s.questions(), nil
 }
