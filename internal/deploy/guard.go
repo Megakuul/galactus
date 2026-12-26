@@ -220,7 +220,8 @@ func (s *Service) agentConfig(m clusterMachine, ms []clusterMachine, svcs []clus
 		if g.Standby == m.ID {
 			then := slices.Clone(svcs)
 			then[i].MachineID, then[i].StorePath = m.ID, g.StorePath
-			a.Unit, a.StorePath = serviceUnit(then[i], m, ms, then), g.StorePath
+			a.Env = s.secretEnv(v)
+			a.Unit, a.StorePath = serviceUnit(then[i], m, ms, then, a.Env != ""), g.StorePath
 		}
 		c.Services = append(c.Services, a)
 	}

@@ -900,7 +900,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   backup, or wait for you. No service ever runs twice on the same data. A server that comes back
   starts nothing old. Records at Cloudflare or Hetzner follow by themselves once
   you gave a token. The console says for every service what would happen if
-  its server died now (D162, [cluster.md](cluster.md#when-a-server-dies)).
+  its server died now (D163, [cluster.md](cluster.md#when-a-server-dies)).
 - **Proof:** Switch off Galactus and then one of three servers: within minutes every address
   answers again, with the data. Switch both on: nothing runs twice.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers that lose power, come back and are
@@ -925,10 +925,12 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Behaves:** Choose where and under which name; a session adds what the
   project lacks and deploys (D103, D114).
 - **Proof:** A project without `galactus.json` is live after one click.
-- **Built:** partly. **Stand-ins:** yes. **For real:** a real project is
-  deployed; whether that way is not recorded.
-- **Note:** There is no place for secrets, so an app that needs an API key
-  cannot be deployed that way. Open.
+- **Secrets:** API keys and passwords are entered in the console per project and
+  cluster (D162). A deployment that lacks one asks for it and goes on. Sessions,
+  the repository and logs do not get the value.
+- **Built:** yes. **Stand-ins:** yes, secrets also on virtual servers. **For real:** a real project is
+  deployed; whether that way is not recorded. No secret was used there yet.
+- **Note:** The app has the value and can send it away; Galactus cannot prevent that.
 
 ### R10.10 A domain per cluster
 

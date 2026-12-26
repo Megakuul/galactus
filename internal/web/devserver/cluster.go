@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +69,11 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	}
 	old := service(hetzer, "svc-home-metrics", "homelab-infra", "metrics", "node-1", "77d0c2e91a4b", 20004, core.ClusterServiceSpec{MemoryMB: 256, Persistent: true})
 	s.clusters[hetzer].Leftovers = []core.ClusterLeftover{{ClusterService: old, RemovedAt: ago(4 * day)}}
+	s.clusters[hetzer].Secrets = []core.ProjectSecret{
+		{ProjectID: "orbit-notes", Name: "SMTP_PASSWORD", SetAt: ago(6 * day)},
+		{ProjectID: "orbit-notes", Name: "STRIPE_KEY", SetAt: ago(2 * day)},
+		{ProjectID: "pathtracer", Name: "MAPS_API_KEY", Missing: true},
+	}
 	defer s.seedCertificates(ago)
 	s.clusters[staging] = &core.ClusterView{
 		Cluster:  core.Cluster{ID: staging, Name: "staging", Domain: stagingDomain, CreatedAt: ago(10 * day)},
@@ -78,6 +84,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			service(staging, "svc-stage-viewer", "pathtracer", "viewer", "stage-1", "c8e2f1a09b34", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"viewer.example.org"}}),
 		},
 		Leftovers: []core.ClusterLeftover{},
+		Secrets:   []core.ProjectSecret{},
 	}
 }
 
@@ -353,6 +360,8 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 	return out
 }
 
+var secretRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 	cluster := func(r *http.Request) (*core.ClusterView, error) {
 		if c := s.clusters[r.PathValue("id")]; c != nil {
@@ -395,7 +404,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			return nil, err
 		}
 		c := &core.ClusterView{Cluster: core.Cluster{ID: core.NewID(), Name: n, CreatedAt: time.Now().UTC()},
-			Machines: []core.ClusterMachine{}, Services: []core.ClusterService{}, Leftovers: []core.ClusterLeftover{}}
+			Machines: []core.ClusterMachine{}, Services: []core.ClusterService{}, Leftovers: []core.ClusterLeftover{}, Secrets: []core.ProjectSecret{}}
 		s.clusters[c.ID] = c
 		s.addAudit(c.ID, "", "", "create cluster", n, "created", c.CreatedAt)
 		s.publishClusters()
@@ -452,6 +461,64 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		c.Domain = in.Domain
 		s.publishClusters()
 		return c.Cluster, nil
+	})
+	api("PUT /clusters/{id}/projects/{project}/secrets", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		var in struct {
+			Values map[string]string `json:"values"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		project := r.PathValue("project")
+		if s.projects[project] == nil {
+			return nil, notFound("project")
+		}
+		now := time.Now().UTC()
+		for name, value := range in.Values {
+			if !secretRE.MatchString(name) || strings.TrimSpace(value) == "" {
+				return nil, invalid("%q needs the name of an environment variable and a value", name)
+			}
+		}
+		if len(in.Values) == 0 {
+			return nil, invalid("no secret was given")
+		}
+		// As on the server, the values go nowhere from here.
+		c.Secrets = slices.DeleteFunc(slices.Clone(c.Secrets), func(x core.ProjectSecret) bool {
+			_, again := in.Values[x.Name]
+			return x.ProjectID == project && again
+		})
+		for name := range in.Values {
+			c.Secrets = append(c.Secrets, core.ProjectSecret{ProjectID: project, Name: name, SetAt: now})
+			s.addAudit(c.ID, project, "", "set secret", name, "set", now)
+		}
+		s.publishClusters()
+		return empty{}, nil
+	})
+	api("DELETE /clusters/{id}/projects/{project}/secrets/{name}", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(c.Secrets, func(x core.ProjectSecret) bool {
+			return x.ProjectID == r.PathValue("project") && x.Name == r.PathValue("name")
+		})
+		if i < 0 {
+			return nil, notFound("secret")
+		}
+		s.addAudit(c.ID, r.PathValue("project"), "", "delete secret", r.PathValue("name"), "deleted", time.Now())
+		c.Secrets = slices.Delete(slices.Clone(c.Secrets), i, i+1)
+		s.publishClusters()
+		return empty{}, nil
 	})
 	api("DELETE /clusters/{id}", func(r *http.Request) (any, error) {
 		c, err := cluster(r)

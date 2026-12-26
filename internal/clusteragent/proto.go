@@ -81,6 +81,9 @@ type Service struct {
 	// Unit is what the standby runs then, StorePath the package it names.
 	Unit      string `json:"unit,omitempty"`
 	StorePath string `json:"store_path,omitempty"`
+	// Env has the secrets of the service, as systemd reads them, for the
+	// standby alone: while the control plane is away nobody else has them.
+	Env string `json:"env,omitempty"`
 }
 
 func (s Service) after(t Timing) time.Duration {

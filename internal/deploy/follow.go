@@ -165,6 +165,8 @@ func (s *Service) followIn(ctx context.Context, h hold, tip source, runs string,
 	switch {
 	case i == 0 && all[0].Unreachable && s.now().Sub(all[0].EndedAt) > followAgain && s.allAnswer(ctx, h.clusterID):
 		// Nothing was wrong with the version.
+	case i == 0 && len(all[0].Lacks) > 0 && s.hasSecrets(h, all[0].Lacks):
+		// The user has entered what it waited for.
 	case i >= 0:
 		seenTo()
 		return
@@ -224,8 +226,13 @@ func (s *Service) refused(h hold, commit string, err error) {
 	rec := &record{Kind: kindDeploy, Deployment: core.Deployment{
 		ID: core.NewID(), ProjectID: h.projectID, ClusterID: h.clusterID, Commit: commit, Automatic: true,
 		State: core.DeployFailed, Outcome: outcomeUnchanged, URL: s.projectURL(h.projectID, h.clusterID),
-		Error: err.Error(), StartedAt: now, EndedAt: now,
+		StartedAt: now, EndedAt: now,
 	}}
+	if missing := (*core.MissingSecretsError)(nil); errors.As(err, &missing) {
+		missing.Waits = true
+		rec.Lacks = missing.Names
+	}
+	rec.Error = err.Error()
 	s.appendLog(rec.ID, fmt.Sprintf("the default branch moved to %.12s, which cannot be deployed", commit))
 	s.appendLog(rec.ID, "FAILED: "+rec.Error)
 	s.save(rec)

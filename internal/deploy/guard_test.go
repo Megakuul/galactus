@@ -69,7 +69,7 @@ func newAgentWorld(t *testing.T, hosts ...string) *agentWorld {
 	for _, h := range hosts {
 		root := filepath.Join(t.TempDir(), h)
 		a := &fakeAgent{w: w, host: h, runs: map[string]bool{}, dirs: clusteragent.Dirs{Agent: root + "/agent", Run: root + "/run", Units: root + "/units",
-			State: root + "/state", Proxy: root + "/Caddyfile", Backups: root + "/backups", Root: root}}
+			State: root + "/state", Proxy: root + "/Caddyfile", Backups: root + "/backups", Secrets: root + "/secrets", Root: root}}
 		for _, d := range []string{a.dirs.Units, a.dirs.State} {
 			if err := os.MkdirAll(d, 0o755); err != nil {
 				t.Fatal(err)
@@ -289,6 +289,19 @@ func (a *fakeAgent) sync(spec syncSpec) map[string]unitStatus {
 			_ = os.RemoveAll(u + ".d")
 		}
 	}
+	_ = os.MkdirAll(a.dirs.Secrets, 0o700)
+	files, _ := filepath.Glob(a.dirs.Secrets + "/*.env")
+	for _, f := range files {
+		id := strings.TrimSuffix(filepath.Base(f), ".env")
+		b, _ := os.ReadFile(filepath.Join(a.dirs.Agent, "taken", id))
+		taken, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if spec.Secrets[id] == "" && taken <= spec.Known[id] {
+			_ = os.Remove(f)
+		}
+	}
+	for id, env := range spec.Secrets {
+		_ = os.WriteFile(filepath.Join(a.dirs.Secrets, id+".env"), []byte(env), 0o600)
+	}
 	st := map[string]unitStatus{}
 	for id, unit := range spec.Units {
 		old, _ := os.ReadFile(a.unit(id))
@@ -365,6 +378,24 @@ func TestGuardWithoutGalactus(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	to := w.hostOf(w.lost("db").MachineID)
+	// A new secret is with the one that would go on, and with nobody else.
+	w.enter("proj1", map[string]string{"STRIPE_KEY": "sk live"})
+	knows := func(h string) bool {
+		b, _ := os.ReadFile(filepath.Join(w.rem.agents[h].dirs.Agent, "config.json"))
+		var c clusteragent.Config
+		_ = json.Unmarshal(b, &c)
+		return slices.ContainsFunc(c.Services, func(s clusteragent.Service) bool {
+			return s.ID == db.ID && strings.Contains(s.Env, "sk live") && strings.Contains(s.Unit, "EnvironmentFile=")
+		})
+	}
+	eventually(t, "the secret is there", func() bool { return knows(to) })
+	for h := range w.rem.agents {
+		if h != to && knows(h) {
+			t.Errorf("%s has the secrets of db for nothing", h)
+		}
+	}
+	secrets := filepath.Join(w.rem.agents[to].dirs.Secrets, db.ID+".env")
+	w.isReady(t)
 	w.svc.Close()
 	eventually(t, "db writes", func() bool { return w.rem.agents[on].count(db.ID) > 5 })
 	w.rem.agents[on].crash()
@@ -372,6 +403,11 @@ func TestGuardWithoutGalactus(t *testing.T) {
 	eventually(t, "db goes on", func() bool { return w.runsOn(db.ID) == to && w.runsOn(web.ID) != "" })
 	if got := w.rem.agents[to].count(db.ID); got == 0 || got > had+1000 {
 		t.Errorf("it goes on with %d of %d", got, had)
+	}
+	if b, err := os.ReadFile(secrets); string(b) != "STRIPE_KEY=\"sk live\"\n" {
+		t.Errorf("it runs without its secrets: %q %v", b, err)
+	} else if fi, err := os.Stat(secrets); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("others can read them: %v %v", fi.Mode(), err)
 	}
 	w.rem.agents[on].boot()
 	time.Sleep(time.Second)
@@ -389,6 +425,9 @@ func TestGuardWithoutGalactus(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(w.rem.agents[to].unit(db.ID)); string(now) != string(unit) {
 		t.Errorf("the unit changed, which restarts it:\n%s\n%s", unit, now)
+	}
+	if b, _ := os.ReadFile(secrets); len(b) == 0 {
+		t.Error("its secrets are gone")
 	}
 	eventually(t, "backups follow", func() bool { return w.scheduled(to, db.ID) })
 	w.isReady(t)

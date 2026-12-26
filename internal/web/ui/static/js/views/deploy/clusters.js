@@ -16,6 +16,8 @@ import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, ro
 import { openAudit } from './audit.js';
 import { dnsSection } from './dns.js';
 import { domainList } from './domains.js';
+import { openSecrets } from './secrets.js';
+import { missingSecrets, secretsOf, secretsOnly } from '../../lib/secrets.js';
 
 const MB = 1024 * 1024;
 const mem = (mb) => fmtBytes(mb * MB);
@@ -427,14 +429,21 @@ function projectCard(ctx, clusterID) {
   const meta = h('div', { class: 'dp-dep-meta' });
   const rows = h('div', { class: 'dp-deps' });
   let id = '';
+  const secrets = button('Secrets', { icon: 'key', onclick: () => openSecrets({ projectID: id, clusterID }) });
   const roll = button('Roll back', { icon: 'history', onclick: () => rollback(ctx, id, data.clusters.get(clusterID)) });
   const el = h('article', { class: 'card dp-proj' }, head, meta, rows,
-    h('div', { class: 'dp-actions' }, button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { projectID: id, clusterID }) }), roll));
+    h('div', { class: 'dp-actions' }, button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { projectID: id, clusterID }) }), secrets, roll));
   el.update = ([projectID, services], deps) => {
     id = projectID;
     const last = deps.find((d) => d.project_id === id && d.cluster_id === clusterID);
     mount(head, h('a', { class: 'card-title truncate grow', href: `/projects/${encodeURIComponent(id)}` }, data.projectName(id)), last ? h('a', { href: deploymentPath(last.id), title: 'The latest deployment' }, statePill(last.state)) : null);
-    mount(meta, tag(shortCommit(services[0].commit), { icon: 'branch' }), last ? (inProgress(last) ? timeEl(last.started_at, { prefix: 'started ' }) : timeEl(last.ended_at)) : null);
+    const lacks = missingSecrets(data.clusters.get(clusterID), id);
+    const count = secretsOf(data.clusters.get(clusterID), id).length;
+    secrets.lastChild.textContent = count ? `Secrets (${count})` : 'Secrets';
+    rows.hidden = !services.length;
+    roll.hidden = !services.length;
+    mount(meta, services.length ? tag(shortCommit(services[0].commit), { icon: 'branch' }) : h('span', null, 'Not deployed here'),
+      lacks.length ? tag(`needs ${lacks.join(', ')}`, { icon: 'key', tone: 'warning', title: 'A deployment was refused because these secrets have no value' }) : null, last ? (inProgress(last) ? timeEl(last.started_at, { prefix: 'started ' }) : timeEl(last.ended_at)) : null);
     reconcile(rows, services, (v) => v.id, (v) => { const r = serviceRow(); r.update(v); return r; }, (r, v) => r.update(v));
     roll.disabled = !rollbackCommit(deps, id, clusterID);
   };
@@ -578,11 +587,12 @@ function clusterBlock(s, ctx, id) {
     full.hidden = !ms.length;
     machineSec.setCount(ms.length);
     projectSec.setCount(services.length || null);
-    nothing.hidden = services.length > 0;
+    const groups = [...byProject(services, data.projectName), ...secretsOnly(c).map((p) => [p, []])];
+    nothing.hidden = groups.length > 0;
     const paintM = (card, m) => card.update(m, services);
     reconcile(machines, ms, (m) => m.id, (m) => { const card = machineCard(); paintM(card, m); return card; }, paintM);
     const paintP = (card, g) => card.update(g, deps);
-    reconcile(projects, byProject(services, data.projectName), (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
+    reconcile(projects, groups, (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
     const lefts = c.leftovers || [];
     leftSec.hidden = !lefts.length;
     leftSec.setCount(lefts.length || null);

@@ -50,8 +50,8 @@ func (s *Service) MayDropProject(ctx context.Context, projectID string) error {
 }
 
 // DropProject deletes what is kept about the deployments of a project that
-// is being deleted: records, logs, saved sources, its addresses and its
-// entries of the audit trail.
+// is being deleted: records, logs, saved sources, its addresses, its
+// secrets and its entries of the audit trail.
 func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	if projectID == "" {
 		return core.ErrInvalid
@@ -123,6 +123,7 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 		note(s.store.KVDelete(ctx, nsOwnDomains, ownDomainsKey(h)))
 	}
 
+	note(s.dropSecrets(func(h hold) bool { return h.projectID == projectID }))
 	for _, c := range clusters {
 		note(s.store.KVDelete(ctx, nsFollowed, ownDomainsKey(hold{c.ID, projectID})))
 	}

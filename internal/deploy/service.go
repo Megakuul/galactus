@@ -8,6 +8,7 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -186,6 +188,10 @@ type Service struct {
 	servedCert   func(ctx context.Context, host string) (*x509.Certificate, error)
 	// ownDomains are the user's own host names of projects (owndomain.go).
 	ownDomains map[hold][]string
+	// secrets are those of projects (secrets.go); secretsLock orders their
+	// changes.
+	secrets     map[hold]projectSecrets
+	secretsLock sync.Mutex
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
 	// updatesLock is held while the machine whose updates are turned on next is
@@ -283,7 +289,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	s.obtain = s.orderCert
 	s.probeAddress = s.checkHost
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	for _, d := range []string{s.dir, s.keysDir(), s.logsDir(), s.certsDir()} {
+	for _, d := range []string{s.dir, s.keysDir(), s.logsDir(), s.certsDir(), s.secretsDir()} {
 		if err := mkPrivateDir(d); err != nil {
 			return nil, fmt.Errorf("deploy: %w", err)
 		}
@@ -295,6 +301,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	if err := s.loadOwnDomains(s.ctx); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: loading the domains of projects: %w", err)
+	}
+	if err := s.loadSecrets(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: loading the secrets of projects: %w", err)
 	}
 	if err := s.loadAddresses(s.ctx); err != nil {
 		s.cancel()
@@ -555,6 +565,10 @@ type deployLog struct {
 	max     int64
 	full    bool
 	secrets []string
+	// mask, if set, gives what takes the secrets of the project out, or nil.
+	// It works on whole lines, so part is the beginning of the next one.
+	mask func() *strings.Replacer
+	part []byte
 }
 
 func (s *Service) logPath(deploymentID string) string {
@@ -582,8 +596,33 @@ func (l *deployLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	n := len(p)
-	if l.f == nil || l.full {
+	if l.f == nil {
 		return n, nil
+	}
+	if l.mask != nil {
+		if r := l.mask(); r != nil || len(l.part) > 0 {
+			l.part = append(l.part, p...)
+			i := bytes.LastIndexByte(l.part, '\n') + 1
+			if len(l.part)-i > maxLogLine {
+				i = len(l.part)
+			}
+			p, l.part = bytes.Clone(l.part[:i]), append([]byte(nil), l.part[i:]...)
+			if r != nil {
+				p = []byte(r.Replace(string(p)))
+			}
+		}
+	}
+	l.write(p)
+	return n, nil
+}
+
+// maxLogLine: a longer line is written before it ends.
+const maxLogLine = 1 << 20
+
+// write is for Write and Close, which hold mu.
+func (l *deployLog) write(p []byte) {
+	if l.full || len(p) == 0 {
+		return
 	}
 	if len(l.secrets) > 0 {
 		p = []byte(redact(string(p), l.secrets))
@@ -594,7 +633,6 @@ func (l *deployLog) Write(p []byte) (int, error) {
 	}
 	w, _ := l.f.Write(p)
 	l.n += int64(w)
-	return n, nil
 }
 
 // Printf writes one line of the pipeline's own narration.
@@ -611,6 +649,13 @@ func (l *deployLog) addSecrets(s []string) {
 func (l *deployLog) Close() {
 	l.mu.Lock()
 	if l.f != nil {
+		if len(l.part) > 0 {
+			if r := l.mask(); r != nil {
+				l.part = []byte(r.Replace(string(l.part)))
+			}
+			l.write(l.part)
+			l.part = nil
+		}
 		l.f.Close()
 		l.f = nil
 	}

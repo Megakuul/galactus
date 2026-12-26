@@ -15,6 +15,8 @@ import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
+import { openSecrets } from './deploy/secrets.js';
+import { missingSecrets, secretsOf } from '../lib/secrets.js';
 import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from './deploy/shared.js';
 import { rollbackCommit, projectURL } from '../lib/cluster.js';
 import { attachedFiles, ideaFiles } from '../ui/attach.js';
@@ -266,8 +268,10 @@ function deployPanel(panel, project, s, ctx) {
       const bk = b && b !== 'none' && b.status ? b.status : null;
       const stale = bk && !isZeroTime(bk.last_success) && Date.now() - new Date(bk.last_success).getTime() > 48 * 3_600_000;
       const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', icon: 'rocket', onclick: () => openDeploySheet(ctx, { projectID: project.id, clusterID: c.id }) }));
+      const lacks = missingSecrets(c, project.id);
       if (inProgress(latest)) actions.append(cancelButton(() => latest, { small: true }));
       if (rollbackCommit(list, project.id, c.id)) actions.append(button('Roll back', { size: 'sm', icon: 'history', onclick: () => rollback(ctx, project.id, c) }));
+      actions.append(button(secretsOf(c, project.id).length ? `Secrets (${secretsOf(c, project.id).length})` : 'Secrets', { size: 'sm', kind: 'ghost', icon: 'key', onclick: () => openSecrets({ projectID: project.id, clusterID: c.id }) }));
       if (bk && bk.configured) {
         const now = button('Back up now', { size: 'sm', kind: 'ghost', icon: 'database' });
         now.addEventListener('click', () => busy(now, async () => { await api.deploy.backupNow(project.id, c.id); toast('Backup taken.', { tone: 'ok' }); loadBackup(c); }));
@@ -281,6 +285,7 @@ function deployPanel(panel, project, s, ctx) {
           : h('p', { class: 'small muted deploy-latest' }, 'Not deployed here yet.'),
         url ? h('p', { class: 'small truncate' }, h('a', { href: url, target: '_blank', rel: 'noopener' }, url.replace(/^https?:\/\//, ''))) : null,
         latest && latest.state === 'failed' && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
+        lacks.length ? h('div', { class: 'small backup-line', dataset: { tone: 'warning' } }, icon('key'), `Needs a value before it can be deployed: ${lacks.join(', ')}`) : null,
         h('div', { class: 'small backup-line', dataset: { tone: stale || (bk && (bk.last_error || bk.warning)) ? 'warning' : '' } }, icon('database'),
           b === undefined ? 'Checking backups…' : !bk || !bk.configured ? ['No backups of project data are set up.', can('settings.manage') ? [' ', h('a', { href: '/settings#backups' }, 'Set them up')] : null]
             : [isZeroTime(bk.last_success) ? 'No successful backup yet' : ['Last backup ', timeEl(bk.last_success)], ` · ${plural((b.snapshots || []).length, 'snapshot')}`, bk.last_error ? ` · last error: ${bk.last_error}` : '', bk.warning ? ` · ${bk.warning}` : '']),

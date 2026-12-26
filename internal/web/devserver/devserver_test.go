@@ -280,6 +280,12 @@ func TestRoutes(t *testing.T) {
 		{"PUT", "/clusters/cluster/domain", obj{"domain": "apps.example.org"}, 200, false, []string{"id", "domain"}},
 		{"PUT", "/clusters/cluster/domain", obj{"domain": "staging.example.net"}, 409, false, nil},
 		{"PUT", "/clusters/cluster/domain", obj{"domain": ""}, 200, false, []string{"id"}},
+		{"PUT", "/clusters/cluster/projects/orbit-notes/secrets", obj{"values": obj{"STRIPE_KEY": "sk_live_1"}}, 200, false, nil},
+		{"PUT", "/clusters/cluster/projects/orbit-notes/secrets", obj{"values": obj{"no-name": "x"}}, 400, false, nil},
+		{"PUT", "/clusters/cluster/projects/nope/secrets", obj{"values": obj{"A": "x"}}, 404, false, nil},
+		{"POST", "/deployments", obj{"project_id": "pathtracer", "cluster": "hetzer"}, 400, false, nil}, // MAPS_API_KEY is missing
+		{"DELETE", "/clusters/cluster/projects/pathtracer/secrets/MAPS_API_KEY", nil, 200, false, nil},
+		{"DELETE", "/clusters/cluster/projects/pathtracer/secrets/MAPS_API_KEY", nil, 404, false, nil},
 		{"GET", "/clusters/cl-staging/audit?limit=5", nil, 200, true, []string{"time", "cluster_id", "action", "detail", "result"}},
 		{"GET", "/deploy/targets", nil, 404, false, nil}, // from before there were several clusters
 		{"GET", "/deployments", nil, 200, true, []string{"id", "project_id", "cluster_id", "state", "commit", "started_at"}},

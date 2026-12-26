@@ -73,7 +73,7 @@ Experimental, untested, or missing:
 - The sandbox's egress allowlist is off by default and experimental.
 - Programs with a window can be watched and operated live on Linux only. On
   macOS and Windows there is just the machine's own screen, without input.
-- Not built: a secrets store for projects, building deployments on a node.
+- Not built: building deployments on a node.
 - No measurement of how many sessions fit on 4 vCPU / 8 GB.
 
 ## Quick start (local, for trying it)

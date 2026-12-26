@@ -126,6 +126,7 @@ all at once. `targets`, from before there were clusters, is refused.
 | `health_path` | must answer with 2xx or 3xx before a version counts as good. Without it any answer below 500 will do for a service that is public or has domains; one without any of these has to stay up for ten seconds | |
 | `health_timeout_seconds` | how long to wait for that | 60 |
 | `env` | environment variables. The file is in the repository: no secrets | |
+| `secrets` | names of the [secrets](#secrets) the service needs, such as `["STRIPE_KEY"]`. A deployment is refused while one has no value. `[]`: it gets none | every secret of the project |
 | `persistent` | the service has a directory that is kept, backed up and moved with it | false |
 
 What a service gets in its environment:
@@ -138,8 +139,51 @@ What a service gets in its environment:
 - `STATE_DIRECTORY` for persistent services: the directory to keep data in,
   also the working directory. Everything else is read-only, except `/tmp`.
 
+- The project's [secrets](#secrets).
+
 Each service runs under a user of its own, without privileges, and cannot
 read the machine's keys.
+
+## Secrets
+
+API keys and passwords of an app do not belong into the repository. Enter them
+in the console: **Secrets** on the project in **Deploy > Clusters**, in the project's
+**Deployments** tab or in the Deploy dialog. They hold for one project in one
+cluster, so a test cluster can have a test key. The services read them as
+environment variables. Entering and deleting them needs the right to deploy and
+your passkey.
+
+- **A service that lists `secrets`** gets those and no others. Agents write the
+  list for what the app cannot run without. While a listed one has no value,
+  nothing is deployed or rolled back: the refusal names it, and the console asks for
+  the value and then deploys. An [update of the default branch](#updates-of-a-project) that was
+  refused is deployed by itself once you have entered it.
+- **A service without a list** gets every secret of the project.
+- **A new value** restarts the running services that get it, without a new
+  deployment. Deleting one restarts them without it. Whether they are healthy
+  with the new value is not checked: look at the service.
+- **A value** is kept exactly as entered, line breaks included, up to 64 KiB. Only spaces
+  around a value of one line, which slip in when copying, are dropped by the console.
+  A project can have 100 in a cluster, 256 KiB together.
+- Names consist of letters, digits and `_`. `PORT`, `HOST`, `STATE_DIRECTORY` and
+  names that begin with `GALACTUS_` are taken.
+
+**Who sees a value.** Nobody can read it again in the console, and neither the API, the audit
+log nor a session has it; sessions see the names. In the log of a
+deployment and in what a service prints, it is replaced by `[secret NAME]`. It is kept
+on the control plane, on the server where a service gets it and on the one that would [go on with it](#when-a-server-dies), readable by root
+or galactusd only, and not encrypted, like the SSH keys. The backup of Galactus itself
+contains it; the backups of services do not.
+
+What this does not do:
+
+- **The app has the value and can send it anywhere.** Agents write the app and can
+  deploy it, so enter only keys you trust the project's code with, limited to what it needs.
+- Values shorter than 6 characters are not hidden in logs, nor is a value that the app
+  prints changed (as base64, for example), or an old one that was replaced since.
+- Only deployed services get them, no sessions, jobs or previews.
+- A server that cannot be reached when a secret is deleted keeps its copy until it answers again.
+  One that is taken out of the cluster while it does not answer keeps it for good: replace the keys then.
 
 ## Deploy
 
@@ -234,6 +278,7 @@ meanwhile, only its newest commit is deployed.
   branch before that does not count. If it fails, is canceled or is rolled back, the next commit is the
   next try. Only when servers could not be reached is the same one tried again, ten minutes
   later at the earliest and once all of them answer.
+- One that needs a [secret](#secrets) nobody has entered is deployed once it is entered.
 - What cannot begin (a `galactus.json` that is not valid, a service with data that is not
   declared any more, no room) is listed and announced as a failed deployment.
 - A session may deploy its own branch. That stays while it is ahead of the default branch.
@@ -627,7 +672,7 @@ before.
 
 Any session can deploy its project to any cluster, roll back and back up, without approval (D15). Agents are told to do it only when the
 task calls for it. They cannot skip the backup before a deployment, restore, see
-or change servers and keys, run commands on a server, or cancel.
+or change servers and keys, read or enter [secrets](#secrets) (they see the names), run commands on a server, or cancel.
 
 A service that an agent wrote runs without privileges, but its package is
 built on the server and it can reach the ports of its neighbours. Run only
@@ -638,8 +683,6 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 
 ## Limits
 
-- **No store for secrets.** Do not put secrets in `galactus.json`. A persistent
-  service can read them from a file you place in its directory.
 - **One copy of each service.** There is no load balancing between copies.
 - Services of different projects can reach each other's ports in the private
   network. Do not rely on the network alone for protection.
@@ -657,6 +700,7 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `/etc/systemd/system.control/galactus-app-<id>.service` | one unit per service, written by Galactus |
 | `/var/lib/private/galactus-app-<id>` | data of a persistent service |
 | `/var/lib/galactus-cluster` | the private key of the network, peers, Caddyfile, and links that keep the packages from being garbage-collected |
+| `/var/lib/galactus-cluster/secrets/<id>.env` | the secrets of a service, for root only; systemd hands them to it |
 | `galactus-cluster-net.service` | WireGuard, interface `galactus0`, 10.87.0.0/24 |
 | `galactus-cluster-proxy.service` | Caddy |
 | `/var/lib/private/galactus-cluster-proxy/certs` | certificates that Galactus ordered, for the proxy only |
@@ -664,7 +708,7 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
 | `galactus-machine-update.timer` | updates of the base system; its state is in `/var/lib/galactus-machine-update` |
 | `galactus-cluster-agent.service` | what the servers decide without Galactus; its port 29999 is open in the private network only, for servers with a certificate of this cluster |
-| `/var/lib/galactus-cluster/agent` | the agent and its settings, among them the token of the DNS provider (0600) |
+| `/var/lib/galactus-cluster/agent` | the agent and its settings, among them the token of the DNS provider and the [secrets](#secrets) of the services this server would go on with (0600) |
 | `/var/lib/private/galactus-app-<id>.copy` | the copy of the data of a service that runs on another server |
 | `galactus-backup.timer` | runs those backups; its schedule is a drop-in Galactus writes |
 
@@ -688,6 +732,7 @@ On the control plane, under `<data_dir>/deploy` (0700):
 | `known_hosts/<machine id>` | generated from the pinned host key |
 | `cm/` | sockets of shared SSH connections |
 | `logs/<deployment id>.log` | output of deployments |
+| `secrets/<cluster id>-<project id>.json` | secrets of a project in a cluster (0600) |
 | `cluster/` | source of the commits that run |
 | `certs/` | certificates and keys for addresses under the domains of clusters and for domains of the user's own, the account at the certificate authority, and in `agents/` the certificates the servers of a cluster know each other by |
 | `dns/` | the tokens of DNS providers (0600) |

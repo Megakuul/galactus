@@ -220,6 +220,7 @@ echo x > `+shellQuote(path("went-on"))+`
 	if exists("cleaned") {
 		t.Error("the command ended with the connection: this test shows nothing")
 	}
+	// A move and a restore stop what a try before left under their own mark.
 	if err := w.rem.stop(withMark(context.Background(), "dep1"), tg, "dep1", io.Discard); err != nil {
 		t.Fatal(err)
 	}

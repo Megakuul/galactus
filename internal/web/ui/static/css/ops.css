@@ -488,6 +488,7 @@ a.dp-who { color: var(--accent); }
 .dp-cols .kv { margin: 0; }
 .dp-cols .section-head { min-height: var(--touch); }
 .dp-form > div:empty { display: none; }
+.dp-secret-in { min-height: calc(var(--touch) + var(--s-2)); }
 
 @media (max-width: 899px) {
   /* Compact controls grow to a thumb-sized target on touch screens. */

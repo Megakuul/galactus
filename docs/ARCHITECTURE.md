@@ -127,6 +127,7 @@ module), mode 0700.
 | `joblogs/` | stored output of jobs: 16 MB per job, 256 MB in all, 30 days (D88) |
 | `global-config.git` | mirror of the global defaults repository |
 | `deploy/keys/` | deployment SSH private keys (0600) |
+| `deploy/secrets/` | secrets of projects per cluster, values included (0600); nothing returns them |
 | `deploy/known_hosts/`, `deploy/cm/`, `deploy/git/` | generated known_hosts per machine, SSH connection sockets, the repository used to export commits |
 | `deploy/logs/` | deployment logs |
 

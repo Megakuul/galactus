@@ -30,6 +30,8 @@ type Dirs struct {
 	Root  string // before the paths of packages, only in tests
 	// Backups has a directory per service with the scheduled backup.
 	Backups string
+	// Secrets has a file per service, internal/deploy secretFile.
+	Secrets string
 }
 
 func DefaultDirs() Dirs {
@@ -37,6 +39,7 @@ func DefaultDirs() Dirs {
 		Agent: "/var/lib/galactus-cluster/agent", Run: "/run/galactus-cluster-agent",
 		Units: "/etc/systemd/system.control", State: "/var/lib/private",
 		Proxy: "/var/lib/galactus-cluster/Caddyfile", Backups: "/var/lib/galactus-deploy/projects",
+		Secrets: "/var/lib/galactus-cluster/secrets",
 	}
 }
 
@@ -757,6 +760,21 @@ func (n *Node) onVote(b ballot) ballotReply {
 	return ballotReply{Yes: true}
 }
 
+// putSecrets gives systemd what it reads the secrets of a service from.
+func (n *Node) putSecrets(s Service) error {
+	path := filepath.Join(n.dirs.Secrets, s.ID+".env")
+	if s.Env == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(n.dirs.Secrets, 0o700); err != nil {
+		return err
+	}
+	return writeFile(path, []byte(s.Env), 0o600)
+}
+
 // promote runs a service here that was taken over. It can be done again: a
 // takeover that was cut off is finished with the next tick.
 func (n *Node) promote(s Service) {
@@ -775,6 +793,9 @@ func (n *Node) promote(s Service) {
 		// Marks of a time when it was the owner here.
 		_ = os.Remove(n.lostFile(s.ID))
 		_ = os.Remove(filepath.Join(n.unit(s.ID)+".d", "lease.conf"))
+		if err := n.putSecrets(s); err != nil {
+			return err
+		}
 		if err := writeFile(n.unit(s.ID), []byte(n.routed(s.Unit)), 0o644); err != nil {
 			return err
 		}

@@ -373,6 +373,11 @@ type ClusterView struct {
 	Current *DeploymentView    `json:"current"`
 	Last    *DeploymentView    `json:"last,omitempty"`
 	Backup  *core.BackupStatus `json:"backup"`
+	// Secrets are the names of those the user has entered for this project
+	// there, MissingSecrets of those a deployment was refused for. The values
+	// never reach a session.
+	Secrets        []string `json:"secrets,omitempty"`
+	MissingSecrets []string `json:"missing_secrets,omitempty"`
 }
 
 type ClusterMachine struct {

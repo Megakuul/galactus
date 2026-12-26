@@ -25,9 +25,10 @@ piece of work of its own.
 1. [~] **Live screen with input** (R9.3, "Testing support for all project
    types"). Done on Linux: `galactus run --display` and `galactus screen` (D161).
    Missing: a display of their own for programs on macOS and Windows, and input there.
-2. [ ] **Secrets of a project** (R10.9, "deploying without questions"). Enter them
-   in the console per project and cluster; the service gets them, no session, no
-   repository and no log does.
+2. [b] **Secrets of a project** (R10.9, "deploying without questions"), chosen by the
+   user on 2026-12-25 to be built next. Entered in the console per project and cluster;
+   the service gets them, no session, no repository and no log does (D162). Tried on
+   virtual servers, not yet with a real key in the real cluster.
 3. [~] **A limit of a single model** (R2.12) stops only that model, not the account.
    Automatic ideas expect the use that fits the plan (R2.6).
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
@@ -679,7 +680,7 @@ deployment is incorrectly structured.... I want to create clusters then add mult
 under Deploy, any number of servers, installed by Galactus, services placed and
 moved by galactusd. When a server dies, the others take over its services by
 themselves, those with data with a copy that is at most a minute old (the owner's
-choice of 2026-12-25), also while Galactus is away (D162). Not yet seen on the
+choice of 2026-12-25), also while Galactus is away (D163). Not yet seen on the
 real servers. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.

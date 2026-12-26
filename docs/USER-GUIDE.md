@@ -51,8 +51,8 @@ the computer's own authenticator). Then, at once, add a second one under
 name, and with your only one lost you are locked out.
 
 - A login lasts until 14 days without use, and at most 90 days.
-- Adding or removing a server or a service of a cluster, removing a deploy
-  key and restoring a backup ask for your passkey again if you have not used it in
+- Adding or removing a server or a service of a cluster, entering or deleting
+  a secret, removing a deploy key and restoring a backup ask for your passkey again if you have not used it in
   the last 5 minutes. Archiving a project and removing an account or a node
   do not yet.
 - **Profile > Passkeys** also lists and removes passkeys; **Log out** is
@@ -1342,6 +1342,14 @@ more than one.
 - **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
   `/deploy` on Discord.
 
+**Secrets.** An API key or password the app needs goes into **Secrets**, next to
+**Deploy**, once per cluster. The app reads it as an environment variable; no session, repository
+or log gets it, and you cannot read it there again either. If a deployment lacks
+one it is refused before anything changes, and the console asks for it and then
+deploys. A new value restarts the services that use it. The app itself can do
+with the key what it wants, so give it one with few rights
+([cluster.md](cluster.md#secrets)).
+
 What happens: services with data are backed up, every package is built on the
 server it will run on, the new versions start, and their health is checked. If
 one fails, all services of the project go back to what ran before. A failed
@@ -1366,7 +1374,7 @@ empty a server, show logs and restore backups.
 If a server dies, the others go on with its services after about four minutes,
 also while Galactus is away. A service with data goes on with a copy that is at most a
 minute old, and you are told. Under **If its server dies** each service says what would
-happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D162).
+happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D163).
 What the copies cost and when a service stops instead: [cluster.md](cluster.md#when-a-server-dies).
 
 Point your own domains to all servers of the cluster. With **DNS records > Keep them up to date** and a token

@@ -31,6 +31,8 @@ export class ApiError extends Error {
     this.reauth = !!(extra && extra.reauth_required);
     // Galactus is going down for a moment and has not done what was asked.
     this.restarting = !!(extra && extra.restarting);
+    // A deployment that was refused because these secrets have no value.
+    this.missingSecrets = (extra && extra.missing_secrets) || [];
   }
 }
 
@@ -622,6 +624,8 @@ export const clusters = {
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
   join: (id, req) => once(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  setSecrets: (id, projectID, values) => put(`/clusters/${e(id)}/projects/${e(projectID)}/secrets`, { values }),
+  deleteSecret: (id, projectID, name) => del(`/clusters/${e(id)}/projects/${e(projectID)}/secrets/${e(name)}`),
   setUpUpdates: (machineID) => once(`/clusters/machines/${e(machineID)}/updates`),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),

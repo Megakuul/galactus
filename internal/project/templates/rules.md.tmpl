@@ -104,7 +104,11 @@ every command.
   `galactus deploy --help` has the format. `galactus clusters`, `galactus deploy <cluster>`,
   `galactus rollback`, `galactus deploy-logs` and `galactus backup` act on
   it through the control plane. A cluster holds real data and serves real
-  users: deploy only when the task calls for it, never to experiment.
+  users: deploy only when the task calls for it, never to experiment. The user
+  enters API keys and passwords of the app in the console; `galactus.json` lists
+  their names under `secrets`. Never ask for a value or write one anywhere.
+  If a deployment failed because one is missing, tell the user its name and
+  where to get it: once it is entered, the update is deployed by itself.
 - **Show the deployed application.** When you report finished work, give the
   user the address of the deployed application (`galactus ship` prints it,
   `galactus clusters` shows it), after `galactus deployments` says that your

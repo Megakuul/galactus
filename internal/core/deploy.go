@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -82,6 +84,29 @@ type UndeclaredError struct {
 func (e *UndeclaredError) Error() string        { return e.Err.Error() }
 func (e *UndeclaredError) Unwrap() error        { return e.Err }
 func (e *UndeclaredError) Is(target error) bool { return target == ErrInvalid }
+
+// MissingSecretsError is why a deployment was refused at once: a service lists
+// secrets nobody has entered yet. Only the user can.
+type MissingSecretsError struct {
+	Cluster, Project string // names
+	Names            []string
+	// Waits: it is deployed by itself once they are entered.
+	Waits bool
+}
+
+func (e *MissingSecretsError) Error() string {
+	have, them := "has", "it"
+	if len(e.Names) > 1 {
+		have, them = "have", "them"
+	}
+	then := "Then deploy again"
+	if e.Waits {
+		then = "Then it is deployed by itself"
+	}
+	return fmt.Sprintf("%s needs %s, which %s no value in the cluster %s yet. Nothing was changed. Enter %s in the console: Deploy, %s, Secrets of the project. %s",
+		e.Project, strings.Join(e.Names, ", "), have, e.Cluster, them, e.Cluster, then)
+}
+func (e *MissingSecretsError) Is(target error) bool { return target == ErrInvalid }
 
 type Deployment struct {
 	ID        string          `json:"id"`

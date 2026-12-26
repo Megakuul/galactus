@@ -328,3 +328,39 @@ type deliveryBus struct {
 }
 
 func (b *deliveryBus) Subscribe(...string) (<-chan core.Message, func()) { return b.ch, func() {} }
+
+// An update that needs a new key is refused once, and deployed when the user
+// has entered it: nobody ships it again for that.
+func TestFollowWaitsForSecrets(t *testing.T) {
+	w := newFollowWorld(t, "a")
+	w.up("proj1")
+	first, _ := w.at("web")
+
+	next := w.commit(map[string]string{DeclarationFile: strings.Replace(publicDecl, `"public": true`, `"public": true, "secrets": ["STRIPE_KEY", "SMTP"]`, 1)}, "takes money")
+	all := w.look()
+	if len(all) != 2 || all[0].State != core.DeployFailed || !strings.Contains(all[0].Error, "needs SMTP, STRIPE_KEY") || !strings.Contains(all[0].Error, "by itself") {
+		t.Fatalf("%d deployments, the last %+v", len(all), all[0])
+	}
+	w.runs(first.Commit)
+	w.enter("proj1", map[string]string{"SMTP": "mail password"})
+	if n := len(w.look()); n != 2 {
+		t.Fatalf("one of two is entered, and there are %d deployments", n)
+	}
+	for len(w.svc.followWake) > 0 {
+		<-w.svc.followWake
+	}
+	w.enter("proj1", map[string]string{"STRIPE_KEY": "sk_live"})
+	select {
+	case <-w.svc.followWake: // the loop looks now, not at its next turn
+	case <-time.After(20 * time.Second):
+		t.Error("the default branches are not looked at again")
+	}
+	all = w.look()
+	if len(all) != 3 || all[0].State != core.DeployLive || all[0].Commit != next {
+		t.Fatalf("%d deployments, the last %+v", len(all), all[0])
+	}
+	w.runs(next)
+	if n := len(w.look()); n != 3 {
+		t.Errorf("deployed again: %d", n)
+	}
+}

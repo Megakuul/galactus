@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,6 +149,15 @@ func (ss *session) clusterView(ctx context.Context, d core.Deployments, c core.C
 			v.Services = append(v.Services, wire.ProjectService{IfLost: lost, Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: cmp.Or(moved, s.Halted), FailoverMinutes: s.FailoverMinutes})
 		}
 	}
+	for _, x := range c.Secrets {
+		switch {
+		case x.ProjectID != ss.s.ProjectID:
+		case x.Missing:
+			v.MissingSecrets = append(v.MissingSecrets, x.Name)
+		default:
+			v.Secrets = append(v.Secrets, x.Name)
+		}
+	}
 	names := map[string]string{c.ID: c.Name}
 	if deps, err := d.List(ctx, ss.s.ProjectID, c.ID, 20); err == nil {
 		for i, dep := range deps {
@@ -201,11 +212,21 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		Address:   req.Address,
 	})
 	if err != nil {
-		writeCoreErr(w, err)
+		writeDeployErr(w, err, c.Name)
 		return
 	}
 	delivered()
 	writeJSON(w, ss.deploymentView(dep, map[string]string{c.ID: c.Name}))
+}
+
+// writeDeployErr adds what a session does about secrets nobody has entered.
+func writeDeployErr(w http.ResponseWriter, err error, cluster string) {
+	missing := (*core.MissingSecretsError)(nil)
+	if errors.As(err, &missing) {
+		names := strings.Join(missing.Names, ", ")
+		err = fmt.Errorf("%w. You cannot do that, and must not ask for a value here or put one into a file. Say what each is and where the user gets it, with: galactus ask --no-wait \"%s needs %s in %s. Enter it under Deploy, %s, Secrets.\" --option \"Entered | I deploy again\" --option \"Later | it stays undeployed\" --recommend \"Entered\" --details \"...\". Deploy again when the answer says it is entered", err, missing.Project, names, cluster, cluster)
+	}
+	writeCoreErr(w, err)
 }
 
 func (ss *session) handleRollback(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +241,7 @@ func (ss *session) handleRollback(w http.ResponseWriter, r *http.Request) {
 	defer ss.enter()()
 	dep, err := d.Rollback(r.Context(), ss.s.ProjectID, c.ID, ss.s.ID)
 	if err != nil {
-		writeCoreErr(w, err)
+		writeDeployErr(w, err, c.Name)
 		return
 	}
 	writeJSON(w, ss.deploymentView(dep, map[string]string{c.ID: c.Name}))

@@ -277,8 +277,8 @@ func FuzzParseDeclaration(f *testing.F) {
 			plain := v
 			plain.Spec.Command, plain.Spec.Env = []string{"bin/x"}, nil
 			svcs := []clusterService{v}
-			got := strings.Count(serviceUnit(v, m, []clusterMachine{m}, svcs), "\n")
-			want := strings.Count(serviceUnit(plain, m, []clusterMachine{m}, svcs), "\n") + len(spec.Env)
+			got := strings.Count(serviceUnit(v, m, []clusterMachine{m}, svcs, false), "\n")
+			want := strings.Count(serviceUnit(plain, m, []clusterMachine{m}, svcs, false), "\n") + len(spec.Env)
 			if got != want {
 				t.Fatalf("%+v adds lines to its unit: %d, want %d", spec, got, want)
 			}

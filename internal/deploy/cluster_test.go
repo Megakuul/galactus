@@ -174,6 +174,7 @@ func (f *fakeRemote) clusterHealth(ctx context.Context, t clusterMachine, p heal
 	for bad := range c.sick {
 		if strings.Contains(unit, bad) {
 			fmt.Fprintln(log, "panic: broken")
+			fmt.Fprint(log, c.specs[t.Host].Secrets[p.ServiceID])
 			return &exitError{what: "health check", code: 1}
 		}
 	}
@@ -223,8 +224,9 @@ func (f *fakeRemote) clusterDeleteState(_ context.Context, t clusterMachine, id 
 	return c.reach(t)
 }
 
-func (f *fakeRemote) clusterLogs(_ context.Context, _ clusterMachine, id string, _ int, w io.Writer) error {
-	_, err := io.WriteString(w, "log of "+id+"\n")
+func (f *fakeRemote) clusterLogs(_ context.Context, t clusterMachine, id string, _ int, w io.Writer) error {
+	// A service that prints what it was given.
+	_, err := io.WriteString(w, "log of "+id+"\n"+f.cluster.specs[t.Host].Secrets[id])
 	return err
 }
 
@@ -974,6 +976,9 @@ echo "$*" >> '`+calls+`'
 	os.WriteFile(unit+".d/lease.conf", nil, 0o644)
 	os.MkdirAll(filepath.Join(w.rem.base, "projects", "three"), 0o755)
 	os.WriteFile(filepath.Join(w.rem.base, "projects", "three", "backup.env"), nil, 0o600)
+	needs := filepath.Join(w.rem.cluster.base, "secrets", "three.env")
+	os.MkdirAll(filepath.Dir(needs), 0o700)
+	os.WriteFile(needs, []byte("KEY=\"x\"\n"), 0o600)
 	spec.Final = true
 	for epoch, stays := range map[int64]bool{0: true, 6: true} {
 		spec.Known = map[string]int64{"three": epoch, "one": 9}
@@ -987,12 +992,18 @@ echo "$*" >> '`+calls+`'
 	if _, err := os.Stat(filepath.Join(w.rem.base, "projects", "three", "backup.env")); err != nil {
 		t.Error("its backups ended")
 	}
+	if _, err := os.Stat(needs); err != nil {
+		t.Error("its secrets are gone")
+	}
 	spec.Known = map[string]int64{"three": 7}
 	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(three); err == nil {
 		t.Error("it runs on although it was moved on since")
+	}
+	if _, err := os.Stat(needs); err == nil {
+		t.Error("its secrets are still here")
 	}
 	if _, err := os.Stat(unit + ".d/lease.conf"); err != nil {
 		t.Error("the file of the agent is gone")

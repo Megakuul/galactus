@@ -389,6 +389,17 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 			}
 			return map[string]any{"session": ss}, nil
 		}
+		if c := s.clusterNamed(in.Cluster); c != nil {
+			missing := &core.MissingSecretsError{Cluster: c.Name}
+			for _, x := range c.Secrets {
+				if x.Missing && x.ProjectID == in.ProjectID {
+					missing.Project, missing.Names = s.projects[in.ProjectID].Name, append(missing.Names, x.Name)
+				}
+			}
+			if len(missing.Names) > 0 {
+				return nil, missing
+			}
+		}
 		d, err := s.startDeployment(in)
 		if err == nil && in.Address != "" {
 			s.setAddress(d, in.Address)

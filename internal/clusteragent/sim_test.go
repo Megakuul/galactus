@@ -59,7 +59,7 @@ func newSim(t testing.TB, ids ...string) *sim {
 	for _, id := range ids {
 		root := filepath.Join(t.TempDir(), id)
 		n := &simNode{s: s, id: id, runs: map[string]bool{}, froze: map[string]bool{}, dirs: Dirs{Agent: root + "/agent", Run: root + "/run", Units: root + "/units",
-			State: root + "/state", Proxy: root + "/Caddyfile", Backups: root + "/backups"}}
+			State: root + "/state", Proxy: root + "/Caddyfile", Backups: root + "/backups", Secrets: root + "/secrets"}}
 		for _, d := range []string{n.dirs.Units, n.dirs.State, root + "/store"} {
 			if err := os.MkdirAll(d, 0o755); err != nil {
 				t.Fatal(err)

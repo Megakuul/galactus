@@ -149,6 +149,7 @@ pkgs.testers.runNixOSTest {
         control.succeed(f"{DRV} create main")
         for n in servers:
             control.succeed(f"{DRV} join main {n} {n} >&2")
+        control.succeed("""echo '{"KEY": "it needs this"}' > /root/secrets.json""", f"{DRV} secrets main /root/secrets.json; rm /root/secrets.json")
         print(control.succeed(f"{DRV} --skip-backup deploy main 2>&1", timeout=600))
         print(control.succeed(f"{DRV} copy main data 1 2>&1", timeout=400))
         UNIT = "galactus-app-" + next(s["id"] for s in cluster()["services"] if s["name"] == "data")
@@ -180,6 +181,8 @@ pkgs.testers.runNixOSTest {
         control.succeed(ask(second, "/add"))
         now = int(control.succeed(ask(second)).split()[1])
         pid = servers[second].succeed(f"systemctl show -P MainPID {UNIT}")
+        servers[second].succeed(f"tr '\\0' '\\n' < /proc/{pid.strip()}/environ | grep -Fx 'KEY=it needs this'")
+        assert set(servers[second].succeed("stat -c %a:%U /var/lib/galactus-cluster/secrets/*").split()) == {"600:root"}
 
     with subtest("it comes back, still without Galactus"):
         servers[first].start()

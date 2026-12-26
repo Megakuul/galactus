@@ -222,6 +222,8 @@ func (s *Server) routes() {
 	h("PUT /clusters/{id}/domain", ruleCan(access.ManageInstance), s.setClusterDomain)
 	h("PUT /clusters/{id}/dns", ruleCan(access.ManageInstance), s.setClusterDNS)
 	h("DELETE /clusters/{id}", ruleCan(access.ManageInstance), s.deleteCluster)
+	h("PUT /clusters/{id}/projects/{project}/secrets", ruleCan(access.ManageInstance), s.setSecrets)
+	h("DELETE /clusters/{id}/projects/{project}/secrets/{name}", ruleCan(access.ManageInstance), s.deleteSecret)
 	h("GET /clusters/{id}/dns", ruleCan(access.ManageInstance), s.clusterDNS)
 	h("GET /clusters/{id}/audit", ruleCan(access.ManageInstance), s.clusterAudit)
 	once("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)

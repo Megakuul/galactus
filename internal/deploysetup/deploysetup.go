@@ -88,10 +88,10 @@ func Prompt(u *core.UndeclaredError) string {
 
 %s
 
-Make it deployable and deploy it, without asking me anything about it:
+Make it deployable and deploy it, without asking me anything about it but for missing secrets:
 
 1. Read `+"`galactus deploy --help`"+`. Find out what this project runs, and write galactus.json at the root of the repository: one service for each program that has to run, "public": true on the one people open in the browser or call, and a health_path.
-2. Each service is a package of flake.nix, built for the system of the cluster's machines (`+"`galactus clusters --json`"+`). Add what is missing. The program has to listen on $HOST:$PORT and keep its data in $STATE_DIRECTORY; change it where it does not. A static site needs a small web server in its package.
+2. Each service is a package of flake.nix, built for the system of the cluster's machines (`+"`galactus clusters --json`"+`). Add what is missing. The program has to listen on $HOST:$PORT and keep its data in $STATE_DIRECTORY; change it where it does not. An API key or password it needs is read from an environment variable whose name goes under "secrets"; I enter the value in the console, and the deployment says when one is missing. A static site needs a small web server in its package.
 3. Build the packages on a node, start them there with HOST and PORT set, and see the health check pass.
 4. Commit, deliver it with `+"`galactus ship`"+`, then run `+"`galactus deploy %s`"+`. If that fails, fix the cause and deploy again until it is live.
 `, u.Cluster.Name, u.Err, u.Cluster.Name)
