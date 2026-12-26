@@ -12,6 +12,9 @@ type Models3DStatus struct {
 	LoggedIn bool   `json:"logged_in"`
 	// Ended: there was a login, and the service does not accept it any more.
 	Ended bool `json:"ended"`
+	// Partial: the login is good for making models and lacks a permission
+	// Galactus asks for by now. Logging in again gives it.
+	Partial bool `json:"partial"`
 	// Limit is what sessions may spend in a calendar month (UTC), Spent what
 	// they have.
 	Limit int `json:"limit"`

@@ -62,7 +62,8 @@ adds finer shape and textures, max textures of 8K, which are far too heavy for
 the web.
 
 The geometry may be packed with EXT_meshopt_compression, which the command then
-says: three.js reads it with its MeshoptDecoder, Blender 5.2 opens it, older ones may not. To unpack it:
+says: three.js reads it with its MeshoptDecoder, Blender 5.2 opens it, an older
+one may not. To unpack it:
   npx @gltf-transform/cli copy tank.glb tank-plain.glb
 
 It takes some minutes. The same order again costs nothing for six days: after a
