@@ -119,6 +119,11 @@ type (
 	instructionsProvider interface {
 		Instructions(ctx context.Context, projectID string, agent core.AgentKind) (string, error)
 	}
+	// rulesProvider (Projects): the user's rules for all projects alone, for
+	// conversations that have begun and agents that only look.
+	rulesProvider interface {
+		UserRules(ctx context.Context, agent core.AgentKind) (string, error)
+	}
 	// forceReleaser (Projects): remove a checkout although it holds work
 	// that is not on GitHub. Used only for the explicit second Close.
 	forceReleaser interface {
@@ -1188,6 +1193,9 @@ type sessionMeta struct {
 	// RefCreated is true once the CLI has reported the conversation ID, so
 	// the next process resumes it instead of creating it.
 	RefCreated bool `json:"ref_created,omitempty"`
+	// Rules says which of the user's rules for all projects the conversation
+	// has (rules.go).
+	Rules string `json:"rules,omitempty"`
 	// AutoResume: continue on the same account when a usage limit that
 	// stopped a turn has lifted. Nil means on.
 	AutoResume *bool `json:"auto_resume,omitempty"`

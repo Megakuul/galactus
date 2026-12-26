@@ -17,6 +17,9 @@ type Checks struct {
 	// none), which go before.
 	Shared func(ctx context.Context) ([]core.DeliveryCheck, error)
 	Repo   func() string
+	// Outdated says that the repository cannot be read now and an earlier copy
+	// is in use, "" otherwise.
+	Outdated func() string
 	// Project are the checks of a project as its default branch has them.
 	Project func(ctx context.Context, projectID string) ([]core.ProjectCheck, error)
 }
@@ -28,6 +31,8 @@ type checksView struct {
 	InForce []core.DeliveryCheck `json:"in_force"`
 	// Problem is why nothing can be delivered until it is repaired.
 	Problem string `json:"problem,omitempty"`
+	// Outdated: the repository's checks are those of an earlier copy.
+	Outdated string `json:"outdated,omitempty"`
 }
 
 func (s *Server) getChecks(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +48,9 @@ func (s *Server) getChecks(w http.ResponseWriter, r *http.Request) {
 	all, err := c.Shared(r.Context())
 	if err != nil {
 		v.Problem = err.Error()
+	}
+	if c.Outdated != nil {
+		v.Outdated = c.Outdated()
 	}
 	v.InForce = append([]core.DeliveryCheck{}, all...)
 	if v.Checks == nil {

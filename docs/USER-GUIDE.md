@@ -405,8 +405,8 @@ Linux and macOS nodes. For Windows nodes see section 8.
 
 What every agent follows in every project (style, conventions, how you like commits,
 what you never want) is written once, under **Settings > Rules**. New sessions have
-it from the start, sessions that are open from their next turn, in the same
-conversation. A project's own instructions go first where they say something else.
+it from the start, sessions that are open with their next message, in the same
+conversation. **Ask** and side questions follow it too. A project's own instructions go first where they say something else.
 The independent check before a delivery holds the work against the rules too. Only who
 may manage settings sees and changes them. They can have up to 32 KB; agents read them
 with every turn, so short ones work best.
@@ -428,7 +428,8 @@ services.galactus.globalConfigRepo = "alice/agent-defaults";
 galactusd reads it with its GitHub token, keeps a mirror at
 `/var/lib/galactus/global-config.git`, fetches it at most once a minute when
 a session starts, and reads the default branch. If it cannot be read, the
-session starts anyway and the agent is told the defaults are missing.
+session starts anyway: with the last copy, which **Settings > Rules** and
+**Settings > Checks** then say, or without one, and the agent is told.
 
 The convention (implemented in `internal/project/instructions.go`):
 

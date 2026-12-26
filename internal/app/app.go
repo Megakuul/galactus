@@ -465,7 +465,7 @@ func (a *App) build() error {
 			SetConsole: func(l []core.DeliveryCheck) error {
 				return a.Settings.Update(func(v *settings.Values) { v.Checks = l })
 			},
-			Shared: a.Projects.SharedChecks, Repo: a.Projects.GlobalRepo, Project: a.Projects.Checks,
+			Shared: a.Projects.SharedChecks, Repo: a.Projects.GlobalRepo, Outdated: a.Projects.GlobalOutdated, Project: a.Projects.Checks,
 		},
 		Rules: &api.Rules{
 			Get: func() (text, repo string) { return a.Settings.Get().Rules, a.Projects.GlobalRepo() },

@@ -719,9 +719,10 @@ type globalCfg struct {
 
 func (s *Service) globalDir() string { return filepath.Join(s.cfg.DataDir, "global-config.git") }
 
-// globalInstructions renders layer 2, or a one-line note if it is configured
-// but unavailable.
-func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) string {
+// UserRules are the user's rules for all projects as an agent is given them:
+// what the console has, then what the repository has. The error is about the
+// repository; the text is then what could be read.
+func (s *Service) UserRules(ctx context.Context, agent core.AgentKind) (string, error) {
 	var parts []string
 	if s.ConsoleRules != nil {
 		if text, _ := s.ConsoleRules(); strings.TrimSpace(text) != "" {
@@ -729,9 +730,6 @@ func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) 
 		}
 	}
 	g, err := s.globalConfig(ctx)
-	if err != nil {
-		parts = append(parts, "(The user's global defaults in "+s.GlobalRepo()+" could not be loaded for this session.)")
-	}
 	if g != nil {
 		parts = append(parts, g.common...)
 		if a := g.perAgent[agent]; a != "" {
@@ -741,11 +739,20 @@ func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) 
 			parts = append(parts, "(Note from Galactus: "+n+")")
 		}
 	}
-	if len(parts) == 0 {
+	return strings.Join(parts, "\n\n"), err
+}
+
+// globalInstructions renders layer 2, with a note if the repository is
+// configured but unavailable.
+func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) string {
+	text, err := s.UserRules(ctx, agent)
+	if err != nil {
+		text = strings.TrimSpace(text + "\n\n(The user's global defaults in " + s.GlobalRepo() + " could not be loaded for this session.)")
+	}
+	if text == "" {
 		return ""
 	}
-	return "# User defaults\n\nThe user's preferences for all projects. Project instructions after this block take precedence.\n\n" +
-		strings.Join(parts, "\n\n")
+	return "# User defaults\n\nThe user's preferences for all projects. Project instructions after this block take precedence.\n\n" + text
 }
 
 // GlobalRepo is the global configuration repository in force, "" for none: the
@@ -796,7 +803,24 @@ func (s *Service) GlobalProblem(ctx context.Context) string {
 	case g == nil:
 		return ""
 	}
-	return strings.Join(g.notes, " ")
+	return strings.TrimSpace(s.GlobalOutdated() + " " + strings.Join(g.notes, " "))
+}
+
+// GlobalOutdated says that the rules in use are from an earlier copy of the
+// repository because it cannot be read now, "" when it could be.
+func (s *Service) GlobalOutdated() string {
+	repo := s.GlobalRepo()
+	s.mu.Lock()
+	why := s.globalErr
+	s.mu.Unlock()
+	if repo == "" || why == "" {
+		return ""
+	}
+	since := ""
+	if fi, err := os.Stat(filepath.Join(s.globalDir(), globalRead)); err == nil {
+		since = " of " + fi.ModTime().UTC().Format("2006-01-02 15:04 MST")
+	}
+	return "it cannot be read now, so what it said at the last copy" + since + " stays in use. " + why
 }
 
 // globalConfig mirrors and reads the global configuration repository. It
@@ -831,11 +855,11 @@ func (s *Service) globalConfig(ctx context.Context) (*globalCfg, error) {
 		last := s.fetched[dir]
 		s.mu.Unlock()
 		if s.now().Sub(last) >= s.RefreshInterval {
-			if _, err := s.gitAuth(ctx, dir, repo, "fetch", "--quiet", "--prune", "origin"); err == nil {
-				s.mu.Lock()
-				s.fetched[dir] = s.now()
-				s.mu.Unlock()
+			_, err := s.gitAuth(ctx, dir, repo, "fetch", "--quiet", "--prune", "origin")
+			if err != nil && ctx.Err() != nil {
+				return s.readGlobal(ctx, dir) // whoever asked is gone: says nothing about the repository
 			}
+			s.globalFetched(dir, err)
 		}
 	}
 	return s.readGlobal(ctx, dir)
@@ -859,10 +883,28 @@ func (s *Service) mirrorGlobal(ctx context.Context, dir, repo string) error {
 	if err := os.Rename(tmp, dir); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.fetched[dir] = s.now()
-	s.mu.Unlock()
+	s.globalFetched(dir, nil)
 	return nil
+}
+
+// globalRead is a file in the mirror as old as the last time the repository
+// could be read.
+const globalRead = "galactus-read"
+
+// globalFetched notes how a look at the repository ended; the next one is
+// due after RefreshInterval, also when it failed, so that an outage does not
+// slow every session down.
+func (s *Service) globalFetched(dir string, err error) {
+	why := ""
+	if err != nil {
+		why = err.Error()
+		s.warn("project: the global configuration cannot be read, its last copy stays in use", "repository", s.GlobalRepo(), "err", err)
+	} else if err := os.WriteFile(filepath.Join(dir, globalRead), nil, 0o600); err != nil {
+		s.warn("project: the state of the global configuration", "err", err)
+	}
+	s.mu.Lock()
+	s.fetched[dir], s.globalErr = s.now(), why
+	s.mu.Unlock()
 }
 
 type treeEntry struct {

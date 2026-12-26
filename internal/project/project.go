@@ -126,6 +126,9 @@ type Service struct {
 	mu       sync.Mutex
 	locks    map[string]*sync.Mutex
 	fetched  map[string]time.Time
+	// globalErr is why the global configuration repository could not be read
+	// at the last try, "" when it could.
+	globalErr string
 	// formats caches the object format per repo.git (objfmt.go).
 	formats map[string]objectFormat
 	// skipFormatProbe makes createRemote rely on the refused push alone

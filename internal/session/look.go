@@ -221,7 +221,8 @@ func (r *run) askRecord(ctx context.Context, a *aside, first bool, question stri
 		if err != nil {
 			return answered{}, err
 		}
-		prompt = fmt.Sprintf(recordPreface, path, tail) + question
+		rules, _ := r.m.userRules(ctx, s.Agent)
+		prompt = rulesFor(rules) + fmt.Sprintf(recordPreface, path, tail) + question
 	}
 	got, ref, err := r.look(ctx, look{
 		account: r.acct(), model: s.Model, effort: s.Effort, base: filepath.Join(base, "cli"), ref: a.ref,

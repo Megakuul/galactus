@@ -367,6 +367,14 @@ func (p *fakeProjects) SweepCheckouts(context.Context, string) error { return ni
 // project service.
 type withInstructions struct{ *fakeProjects }
 
+// withRules adds the user's rules for all projects too.
+type withRules struct {
+	withInstructions
+	rules *string
+}
+
+func (p withRules) UserRules(context.Context, core.AgentKind) (string, error) { return *p.rules, nil }
+
 // withWork adds the optional WorkSize method: what the session has changed,
 // in all and since a commit.
 type withWork struct {

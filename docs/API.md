@@ -873,8 +873,8 @@ next operation, without a restart.
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/settings/rules` | -> `{"text", "repository", "repository_fixed", "max_bytes", "problem"?}`: what every agent is told in every project. `repository` is the global configuration repository in force (`""`: none), `repository_fixed`: the server's configuration names it; `problem`: what is wrong with it |
-| PUT | `/settings/rules` | `{"text"?, "repository"?}` changes what is given -> as GET. 400 when the text has more than `max_bytes` or the repository cannot be read (nothing is stored then), 409 when the configuration names it. Open sessions get a change with their next turn. Right to manage settings, like GET |
-| GET | `/settings/checks` | -> `{"checks": [DeliveryCheck], "in_force": [DeliveryCheck], "repository"?, "problem"?}`. A check is `{"name", "run", "if"?, "os"?}`. `checks` are those written in the console, `in_force` with those of the global configuration `repository`; `problem`: they cannot be read, and nothing is delivered |
+| PUT | `/settings/rules` | `{"text"?, "repository"?}` changes what is given -> as GET. 400 when the text has more than `max_bytes` or the repository cannot be read (nothing is stored then), 409 when the configuration names it. Open sessions get a change with their next message. Right to manage settings, like GET |
+| GET | `/settings/checks` | -> `{"checks": [DeliveryCheck], "in_force": [DeliveryCheck], "repository"?, "problem"?, "outdated"?}`. A check is `{"name", "run", "if"?, "os"?}`. `checks` are those written in the console, `in_force` with those of the global configuration `repository`; `problem`: they cannot be read, and nothing is delivered; `outdated`: the repository cannot be read now and its last copy is in use |
 | PUT | `/settings/checks` | `{"checks": [DeliveryCheck]}` replaces those of the console -> as GET. Right to manage settings, like GET |
 | GET | `/settings/integrations` | -> `Integrations` |
 | PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |

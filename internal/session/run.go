@@ -169,6 +169,8 @@ type run struct {
 	instructions string
 	// staleRules: the instructions changed since they were placed (mu).
 	staleRules bool
+	// rules are the user's rules for all projects, nil if unknown (mu).
+	rules *string
 	// tasks is the background work the CLI reports in flight; ownTurn says
 	// a turn the CLI started by itself is running. Both belong to proc and
 	// are cleared with it. While either is set the session is running even
@@ -387,6 +389,11 @@ func (r *run) activate(ctx context.Context) error {
 // written into the working tree by Projects.
 func (r *run) placeInstructions(ctx context.Context) error {
 	m := r.m
+	if rules, err := m.userRules(ctx, r.s.Agent); err == nil {
+		r.mu.Lock()
+		r.rules = &rules
+		r.mu.Unlock()
+	}
 	ip, _ := m.deps.Projects.(instructionsProvider)
 	ui, _ := r.adapter.(agent.UserInstructions)
 	if ip != nil && ui != nil && ui.UserInstructions() {
@@ -405,47 +412,6 @@ func (r *run) placeInstructions(ctx context.Context) error {
 		return fmt.Errorf("write instructions: %w", err)
 	}
 	return nil
-}
-
-// RefreshInstructions has every open session read its instructions again
-// before its next turn. The user changed the rules for all projects.
-func (m *Manager) RefreshInstructions() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, r := range m.runs {
-		r.mu.Lock()
-		r.staleRules = true
-		r.mu.Unlock()
-	}
-}
-
-// freshInstructions places changed instructions and ends the process that
-// was started with the old ones; the next one goes on in the same
-// conversation. Work the agent left in the background is not cut off: then
-// it is for a later turn.
-func (r *run) freshInstructions() {
-	r.mu.Lock()
-	stale := r.staleRules && len(r.tasks) == 0 && !r.selfTurn
-	if stale {
-		r.staleRules = false
-	}
-	r.mu.Unlock()
-	if !stale {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	err := r.placeInstructions(ctx)
-	if err == nil {
-		r.stopProc(true)
-		err = r.adapter.Install(r.agentSession())
-	}
-	if err != nil {
-		r.m.log.Warn("session: the changed rules could not be placed", "session", r.id, "err", err)
-		r.mu.Lock()
-		r.staleRules = true
-		r.mu.Unlock()
-	}
 }
 
 func evalSymlinks(p string) string {
@@ -860,6 +826,16 @@ func stopRequested(t *turn, r *run) bool {
 
 // execute delivers the prompt to the CLI and waits for the turn to end.
 func (r *run) execute(t *turn, prompt string) (agent.TurnEnd, redo) {
+	r.freshInstructions()
+	prompt, has := r.withRules(prompt)
+	end, again := r.deliver(t, prompt)
+	if again == redoNone && !end.Failed && !end.NotLoggedIn && end.Limit == nil {
+		has()
+	}
+	return end, again
+}
+
+func (r *run) deliver(t *turn, prompt string) (agent.TurnEnd, redo) {
 	h, _, err := r.ensureProc(prompt)
 	if err != nil {
 		r.emit(core.EventError, map[string]string{"message": err.Error()})
@@ -1105,7 +1081,6 @@ const maxStderrEvents = 200
 func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 	// Before every turn: the login may have been renewed, or have to be.
 	r.freshLogin()
-	r.freshInstructions()
 	r.mu.Lock()
 	h = r.proc
 	r.mu.Unlock()

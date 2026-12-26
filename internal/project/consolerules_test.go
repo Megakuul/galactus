@@ -84,6 +84,28 @@ func TestConsoleRules(t *testing.T) {
 	if got := gitT(t, filepath.Join(e.cfg.ProjectsDir(), c.Slug, "repo.git"), "show", "main:NOTES.md"); got != "mine" {
 		t.Errorf("starter files: %q", got)
 	}
+	// It can no longer be read: the copy stays in use, and that is said.
+	if p := e.svc.GlobalProblem(ctx); p != "" {
+		t.Errorf("a problem without one: %s", p)
+	}
+	bare := filepath.Join(e.gitRoot, "me/defaults.git")
+	if err := os.Rename(bare, bare+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(24 * time.Hour)
+	if out := get(a.ID, core.AgentClaude); !strings.Contains(out, "Small commits.") {
+		t.Error("the copy is not used")
+	}
+	if p := e.svc.GlobalProblem(ctx); !strings.Contains(p, "cannot be read now") || !strings.Contains(p, "last copy of 20") || e.svc.GlobalOutdated() == "" {
+		t.Errorf("nobody is told: %q", p)
+	}
+	if err := os.Rename(bare+".gone", bare); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if p := e.svc.GlobalProblem(ctx); p != "" {
+		t.Errorf("still said after it is back: %s", p)
+	}
 	// Another one at once, with another name for its branch.
 	repo = "me/other"
 	if out := get(a.ID, core.AgentClaude); !strings.Contains(out, "Large commits.") || strings.Contains(out, "Small commits.") {

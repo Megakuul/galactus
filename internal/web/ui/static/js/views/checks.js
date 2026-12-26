@@ -38,6 +38,7 @@ export function checks(s) {
     const elsewhere = v.in_force.filter((c) => !own(c));
     fill(body,
       v.problem ? note(['Nothing can be delivered until this is repaired: ', v.problem], { tone: 'danger', icon: 'alert' }) : null,
+      v.outdated ? note([v.repository, ': ', v.outdated], { tone: 'warning', icon: 'alert' }) : null,
       v.checks.length
         ? h('div', { class: 'list boxed' }, v.checks.map((c) => row(c, whereText(c),
           iconButton('edit', `Edit ${c.name}`, { onclick: () => edit(c) }), iconButton('trash', `Remove ${c.name}`, { onclick: () => remove(c) }))))

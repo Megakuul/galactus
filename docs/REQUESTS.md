@@ -942,6 +942,6 @@ pages. [ ] Not seen on the real server yet.
 **Audit:** [x] The owner logged in, and once more for `asset:edit`. Seen 2026-12-26.
 [x] Each step tried once. Seen 2026-12-26
 (255 credits, `VERIFIED.md`): parts, low poly, skeleton, ready-made movement, movement in words
-are good; completing cut parts is not and is left out. [x] The command `galactus edit3d`, named in the
+are good; completing cut parts is not and is left out. [b] The command `galactus edit3d`, named in the
 steps of `imagine --help` and `make3d --help`. `galactus shrink3d` (D175) simplifies without
 credits and is named first.

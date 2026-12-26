@@ -32,10 +32,10 @@ function text(v) {
   const err = h('div');
   const save = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => busy(save, async () => {
     const next = await api.rules.set({ text: input.value });
-    toast(next.text ? 'Rules saved. Open sessions get them with their next turn.' : 'There are no rules here any more.', { tone: 'ok' });
+    toast(next.text ? 'Rules saved. Open sessions get them with their next message.' : 'There are no rules here any more.', { tone: 'ok' });
   }, err) }, 'Save');
   return h('div', { class: 'vstack gap-3' },
-    field('Rules', input, 'Plain text or Markdown. New sessions have them from the start, open ones from their next turn.'), err, h('div', { class: 'hstack' }, save));
+    field('Rules', input, 'Plain text or Markdown. New sessions have them from the start, open ones with their next message. Ask follows them too.'), err, h('div', { class: 'hstack' }, save));
 }
 
 function repository(v) {
