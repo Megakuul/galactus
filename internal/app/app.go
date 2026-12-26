@@ -267,6 +267,12 @@ func (a *App) build() error {
 		Attachments: a.Attachments,
 		Models3D:    a.models3D,
 		Session:     a.Store.GetSession,
+		ServerLoad: func(ctx context.Context) *core.ServerLoad {
+			if a.Sessions == nil {
+				return nil // still starting
+			}
+			return a.Sessions.ServerLoad(ctx)
+		},
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
 		SocketDir:    filepath.Join(cfg.DataDir, "sock"),

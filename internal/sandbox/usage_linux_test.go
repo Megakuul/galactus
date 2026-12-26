@@ -25,7 +25,9 @@ func testUsageAndStop(t *testing.T, r *Runner) {
 	errFile := filepath.Join(l.work, "stderr")
 	// The variable holds 40 MB; the loop burns processor time.
 	spec := l.spec(`sleep 1000 &
-setsid sh -c 'x=$(head -c 40000000 /dev/zero | tr "\0" x); while :; do :; done' 2>` + errFile + `
+set -m
+sh -c 'x=$(head -c 40000000 /dev/zero | tr "\0" x); while :; do :; done' 2>` + errFile + ` &
+wait $!
 echo "command ended: $?"
 read _`)
 	spec.Env = []string{"PATH=" + r.VisiblePath(os.Getenv("PATH"))}
@@ -43,7 +45,7 @@ read _`)
 	}()
 
 	var u Usage
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		table, err := Look()
 		if err != nil {
 			t.Fatal(err)

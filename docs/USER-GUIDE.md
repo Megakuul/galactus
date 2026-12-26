@@ -753,6 +753,19 @@ follow-up instead. The conversation as you see it, the branch and the artifacts
 stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.
 
+### When the server is busy
+
+Galactus measures how much memory a session needs while it works, and starts only as
+many at once as the server has room for. A session that has to wait says "Waits for
+room" and starts by itself, yours before ideas that Galactus starts. You
+wait five minutes at most, unless the server has no memory left. **Send now** does not
+wait, **Stop** takes the session out of the line. There is no number to set.
+
+Builds and tests belong on your machines. **Fleet > This server** shows how many
+sessions the server carries, and how often a session did heavy work on it instead. When
+its memory runs out, the largest such command is stopped, and the session is told to
+run it on a machine. The session itself goes on.
+
 ### When the server's disk gets full
 
 Every disk that holds sessions, projects or logs is watched. With less than 6 GB

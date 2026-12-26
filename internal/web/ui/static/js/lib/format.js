@@ -146,6 +146,11 @@ export const STATE_LABEL = {
   rolled_back: 'Rolled back',
 };
 
+/** Label and tone of a session: one that waits for room on the server is not at work. */
+export const sessionLabel = (s) => (s.waits_for_room && s.state === 'running' ? 'Waits for room' : STATE_LABEL[s.state] || s.state);
+export const sessionTone = (s) => (s.waits_for_room && s.state === 'running' ? 'warning' : stateTone(s.state));
+export const atWork = (s) => s.state === 'running' && !s.waits_for_room;
+
 /** Tone (a status colour name) for any session, job or deployment state. */
 export function stateTone(state) {
   switch (state) {

@@ -6,7 +6,7 @@ import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
 import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
-import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
+import { agentShort, STATE_LABEL, sessionLabel, sessionTone, atWork, fmtCountdown } from '../lib/format.js';
 import { filterSessions, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
@@ -27,19 +27,19 @@ function rowFor(s) {
 
 function paintRow(el, s, activeID) {
   const unseen = s.state === 'idle' && prefs.seen.value[s.id] !== s.updated_at;
-  const sig = `${s.state}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
+  const sig = `${s.state}|${!!s.waits_for_room}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
   el.classList.toggle('is-active', s.id === activeID);
   if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.classList.toggle('is-closed', s.state === 'closed');
-  render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: s.state === 'running' }));
+  render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: atWork(s) }));
   el.querySelector('.row-title').textContent = data.sessionTitle(s);
   const limited = s.state === 'limited' && fmtCountdown(s.limited_until) ? ` · lifts in ${fmtCountdown(s.limited_until)}` : '';
   render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
   render(el.querySelector('.row-meta'), timeEl(s.updated_at));
   render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
-    s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(STATE_LABEL[s.state] || s.state, stateTone(s.state)));
+    s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(sessionLabel(s), sessionTone(s)));
 }
 
 export function mount(root, params, ctx) {

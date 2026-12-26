@@ -1732,3 +1732,15 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Not run:** `galactus imagine --agent codex` in this installation, whose server is the
   released version; a Codex account at its limit for pictures (its wording was never seen); an
   Antigravity conversation on another Google account.
+
+## What the server carries (D170)
+
+- `internal/session/capacity_test.go`, with a server whose memory the test sets: users before
+  ideas, a waiting session that says so and starts when there is room, one session that
+  never waits, "Send now", and what a turn needs from the measured ones. A command that
+  takes 400 MB is counted, and stopped when the server has 60 MB left; its agent reads why
+  and goes on.
+- `internal/sandbox/usage_linux_test.go`, in bubblewrap and without: memory and processor
+  time of a command, its name, and stopping it with a line on its standard error.
+- **Not tried:** the real server at its limit. How often heavy work ran on it before
+  was never recorded; counting begins with this version.

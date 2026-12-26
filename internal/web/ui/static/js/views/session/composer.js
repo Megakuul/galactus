@@ -186,7 +186,7 @@ export function createComposer(model, opts) {
     // Messages queued before the loaded part of the history are only counted.
     if (count > list.length) chips.push(h('span', { class: 'chip queue-chip' }, icon('queue'), plural(count - list.length, 'earlier message')));
     const { pausing, terminal, silentSince, turnAt } = model.tl;
-    const why = queueWait(sess.state, { pausing, terminal, silentSince, turnAt, login: needsLogin(data.accounts.get(sess.account_id)) });
+    const why = queueWait(sess.state, { pausing, terminal, silentSince, turnAt, room: sess.waits_for_room, login: needsLogin(data.accounts.get(sess.account_id)) });
     mount(queueEl, h('span', { class: ['queue-why xs', why.stuck && 'is-stuck'] }, why.text, why.since ? [' ', timeEl(why.since)] : null), h('div', { class: 'queue-chips' }, chips));
   }
 

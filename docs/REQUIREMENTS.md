@@ -521,11 +521,15 @@ project.
 ### R6.1 Small and cheap
 
 - **Wants:** One small server carries several sessions.
-- **Behaves:** It only thinks; the heavy work goes to the machines.
-- **Proof:** Five sessions on 4 processors and 8 GB, and the console answers
-  within a second.
-- **Built:** yes. **Stand-ins:** no. **For real:** partly: the real server has
-  2 processors and 3.8 GB and carries daily work; nobody measured its limit.
+- **Behaves:** It only thinks; the heavy work goes to the machines. "Measure how
+  many sessions the server really carries, and let Galactus keep to that by
+  itself": it measures what a turn needs and starts only as many as there is
+  memory for. Yours go before ideas started by Galactus; one that waits says so
+  and starts by itself; one always works; "Send now" does not wait (D170).
+- **Proof:** Eight sessions on 2 processors and 3.8 GB: some wait, all finish, and
+  the console answers within a second.
+- **Built:** yes. **Stand-ins:** yes. **For real:** not yet: the numbers of the real
+  server are on its page and in `galactus doctor` once it runs this.
 
 ### R6.2 No session can do harm
 
@@ -543,9 +547,15 @@ project.
 
 - **Wants:** The server stays free.
 - **Behaves:** Agents run builds and tests with `galactus run`; what one
-  session can take from the server is limited.
-- **Proof:** A full test run leaves the load of the server where it was.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+  session can take from the server is limited. "Measure how often it is ignored,
+  and prevent it where it endangers the server": a command that takes a minute of
+  processor time or 1 GiB on the server is counted with the name of its program.
+  When the server runs out of memory the largest one is stopped, and its agent is
+  told to use `galactus run` (D170). Short commands are left alone.
+- **Proof:** A full test run leaves the load of the server where it was. A build
+  that fills its memory is stopped, and the console stays usable.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the use of machines yes, counting
+  and stopping no.
 
 ### R6.4 Only you get in
 

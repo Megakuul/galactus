@@ -40,6 +40,6 @@ func (p *Process) Wait() (Exit, error)         { return Exit{}, ErrUnsupported }
 // Processes, Look, Usage and Stop: see usage_linux.go.
 type Processes struct{}
 
-func Look() (*Processes, error)                { return nil, ErrUnsupported }
-func (p *Process) Usage(*Processes) Usage      { return Usage{} }
-func (p *Process) Stop(Command, string) error  { return ErrUnsupported }
+func Look() (*Processes, error)               { return nil, ErrUnsupported }
+func (p *Process) Usage(*Processes) Usage     { return Usage{} }
+func (p *Process) Stop(Command, string) error { return ErrUnsupported }

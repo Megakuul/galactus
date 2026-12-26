@@ -157,7 +157,7 @@ func TestHeavyWorkOnTheServer(t *testing.T) {
 	h, set := withServer(t, 3*gib)
 	// Its own process group, like the shell tool of the agents.
 	script := filepath.Join(t.TempDir(), "build.sh")
-	if err := os.WriteFile(script, []byte("exec setsid -w sh -c 'x=$(head -c 400000000 /dev/zero | tr \"\\0\" x); sleep 1000' 2>&1\n"), 0o600); err != nil {
+	if err := os.WriteFile(script, []byte("exec 2>&1\nset -m\nsh -c 'x=$(head -c 400000000 /dev/zero | tr \"\\0\" x); sleep 1000' &\nwait $!\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s := h.start(core.StartSession{Prompt: "sh:." + "_" + script})

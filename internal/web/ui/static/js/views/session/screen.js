@@ -9,9 +9,9 @@ import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
 import { can, isAdmin, mayUse, shares } from '../../core/me.js';
 import { scope } from '../../core/store.js';
-import { agentShort, fmtClock, plural } from '../../lib/format.js';
+import { agentShort, atWork, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
-import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, note, progress, button } from '../../ui/kit.js';
+import { sessionPill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, note, progress, button } from '../../ui/kit.js';
 import { dropZone } from '../../ui/attach.js';
 import { support } from '../../lib/features.js';
 import * as ambience from '../../ui/ambience.js';
@@ -126,8 +126,8 @@ export function mountSession(root, id, ctx, opts = {}) {
     const title = data.sessionTitle(sess);
     titleEl.textContent = title;
     ctx.setTitle(title);
-    mount(pillSlot, statePill(sess.state));
-    mount(mark, avatar(sess.agent, { live: sess.state === 'running' }));
+    mount(pillSlot, sessionPill(sess));
+    mount(mark, avatar(sess.agent, { live: atWork(sess) }));
     mount(subEl, h('a', { href: `/projects/${sess.project_id}` }, data.projectName(sess.project_id)), ' · ', agentShort(sess.agent),
       sess.model ? [' · ', h('span', { class: 'mono' }, sess.model)] : null,
       sess.branch ? [' · ', h('span', { class: 'mono' }, sess.branch)] : null);

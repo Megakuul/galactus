@@ -773,6 +773,17 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if d.ServerLoad != nil {
+		if l := d.ServerLoad(ctx); l != nil {
+			text := fmt.Sprintf("carries %d session(s) at work, %d are, %d wait for room; in %d days %d heavy command(s) ran on it instead of on a machine, %d of them stopped for want of memory; %d job(s) ran on machines",
+				l.Carries, l.Working, l.Waiting, l.Days, l.Heavy, l.Stopped, l.Jobs)
+			for i, p := range l.Programs {
+				text += []string{"; heavy: ", ", "}[min(i, 1)] + fmt.Sprintf("%s (%d)", p.Name, p.Count)
+			}
+			add("server", wire.CheckOK, text, "")
+		}
+	}
+
 	if nodes, err := d.Nodes.List(ctx); err != nil {
 		add("run", wire.CheckFail, "the machine list cannot be read: "+err.Error(), "")
 	} else {
