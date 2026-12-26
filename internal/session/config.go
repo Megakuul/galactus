@@ -183,6 +183,15 @@ func syncCredential(pc agent.PrivateConfig, account, private string) error {
 	if !own.valid {
 		own.data = nil
 	}
+	if _, ok := pc.(agent.OpaqueLogin); ok {
+		// It is the account's until the session's CLI renews it, and again
+		// when the account's has changed.
+		given, err := os.ReadFile(private + givenSuffix)
+		if own.valid && err == nil && string(given) == digest(acc.data) {
+			return nil
+		}
+		return giveLogin(pc, private, acc.data)
+	}
 	want := pc.SessionCredential(acc.data, own.data)
 	if own.valid && pc.ReadCredential(own.data) == pc.ReadCredential(want) {
 		return nil
@@ -255,4 +264,15 @@ func (r *run) writeSkills(skills []SkillFile) error {
 		}
 	}
 	return nil
+}
+
+// givenSuffix names the file beside a session's config directory that says
+// which login of the account it was given last. The agent does not see it.
+const givenSuffix = ".login"
+
+func giveLogin(pc agent.PrivateConfig, private string, data []byte) error {
+	if err := writeCredential(private, pc.CredentialFile(), data); err != nil {
+		return err
+	}
+	return os.WriteFile(private+givenSuffix, []byte(digest(data)), 0o600)
 }

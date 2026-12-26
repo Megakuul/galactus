@@ -1,8 +1,7 @@
 package agent
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -206,44 +205,57 @@ var agyDir = filepath.Join(".gemini", "antigravity-cli")
 // account in an otherwise empty directory.
 func (Antigravity) CredentialFile() string { return filepath.Join(agyDir, "antigravity-oauth-token") }
 
-// ValidCredential: the content is Google's own and not documented. The CLI
-// writes the file when somebody signs in.
+// OpaqueLogin: the file is written by agy alone and its layout is not documented.
+func (Antigravity) OpaqueLogin() {}
+
+// ValidCredential refuses only what cannot be a login: nothing at all, and JSON
+// that is cut off or has no text in it.
 func (Antigravity) ValidCredential(data []byte) bool {
-	switch strings.TrimSpace(string(data)) {
-	case "", "{}", "null":
+	if len(bytes.TrimSpace(data)) == 0 || bytes.IndexByte(data, 0) >= 0 {
 		return false
 	}
-	return true
+	if c := bytes.TrimSpace(data)[0]; c != '{' && c != '[' {
+		return string(bytes.TrimSpace(data)) != "null"
+	}
+	var v any
+	return json.Unmarshal(data, &v) == nil && findText(v, "") != ""
 }
 
-var agyRefreshToken = regexp.MustCompile(`"refresh_?[tT]oken"\s*:\s*"([^"]+)"`)
-
-// ReadCredential tells one login from another, by its refresh token if it can
-// be found: the CLI gets itself a new access token every hour, and that is
-// still the same login. No expiry, as Galactus cannot renew it.
 func (Antigravity) ReadCredential(data []byte) Credential {
-	if len(data) == 0 {
+	var v any
+	if json.Unmarshal(data, &v) != nil {
 		return Credential{}
 	}
-	id := ""
-	if m := agyRefreshToken.FindSubmatch(data); m != nil {
-		id = string(m[1])
-	} else {
-		sum := sha256.Sum256(data)
-		id = hex.EncodeToString(sum[:])
-	}
-	return Credential{Access: id, Refresh: id}
+	return Credential{Access: findText(v, "access_token"), Refresh: findText(v, "refresh_token")}
 }
 
-// SessionCredential is the whole login, as for Gemini CLI: Google's refresh
-// tokens work any number of times. What the session's CLI has renewed since is
-// kept while the account's login is the same.
-func (a Antigravity) SessionCredential(account, own []byte) []byte {
-	if m := agyRefreshToken.FindSubmatch(own); m != nil && string(m[1]) == a.ReadCredential(account).Refresh {
-		return own
+// findText returns a text that is not empty and is stored under the key, at any
+// depth of a decoded JSON value; "" stands for every key.
+func findText(v any, key string) string {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, in := range v {
+			if s, ok := in.(string); ok && s != "" && (key == "" || k == key) {
+				return s
+			} else if s := findText(in, key); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, in := range v {
+			if s, ok := in.(string); ok && s != "" && key == "" {
+				return s
+			} else if s := findText(in, key); s != "" {
+				return s
+			}
+		}
 	}
-	return account
+	return ""
 }
+
+// SessionCredential is the whole login: Google's refresh tokens work any number
+// of times.
+func (Antigravity) SessionCredential(account, _ []byte) []byte { return account }
 
 func (Antigravity) DueCredential(data []byte) []byte { return data }
 

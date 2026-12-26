@@ -166,6 +166,11 @@
 
 /* ------------------------------------------------------------------- jobs */
 
+.node-jobs > summary { min-height: var(--touch); margin-bottom: 0; list-style: none; cursor: pointer; border-radius: var(--r-sm); }
+.node-jobs > summary::-webkit-details-marker { display: none; }
+.node-jobs > summary > .icon { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+.node-jobs > summary:hover > .icon { color: var(--text); }
+.node-jobs[open] > summary { margin-bottom: var(--s-2); }
 .node-job { align-items: flex-start; flex-wrap: wrap; row-gap: var(--s-2); }
 .node-job .row-body { flex: 1 1 280px; }
 .node-job-argv { font-size: var(--fs-sm); color: var(--text); }

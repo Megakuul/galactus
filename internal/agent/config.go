@@ -48,6 +48,12 @@ type PrivateConfig interface {
 	DueCredential(data []byte) []byte
 }
 
+// OpaqueLogin is implemented by a PrivateConfig whose credential file has no
+// documented layout. Its login is told from another by the whole file, a file
+// that a check left without a login does not mean that the provider refused it,
+// and sessions get the login whole and renew their own copy.
+type OpaqueLogin interface{ OpaqueLogin() }
+
 // Credential is what a credential file says about a login.
 type Credential struct {
 	Access  string

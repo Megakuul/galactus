@@ -183,6 +183,11 @@ func newLogin(pc agent.PrivateConfig, from, got credFile) bool {
 		return false
 	}
 	a, b := pc.ReadCredential(from.data), pc.ReadCredential(got.data)
+	if _, ok := pc.(agent.OpaqueLogin); ok {
+		// Its layout is not known for certain; a login that could be renewed
+		// is not given up for one that cannot.
+		return !bytes.Equal(from.data, got.data) && (a.Refresh == "" || b.Refresh != "")
+	}
 	return b.Access != "" && b.Refresh != "" && (a.Access != b.Access || a.Refresh != b.Refresh)
 }
 
@@ -243,6 +248,12 @@ func (m *Manager) onStage(pc agent.PrivateConfig, account core.Account, with cre
 		m.log.Info("session: an account's login was renewed", "account", account.ID)
 		return loginRenewed, nil
 	case !got.valid:
+		if _, ok := pc.(agent.OpaqueLogin); ok {
+			// Nobody saw agy wipe a login that was refused. What it left is
+			// thrown away; only its word that it is signed out counts.
+			m.log.Warn("session: a check left no login on its copy; the account keeps its own", "account", account.ID)
+			return loginKept, nil
+		}
 		return loginRefused, nil // the CLI wipes a login the provider refused
 	}
 	return loginKept, nil
@@ -348,7 +359,8 @@ func (m *Manager) loginFailed(account core.Account, access string) loginState {
 	defer cancel()
 	state := loginRefused
 	if adapter, err := adapterFor(account.Provider); err == nil {
-		if pc, ok := adapter.(agent.PrivateConfig); ok {
+		_, opaque := adapter.(agent.OpaqueLogin) // nothing renews it
+		if pc, ok := adapter.(agent.PrivateConfig); ok && !opaque {
 			state = m.renewLogin(ctx, account, pc, access)
 		}
 	}
@@ -356,6 +368,42 @@ func (m *Manager) loginFailed(account core.Account, access string) loginState {
 		m.loginLost(account)
 	}
 	return state
+}
+
+// loginFailed is Manager.loginFailed for the login the session's CLI used.
+func (r *run) loginFailed() loginState {
+	if r.resetLogin() {
+		return loginRenewed
+	}
+	return r.m.loginFailed(r.acct(), r.accessToken())
+}
+
+// resetLogin replaces a session's own copy of a whole login (Antigravity) with
+// the account's if they differ. The copy may be damaged, or stale; that says
+// nothing about the account, whose login has to be refused itself.
+func (r *run) resetLogin() bool {
+	pc, ok := r.adapter.(agent.PrivateConfig)
+	if _, opaque := r.adapter.(agent.OpaqueLogin); !ok || !opaque {
+		return false
+	}
+	account := r.acct()
+	c, err := r.m.accountCredential(pc, account)
+	if err == nil && c.valid {
+		credMu.Lock()
+		defer credMu.Unlock()
+		var own credFile
+		if own, err = readCredential(pc, r.config(), pc.CredentialFile()); err == nil && bytes.Equal(own.data, c.data) {
+			return false
+		}
+		if err = giveLogin(pc, r.config(), c.data); err == nil {
+			r.m.log.Info("session: the session's copy of the login was refused; it has the account's again", "session", r.id, "account", account.ID)
+			return true
+		}
+	}
+	if err != nil {
+		r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
+	}
+	return false
 }
 
 // renewLogin has the CLI renew the account's login, once for all who ask at

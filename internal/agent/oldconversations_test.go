@@ -173,27 +173,18 @@ func listing(t *testing.T, dir string) string {
 
 func TestAntigravityCredential(t *testing.T) {
 	a := Antigravity{}
-	for _, none := range []string{"", " \n", "{}", "null"} {
+	for _, none := range []string{"", " \n", "{}", "null", "[]", `{"token":{"access`, `{"token":{"access_token":""}}`, "\x00\x00"} {
 		if a.ValidCredential([]byte(none)) {
 			t.Errorf("%q counts as a login", none)
 		}
 	}
-	one := []byte(`{"token":{"access_token":"a1","refresh_token":"r1"}}`)
-	renewed := []byte(`{"token":{"access_token":"a2","refresh_token":"r1"}}`)
-	other := []byte(`{"token":{"access_token":"a3","refresh_token":"r2"}}`)
-	if a.ReadCredential(one) != a.ReadCredential(renewed) || a.ReadCredential(one) == a.ReadCredential(other) {
-		t.Error("a renewed login is the same one, another is not")
-	}
-	if got := a.SessionCredential(one, renewed); string(got) != string(renewed) {
-		t.Errorf("what the session renewed is lost: %s", got)
-	}
-	for _, own := range [][]byte{nil, other, []byte("opaque 1")} {
-		if got := a.SessionCredential(one, own); string(got) != string(one) {
-			t.Errorf("the account's login does not reach a session that has %q", own)
+	for _, login := range []string{`{"token":{"access_token":"a","refresh_token":"r"}}`, "an opaque text", `["a"]`} {
+		if !a.ValidCredential([]byte(login)) {
+			t.Errorf("%q does not count as a login", login)
 		}
 	}
-	if x, y := a.ReadCredential([]byte("opaque 1")), a.ReadCredential([]byte("opaque 2")); x == y || x.Access == "" || x.Refresh == "" {
-		t.Errorf("%+v %+v", x, y)
+	if got := a.ReadCredential([]byte(`{"token":{"access_token":"a","refresh_token":"r"}}`)); got.Access != "a" || got.Refresh != "r" {
+		t.Errorf("%+v", got)
 	}
 }
 

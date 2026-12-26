@@ -1165,6 +1165,10 @@ and freezes running ones until you resume. On Discord: `/limit`, `/pause`,
 `/resume`. **Remove node** fails its running jobs and keeps it from
 reconnecting; to use the machine again, enrol it anew.
 
+The node's jobs are one line, **Jobs**, that says how many are active. Open it
+for the list, with each job's output and **Cancel**. It is closed again on the
+next visit.
+
 **A machine always keeps some room for itself**, also when you grant all of
 it: a sixteenth of its threads (at least one) and a tenth of its memory
 (1 to 4 GiB), on a small machine at most a quarter of either. The sliders end

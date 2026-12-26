@@ -192,3 +192,21 @@ func TestFreshUsageBeforeMove(t *testing.T) {
 		})
 	}
 }
+
+// shellCheck is a usage check that runs a script as the account's CLI.
+type shellCheck string
+
+func (s shellCheck) Probe(ctx context.Context, _ core.Account, run usageprobe.Runner) (core.Usage, error) {
+	_, _, code, err := run.Run(ctx, []string{"/bin/sh", "-c", "cd ~/.gemini/antigravity-cli && " + string(s)}, nil, nil)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("exit %d", code)
+	}
+	return core.Usage{UpdatedAt: time.Now()}, err
+}
+
+func shellChecks(t *testing.T, script string) {
+	t.Helper()
+	old := proberFor
+	proberFor = func(core.AgentKind, string) (usageprobe.Prober, bool) { return shellCheck(script), true }
+	t.Cleanup(func() { proberFor = old })
+}

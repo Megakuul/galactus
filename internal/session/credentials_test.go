@@ -283,17 +283,23 @@ func TestRenewalWithoutAnswer(t *testing.T) {
 // A login that is not finished changes nothing; a finished one clears the
 // mark, and the session that waited for it goes on.
 func TestLoginTerminal(t *testing.T) {
+	for _, id := range []string{"codex-a", "agy-a"} {
+		t.Run(id, func(t *testing.T) { testLoginTerminal(t, id) })
+	}
+}
+
+func testLoginTerminal(t *testing.T, id string) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
-	h.login("codex-a", "old")
+	h.login(id, "old")
 	h.revoke("old")
-	cred := h.credential("codex-a")
+	cred := h.credential(id)
 	before := readFile(t, cred)
-	s := h.start(core.StartSession{Agent: core.AgentCodex, Prompt: "token"})
+	s := h.start(core.StartSession{Agent: h.account(id).Provider, Prompt: "token"})
 	h.waitState(s.ID, core.SessionFailed)
 
 	for _, code := range []string{"", "new"} {
 		n := len(h.bus.published(core.TopicAccount))
-		term, err := h.m.Login(ctx, "codex-a", 80, 24)
+		term, err := h.m.Login(ctx, id, 80, 24)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,15 +310,75 @@ func TestLoginTerminal(t *testing.T) {
 		fmt.Fprint(term, code+"\r")
 		eventually(t, func() bool { return len(h.bus.published(core.TopicAccount)) > n })
 		term.Close()
-		if code == "" && (readFile(t, cred) != before || !h.account("codex-a").NeedsLogin) {
+		if code == "" && (readFile(t, cred) != before || !h.account(id).NeedsLogin) {
 			t.Fatal("a cancelled login changed the account")
 		}
 	}
-	if h.account("codex-a").NeedsLogin {
+	if h.account(id).NeedsLogin {
 		t.Error("the login did not clear the mark")
 	}
 	h.waitEvent(s.ID, 0, core.EventAssistant, "token=new")
 	h.waitState(s.ID, core.SessionIdle)
+}
+
+// Whatever agy does to its login during a check, only a complete new one
+// becomes the account's, and the one before is kept.
+func TestAntigravityLoginFile(t *testing.T) {
+	const good, renewed = `{"token":{"access_token":"a","refresh_token":"r"}}`, `{"token":{"access_token":"b","refresh_token":"r"}}`
+	const file = "antigravity-oauth-token"
+	for _, k := range []struct{ name, does, want, previous string }{
+		{"sees it", "grep -q '\"a\"' " + file, good, ""},
+		{"renews", "printf '%s' '" + renewed + "' > " + file, renewed, good},
+		{"empties", ": > " + file, good, ""},
+		{"deletes", "rm " + file, good, ""},
+		{"cuts off", "printf '%s' '{\"token\":{\"access' > " + file, good, ""},
+		{"wipes", "printf '%s' '{\"token\":{\"access_token\":\"\"}}' > " + file, good, ""},
+		{"drops the lasting half", "printf '%s' '{\"token\":{\"access_token\":\"b\"}}' > " + file, good, ""},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			shellChecks(t, k.does)
+			h.login("agy-a", "") // makes the directory
+			cred := h.credential("agy-a")
+			if err := os.WriteFile(cred, []byte(good), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.m.checkUsage(ctx, h.account("agy-a")); err != nil {
+				t.Fatal(err)
+			}
+			previous, _ := os.ReadFile(cred + previousSuffix)
+			if got := readFile(t, cred); got != k.want || string(previous) != k.previous {
+				t.Errorf("the account has %s, before it %s", got, previous)
+			}
+			if h.account("agy-a").NeedsLogin || len(h.told()) > 0 {
+				t.Error("an account with a good login was marked")
+			}
+			s := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "say:works"})
+			h.waitEvent(s.ID, 0, core.EventAssistant, "works")
+			h.waitState(s.ID, core.SessionIdle)
+		})
+	}
+}
+
+// A broken credential file of an Antigravity account is put right from its
+// backup before the next turn.
+func TestAntigravityPreviousLogin(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("agy-a", "good")
+	cred := h.credential("agy-a")
+	if err := os.Rename(cred, cred+previousSuffix); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cred, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "token"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "good")
+	h.waitState(s.ID, core.SessionIdle)
+	h.waitToken("agy-a", "good")
+	if h.account("agy-a").NeedsLogin {
+		t.Error("the account was marked")
+	}
 }
 
 // galactusd died after the CLI had renewed the login and before it was
