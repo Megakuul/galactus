@@ -449,7 +449,19 @@ func (e *ensurer) ensureScoop(ctx context.Context) error {
 	// to learn its checksums, which failed for the first app it was tried with.
 	pinned := slices.ContainsFunc(missingApps, func(a app) bool { return a.version != "" && !strings.EqualFold(a.name, "git") })
 	noHistory := pinned && !e.exists(winJoin(e.root, "buckets", "main", ".git"))
-	if (len(missingBuckets) > 0 || noHistory) && !e.gitPresent() {
+	needsGit := (len(missingBuckets) > 0 || noHistory) && !e.gitPresent()
+	if (needsGit || len(missingApps) > 0) && e.serviceAccount() && !e.exists(winJoin(e.root, "apps", "lessmsi", "current")) {
+		// Windows Installer refuses the account of a service (error 1601), and
+		// with it fails every app that comes as an .msi, 7-Zip and so git
+		// among them. lessmsi unpacks those itself.
+		if err := e.installApp(ctx, app{name: "lessmsi", source: "main"}, "to unpack .msi files, for which Windows does not let a service use its installer"); err != nil {
+			return err
+		}
+		if err := e.scoop(ctx, "telling Scoop to use lessmsi", "config", "use_lessmsi", "true"); err != nil {
+			return err
+		}
+	}
+	if needsGit {
 		// `scoop bucket add` clones with git and refuses without it ("Git
 		// is required for buckets. Run 'scoop install git' and try again.",
 		// lib/buckets.ps1). If the project lists git itself, that entry
@@ -532,6 +544,12 @@ func (e *ensurer) appPresent(a app, note bool) bool {
 		e.o.Note(fmt.Sprintf("%s is installed in another version than the pinned %s; leaving it as it is, because the Scoop installation is shared with other workspaces.", a.name, a.version))
 	}
 	return true
+}
+
+// serviceAccount: the helper runs as a service (`galactus-node setup`) and not
+// as a person. The profiles of such accounts are kept in one place.
+func (e *ensurer) serviceAccount() bool {
+	return strings.Contains(strings.ToLower(e.env.get("USERPROFILE")), `\serviceprofiles\`)
 }
 
 func (e *ensurer) gitPresent() bool {

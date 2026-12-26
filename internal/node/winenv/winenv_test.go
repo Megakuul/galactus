@@ -150,6 +150,7 @@ func (w *world) exec(ctx context.Context, c Command) error {
 			break
 		}
 		switch args[0] {
+		case "config":
 		case "update": // turns a main bucket from an archive into a clone
 			w.add(testRoot + `\buckets\main\.git`)
 		case "bucket":
@@ -369,6 +370,32 @@ func TestPinNeedsHistory(t *testing.T) {
 	want := [][]string{scoopCmd("install", "main/git"), scoopCmd("update"), scoopCmd("install", "main/jq@1.7.1")}
 	if !reflect.DeepEqual(w.argvs(), want) {
 		t.Fatalf("commands:\n got %q\nwant %q", w.argvs(), want)
+	}
+}
+
+// The account of a service cannot use Windows Installer (seen on a real
+// Windows laptop), so .msi files are unpacked another way before anything else.
+func TestServiceAccountUnpacksItself(t *testing.T) {
+	w := newWorld(t)
+	root := `C:\WINDOWS\ServiceProfiles\GalactusNode\scoop`
+	w.env[1] = `UserProfile=C:\WINDOWS\ServiceProfiles\GalactusNode`
+	w.add(root+`\shims\scoop.ps1`, root+`\buckets\main`)
+	w.scoopfile(`{"apps":[{"Name":"ninja","Source":"main"}]}`)
+	var ran []string
+	o := w.options()
+	o.Exec = func(_ context.Context, c Command) error {
+		args := c.Argv[7:]
+		ran = append(ran, strings.Join(args, " "))
+		if args[0] == "install" {
+			w.add(root + `\apps\` + strings.TrimPrefix(args[1], "main/") + `\current`)
+		}
+		return nil
+	}
+	if _, err := Ensure(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"install main/lessmsi", "config use_lessmsi true", "install main/ninja"}; !reflect.DeepEqual(ran, want) {
+		t.Fatalf("ran %q, want %q", ran, want)
 	}
 }
 
