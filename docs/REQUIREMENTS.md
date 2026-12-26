@@ -386,7 +386,8 @@ project.
   it can change nothing else (D160).
 - **Proof:** A new session with another model says correctly what is done and
   what is next.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself;
+  imported repositories: REAL.md, row 59.
 
 ### R3.2 State, not diary
 
@@ -717,7 +718,8 @@ project.
 ### R9.3 Try what was built
 
 - **Wants:** Whatever kind of program it is, from anywhere.
-- **Behaves:** Web apps by link, logs and programs to download, screenshots;
+- **Behaves:** Web apps at their deployed address (D159), logs and programs to
+  download, screenshots;
   desktop programs and games live, with input.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.

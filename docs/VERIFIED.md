@@ -1549,4 +1549,17 @@ the requests.
   that a memory session delivers nothing but missing files.
 - The machine page, the Memory tab and the window for a new project were looked at in
   headless Chromium, wide and as on a phone, against the demo server.
-- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA.
+- In virtual machines with KVM, `vm-bubblewrap` and `vm-isolation`: a job in a container
+  draws on its display in bubblewrap and in podman, with only the sockets mounted.
+- On `thebeast`, a server without a monitor: sway came with Nix in 13 s, ffmpeg in 3 s,
+  and a Wayland and an X11 program were on the picture.
+- `TestMemoryWithTheModel` on 2026-12-26: the real Claude Code, in a whole control plane,
+  with the public repository `sharkdp/hexyl` on a stand-in GitHub, to which a
+  `docs/DECISIONS.md` of its own had been added. After 20 minutes IDEA, REQUIREMENTS and
+  STATUS were on the default branch; every file that existed was the same byte for byte.
+  The files were read: they say what the program does, what is tested and how to build it,
+  name what is not recorded instead of inventing it, and list defects with file and line.
+  Four of these were compared with the source and are right.
+- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, a
+  job with a display through a helper installed on a machine, the memory session from
+  the console of this installation.
