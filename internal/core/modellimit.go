@@ -233,17 +233,47 @@ func (a Account) MainQuota() string {
 	return ""
 }
 
+// ModelWithRoom returns the first of the models that Galactus may use on the
+// account at now, else the first that has anything left, which its owner
+// keeps. ok is false, and the model the first one, if all are used up.
+func (a Account) ModelWithRoom(models []string, now time.Time) (model string, ok bool) {
+	for _, usage := range []func(Account) Usage{
+		func(a Account) Usage { return a.Spendable(now) },
+		func(a Account) Usage { return a.Usage },
+	} {
+		for _, x := range models {
+			if blocked, _ := usage(a.For(x)).Blocked(now); !blocked {
+				return x, true
+			}
+		}
+	}
+	if len(models) > 0 {
+		model = models[0]
+	}
+	return model, false
+}
+
 type modelKey struct{}
 
 // WithModel says which model the account that Accounts.Pick chooses under ctx
 // is to work with, "" for the CLI's own choice.
 func WithModel(ctx context.Context, model string) context.Context {
-	return context.WithValue(ctx, modelKey{}, model)
+	return WithAnyModel(ctx, func(Account) []string { return []string{model} })
 }
 
-// ModelOf returns the model of WithModel; ok is false without one, and only
-// what counts for the whole account matters.
-func ModelOf(ctx context.Context) (model string, ok bool) {
-	model, ok = ctx.Value(modelKey{}).(string)
-	return model, ok
+// WithAnyModel is WithModel for work that any of several models can do, the
+// first that has room: an account counts if one of them has.
+func WithAnyModel(ctx context.Context, models func(Account) []string) context.Context {
+	return context.WithValue(ctx, modelKey{}, models)
+}
+
+// ForWork is For with the model that ctx names (WithModel, WithAnyModel).
+// Without one only what counts for the whole account matters.
+func (a Account) ForWork(ctx context.Context, now time.Time) Account {
+	models, ok := ctx.Value(modelKey{}).(func(Account) []string)
+	if !ok {
+		return a
+	}
+	model, _ := a.ModelWithRoom(models(a), now)
+	return a.For(model)
 }

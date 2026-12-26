@@ -129,3 +129,31 @@ func TestQuotaApartInPool(t *testing.T) {
 		t.Error("Claude took the limit off Gemini")
 	}
 }
+
+// Work that several models can do goes to an account where one has room.
+func TestAnyModelInPool(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	a, _ := h.p.Add(ctx, core.AgentAntigravity, "a")
+	own := core.ThirdPartyModels()
+	own.WeeklyPercent, own.WeeklyResets = 5, t0.Add(48*time.Hour)
+	if err := h.p.ReportUsage(ctx, a.ID, core.Usage{WindowPercent: -1, WeeklyPercent: 100, WeeklyResets: t0.Add(48 * time.Hour), Models: []core.ModelLimit{own}, ModelsKnown: true}); err != nil {
+		t.Fatal(err)
+	}
+	pick := func(models ...string) error {
+		_, err := h.p.Pick(core.WithAnyModel(ctx, func(core.Account) []string { return models }), core.AgentAntigravity, "")
+		return err
+	}
+	if err := pick("", "claude-opus-5-5"); err != nil {
+		t.Error(err)
+	}
+	if err := pick("", "gemini-3.5-pro"); !errors.Is(err, core.ErrNoAccount) {
+		t.Errorf("%v", err)
+	}
+	// What its owner keeps is not taken while another model has room.
+	got, _ := h.p.Get(ctx, a.ID)
+	got.Headroom, got.Usage.WeeklyPercent = 20, 90
+	if x, ok := got.ModelWithRoom([]string{"", "claude-opus-5-5"}, t0); !ok || x != "claude-opus-5-5" {
+		t.Errorf("%q, %v", x, ok)
+	}
+}

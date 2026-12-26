@@ -564,19 +564,15 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 	// parallel starts spread instead of all landing on one account.
 	// A caller acting for a user only gets that user's accounts.
 	allow := core.AccountFilter(ctx)
-	model, named := core.ModelOf(ctx)
+	now := p.now()
 	cands := make([]core.Account, 0, len(as))
 	for _, a := range as {
 		if allow != nil && !allow(a.ID) {
 			continue
 		}
 		a.Usage.WorkingSessions += len(p.reserved[a.ID])
-		if named {
-			a = a.For(model)
-		}
-		cands = append(cands, a)
+		cands = append(cands, a.ForWork(ctx, now))
 	}
-	now := p.now()
 	got, err := pick(cands, provider, prefer, now)
 	if err != nil {
 		return core.Picked{}, err

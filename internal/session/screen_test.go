@@ -582,6 +582,49 @@ func TestGuardWithItsModelUsedUp(t *testing.T) {
 	}
 }
 
+// What is checked outside of a session's queue goes to an account where any
+// model that may judge has room.
+func TestScreenWithTheMainModelsUsedUp(t *testing.T) {
+	h, _, j := guarded(t, func(asked) string { return sayOK })
+	h.m.deps.Access.(*fakeAccess).may["bob account agy-a"] = true
+	h.projects.mu.Lock()
+	h.projects.only = []string{"agy-a"}
+	h.projects.mu.Unlock()
+	monday := time.Now().Add(90 * time.Hour)
+	claude := core.ThirdPartyModels()
+	claude.NoWindow, claude.WeeklyPercent, claude.WeeklyResets = true, 0, monday
+	set := func(info core.AgentInfo) {
+		h.accounts.mu.Lock()
+		defer h.accounts.mu.Unlock()
+		a := h.accounts.accounts["agy-a"]
+		a.Info, a.Usage = info, core.Usage{WindowPercent: -1, WeeklyPercent: 100, WeeklyResets: monday, Models: []core.ModelLimit{claude}}
+		h.accounts.accounts["agy-a"] = a
+	}
+	set(core.AgentInfo{})
+	bob := core.WithActor(ctx, "bob")
+	s, err := h.m.Start(bob, core.StartSession{ProjectID: "p1", Agent: core.AgentAntigravity, AccountID: "agy-a", Model: "claude-opus-5-5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.Screen(bob, core.GuardQuestion, "p1", s.ID, "the second one"); err != nil {
+		t.Errorf("an answer: %v", err)
+	}
+	if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "a dark mode"); !errors.Is(err, core.ErrNoAccount) {
+		t.Errorf("without a session no model with room is known, got %v", err)
+	}
+	set(core.AgentInfo{Models: []core.Model{{ID: "gemini-3.5-pro"}, {ID: "claude-sonnet-5-5"}}})
+	if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "a dark mode"); err != nil {
+		t.Errorf("an idea: %v", err)
+	}
+	var models []string
+	for _, x := range j.all() {
+		models = append(models, x.account+" "+x.model)
+	}
+	if want := []string{"agy-a claude-opus-5-5", "agy-a claude-sonnet-5-5"}; !slices.Equal(models, want) {
+		t.Errorf("asked %q, want %q", models, want)
+	}
+}
+
 // No model has room: the message waits, and is delivered by itself.
 func TestGuardWithNoModelLeft(t *testing.T) {
 	h, _, _ := guarded(t, func(a asked) string {
@@ -814,11 +857,11 @@ func TestGuardSeesTheConversation(t *testing.T) {
 func TestJudgeOfAnIsolatedProject(t *testing.T) {
 	h, _, _ := guarded(t, evil)
 	h.projects.only = []string{"claude-b"}
-	a, err := h.m.judgeAccount(ctx, "p1", "bob")(nil)
+	a, err := h.m.judgeAccount(ctx, "p1", "bob")(judged{}, nil)
 	if err != nil || a.ID != "claude-b" {
 		t.Fatalf("%+v, %v", a, err)
 	}
-	if a, err = h.m.judgeAccount(ctx, "p1", "bob")(map[string]bool{"claude-b": true}); err == nil {
+	if a, err = h.m.judgeAccount(ctx, "p1", "bob")(judged{}, map[string]bool{"claude-b": true}); err == nil {
 		t.Fatalf("judged on %s, which the project does not allow", a.ID)
 	}
 }

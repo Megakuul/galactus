@@ -188,6 +188,35 @@ func TestProjectChatLimit(t *testing.T) {
 	}
 }
 
+// Nobody chose the chat's model, so one that is used up does not stop it.
+func TestProjectChatWithItsModelUsedUp(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.m.cfg.DefaultModels = map[string]string{"claude": "claude-opus-5-6"}
+	h.projects.mu.Lock()
+	h.projects.only = []string{"claude-a"}
+	h.projects.mu.Unlock()
+	h.accounts.mu.Lock()
+	a := h.accounts.accounts["claude-a"]
+	a.Info.Models = []core.Model{{ID: "opus"}, {ID: "sonnet"}}
+	a.Usage = core.Usage{WindowPercent: -1, WeeklyPercent: 30, Models: []core.ModelLimit{{Name: "Opus", Models: []string{"opus"},
+		WindowPercent: -1, NoWindow: true, WeeklyPercent: 100, WeeklyResets: time.Now().Add(90 * time.Hour)}}}
+	h.accounts.accounts["claude-a"] = a
+	h.accounts.mu.Unlock()
+	if _, err := h.ask(ctx, "say:hello"); err != nil || last(h.chat(ctx)).Text != "hello" {
+		t.Fatalf("%v %+v", err, last(h.chat(ctx)))
+	}
+	// The limit it meets is that of the model it answered with.
+	if _, err := h.ask(ctx, "limit-model:100000"); err != nil {
+		t.Fatal(err)
+	}
+	if m := last(h.chat(ctx)); !strings.Contains(m.Error, "Sonnet limit") {
+		t.Errorf("answer %+v", m)
+	}
+	if u := h.accounts.usage("claude-a"); !u.LimitedUntil.IsZero() || len(u.Models) != 2 {
+		t.Errorf("usage %+v", u)
+	}
+}
+
 // What the chat is told about sessions, questions and ideas.
 func TestProjectState(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})

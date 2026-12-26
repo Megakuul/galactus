@@ -369,42 +369,62 @@ func (m *Manager) earlier(ctx context.Context, in judged) []string {
 	return said
 }
 
-// judgeModel chooses the model that judges on the account: the small one if it
-// is quick, else the default one. Where that is used up it is one with room,
-// first the session's, then any other the CLI lists, so that a limit that the
-// session does not have cannot hold its messages. Without one free is false,
-// and the model is the one that was wanted.
+// anyModel lists the models that work for which nobody chose one may use on
+// the account, best first: the configured one, then the session's (own, "" if
+// there is none), then the others the CLI lists. A limit that only the first
+// has must not stop it.
+func (m *Manager) anyModel(account core.Account, own string) []string {
+	small := quickModel[account.Provider]
+	models := []string{m.cfg.DefaultModels[string(account.Provider)]}
+	if own != "" {
+		models = append(models, own)
+	}
+	for _, x := range account.Info.Models {
+		if !x.Legacy && !x.Default && (small == "" || !strings.Contains(strings.ToLower(x.ID), small)) {
+			models = append(models, x.ID)
+		}
+	}
+	return models
+}
+
+// judgeModels lists the models that may judge on the account, best first; for
+// a quick look that begins with the small one.
+func (m *Manager) judgeModels(account core.Account, quick bool, in judged) []string {
+	own := ""
+	if in.agent == account.Provider {
+		own = in.model
+	}
+	models := m.anyModel(account, own)
+	if small := quickModel[account.Provider]; quick && small != "" {
+		models = append([]string{small}, models...)
+	}
+	return models
+}
+
+// judgeModel chooses the model that judges on the account, the first with
+// room that is not refused, so that a limit that the session does not have
+// cannot hold its messages. Without one free is false, and the model is the
+// one that was wanted.
 func (m *Manager) judgeModel(ctx context.Context, account core.Account, quick bool, in judged, refused []string) (model string, free bool) {
 	if a, err := m.deps.Accounts.Get(ctx, account.ID); err == nil {
 		account = a
 	}
-	small := quickModel[account.Provider]
-	try := []string{m.cfg.DefaultModels[string(account.Provider)]}
-	if quick && small != "" {
-		try = []string{small, try[0]}
-	}
-	want := try[0]
-	if in.sessionID != "" && in.agent == account.Provider {
-		try = append(try, in.model)
-	}
-	for _, x := range account.Info.Models {
-		if !x.Legacy && !x.Default && (small == "" || !strings.Contains(strings.ToLower(x.ID), small)) {
-			try = append(try, x.ID)
-		}
-	}
-	now := time.Now()
-	for _, x := range try {
-		if blocked, _ := account.For(x).Usage.Blocked(now); !blocked && !slices.Contains(refused, x) {
-			return x, true
-		}
+	models := m.judgeModels(account, quick, in)
+	want := models[0]
+	models = slices.DeleteFunc(models, func(x string) bool { return slices.Contains(refused, x) })
+	if model, free = account.ModelWithRoom(models, time.Now()); free {
+		return model, true
 	}
 	return want, false
 }
 
+// picker names the account that judges in, leaving out those tried.
+type picker func(in judged, tried map[string]bool) (core.Account, error)
+
 // judge decides about a message. pick names the account to ask, leaving out
 // those tried. The error is errUnclear, errJudgeLogin, errJudgeDown, a
 // *judgeLimit or whatever kept the judge from running.
-func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[string]bool) (core.Account, error)) (verdict, error) {
+func (m *Manager) judge(ctx context.Context, in judged, pick picker) (verdict, error) {
 	name := in.projectID
 	if name != "" { // a project that is only being created has none
 		if p, err := m.deps.Projects.Get(ctx, in.projectID); err == nil {
@@ -423,7 +443,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 	var account core.Account
 	var down error // why an account was given up that has a login
 	next := func() (err error) {
-		if account, err = pick(tried); err == nil && tried[account.ID] {
+		if account, err = pick(in, tried); err == nil && tried[account.ID] {
 			err = errJudgeLogin
 		}
 		return err
@@ -614,10 +634,11 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 }
 
 // judgeAccount picks who judges for a user outside of a session: an account
-// they may use, of the project's agent if there is one. projectID is "" for a
+// they may use, of the project's agent if there is one, on which a model that
+// may judge has room (see judgeModels). projectID is "" for a
 // project that does not exist yet.
-func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) func(map[string]bool) (core.Account, error) {
-	return func(tried map[string]bool) (core.Account, error) {
+func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) picker {
+	return func(in judged, tried map[string]bool) (core.Account, error) {
 		var p core.Project
 		if projectID != "" {
 			var err error
@@ -629,6 +650,7 @@ func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) fu
 		fctx := core.NarrowAccounts(ctx, func(id string) bool {
 			return !tried[id] && p.AllowsAccount(id) && (acc == nil || acc.MayUse(ctx, userID, core.KindAccount, id))
 		})
+		fctx = core.WithAnyModel(fctx, func(a core.Account) []string { return m.judgeModels(a, false, in) })
 		var firstErr error
 		kinds := []core.AgentKind{p.DefaultAgent, core.AgentClaude, core.AgentCodex, core.AgentAntigravity}
 		for i, kind := range kinds {
@@ -773,7 +795,7 @@ func (r *run) gateGuard() {
 		if msg.Title != "" {
 			in.text += titleNote + msg.Title + ")"
 		}
-		v, err := r.m.judge(ctx, in, func(tried map[string]bool) (core.Account, error) {
+		v, err := r.m.judge(ctx, in, func(_ judged, tried map[string]bool) (core.Account, error) {
 			r.mu.Lock()
 			leave := r.leave.Account
 			r.mu.Unlock()

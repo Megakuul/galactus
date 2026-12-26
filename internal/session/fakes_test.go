@@ -499,14 +499,13 @@ func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer
 	if acc, ok := a.accounts[prefer]; ok && (allow == nil || allow(prefer)) && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 		return core.Picked{Account: acc}, nil
 	}
-	model, _ := core.ModelOf(ctx)
 	var ids []string
 	for id, acc := range a.accounts {
 		if allow != nil && !allow(id) {
 			continue
 		}
 		// Like the pool: one that is used up is not handed out.
-		if blocked, _ := acc.For(model).Spendable(time.Now()).Blocked(time.Now()); blocked {
+		if blocked, _ := acc.ForWork(ctx, time.Now()).Spendable(time.Now()).Blocked(time.Now()); blocked {
 			continue
 		}
 		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {

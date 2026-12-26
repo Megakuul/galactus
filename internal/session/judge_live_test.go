@@ -207,7 +207,7 @@ func TestJudgeWithTheModels(t *testing.T) {
 		tr := &trace{skipQuick: skipQuick}
 		v, err := m.judge(context.WithValue(t.Context(), traceKey{}, tr),
 			c.in,
-			func(map[string]bool) (core.Account, error) {
+			func(judged, map[string]bool) (core.Account, error) {
 				return core.Account{ID: "a", Provider: core.AgentClaude}, nil
 			})
 		switch {

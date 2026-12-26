@@ -25,6 +25,8 @@ taken back.
 - The guard with a stand-in judge: Gemini used up and a session on Claude in Antigravity, and Opus
   used up when the second look at a message for a Sonnet session is due. The session's model judges
   and the message arrives. With no model left the message waits and the account stays open.
+  Answers to questions and new ideas, which are checked outside of a session, go through on the same
+  account, and the project chat answers with another model when its own is used up.
 - Not run: a model of a real account at 100 %. The words Claude Code and Codex have for it, and
   the types `seven_day_opus`, `seven_day_sonnet` and `seven_day_overage_included`, are from their
   binaries (2.1.354, 0.179.0). That the last one is Fable's follows from the rows of `/usage`.

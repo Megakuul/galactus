@@ -364,6 +364,7 @@ type chatRun struct {
 	answer   *chatAnswer
 
 	agent  core.AgentKind
+	model  string // that answers
 	commit string
 	ideas  []core.Idea // what the answer wants written down
 }
@@ -408,8 +409,9 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 		}
 		problem := got.problem()
 		if got.end != nil && got.end.Limit != nil {
-			// The next question goes to another account, if there is one.
-			if err := m.reportLimit(ctx, account, m.cfg.DefaultModels[string(account.Provider)], got.end.Limit); err != nil {
+			// The next question goes to another model or account, if there is
+			// one.
+			if err := m.reportLimit(ctx, account, c.model, got.end.Limit); err != nil {
 				m.log.Warn("session: cannot report usage", "account", account.ID, "err", err)
 			}
 			return problem, nil
@@ -451,6 +453,7 @@ func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 		user := core.Actor(ctx)
 		ctx = core.NarrowAccounts(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
 	}
+	ctx = core.WithAnyModel(ctx, func(a core.Account) []string { return m.anyModel(a, "") })
 	first := c.project.DefaultAgent
 	if first == "" {
 		first = core.AgentClaude
@@ -466,7 +469,7 @@ func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 		if c.rec.Agent == kind && c.rec.Ref != "" && time.Since(c.rec.Last) < chatFresh {
 			prefer = c.rec.AccountID
 		}
-		a, err := m.deps.Accounts.Pick(core.WithModel(ctx, m.cfg.DefaultModels[string(kind)]), kind, prefer)
+		a, err := m.deps.Accounts.Pick(ctx, kind, prefer)
 		if err == nil {
 			return a.Account, nil
 		}
@@ -484,6 +487,7 @@ func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 // one, and records the conversation if there is an answer.
 func (c *chatRun) process(ctx context.Context, account core.Account, dir string, resume bool) (answered, error) {
 	m := c.m
+	c.model, _ = account.ModelWithRoom(m.anyModel(account, ""), time.Now())
 	info, err := m.runnerFor(account)
 	if err != nil {
 		return answered{}, err
@@ -510,7 +514,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		Bin: r.bin, WorkDir: dir, ConfigDir: r.configDir,
 		InstallDir: filepath.Join(base, "ro"), StateDir: filepath.Join(base, "state"),
 		ReadDirs: []string{transcripts, attached},
-		Ref:      c.rec.Ref, Model: m.cfg.DefaultModels[string(account.Provider)],
+		Ref:      c.rec.Ref, Model: c.model,
 	}
 	if !resume {
 		as.Ref = r.adapter.NewRef()
