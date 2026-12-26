@@ -84,7 +84,7 @@ All commands run from the repository root.
 | Web UI server and demo | `nix develop -c go test ./internal/web/...` | |
 | Look at the UI | `nix develop -c go run ./internal/web/devserver -demo`, then open <http://127.0.0.1:8080> | |
 | Updates of fleet and cluster machines, with stand-ins | `nix build -L .#checks.x86_64-linux.machine-update` | |
-| NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.vm-isolation`, `.#checks.x86_64-linux.vm-lid`, `.#checks.x86_64-linux.vm-backup`, `.#checks.x86_64-linux.cluster`, `.#checks.x86_64-linux.caddyfile` | KVM; `cluster` takes about ten minutes |
+| NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.vm-nix-store`, `.#checks.x86_64-linux.vm-isolation`, `.#checks.x86_64-linux.vm-lid`, `.#checks.x86_64-linux.vm-backup`, `.#checks.x86_64-linux.cluster`, `.#checks.x86_64-linux.caddyfile` | KVM; `cluster` takes about ten minutes |
 | Installing a fleet and a cluster machine | `just test-rollout` | QEMU, Nix with network, 8 GB of memory, 10 GB of disk, KVM (without it the machines are emulated, which takes hours instead of minutes); installs virtual machines over SSH |
 | Installing over another Linux | `just test-install-other IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's. `GALACTUS_TEST_UEFI=OVMF.fd` gives the machines of all these tests UEFI instead of a BIOS |
 | The script for Linux | `just test-get-script IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's |
