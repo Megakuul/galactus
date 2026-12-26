@@ -92,7 +92,8 @@ and Gemini (Google). The fallback for an unknown provider is our own drawing.
 ## Hardware and system marks
 
 `ui/static/icons/vendors.svg` holds the marks of the makers of a node's
-operating system, processor and graphics, shown in the fleet.
+operating system, processor and graphics, and of the computer itself, shown in
+the fleet.
 
 - Package: `simple-icons` 16.41.0 (https://github.com/simple-icons/simple-icons,
   CC0 1.0 for the packaging), `package/icons/<name>.svg`:

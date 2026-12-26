@@ -45,8 +45,8 @@ piece of work of its own.
 7. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
    CLI keeps its login.
 8. [ ] **What was seen, per person** instead of per browser (R9.6).
-9. [x] **Windows tools tried for real** (R8.2): Go and a pinned jq from a
-    `scoopfile.json` on the laptop (`TestRealScoop`).
+9. [x] **Windows tools tried for real** (R8.2). Seen 2026-12-26: Go and a pinned
+    jq came from a `scoopfile.json` on the laptop and ran (`TestRealScoop`).
 10. [b] **One worker per folder after a crash** (R1.3): a session and its delegate
     must not both go on in it. The delegate is closed and the session hears what it
     was at (`TestDelegateOverRestart`, with a crash too).
