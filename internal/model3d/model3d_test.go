@@ -252,8 +252,8 @@ func (f *studio) tool(name string, args map[string]any) any {
 		if f.noExport != "" {
 			return fail(f.noExport)
 		}
-		if args["texture_packaging"] != nil { // as Tripo answered on 2026-12-26
-			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj."}`)
+		if args["texture_packaging"] != nil {
+			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj.","retryable":false,"category":"input"}`)
 		}
 		f.exports++
 		return is(obj{"task": obj{"task_id": "wrap"}})
@@ -749,5 +749,19 @@ func TestLogin(t *testing.T) {
 	enter(t, s, f)
 	if st, _ := s.Status(ctx); st.Partial {
 		t.Error("logging in again did not help")
+	}
+}
+
+func TestRefusal(t *testing.T) {
+	for said, want := range map[string]error{
+		`{"code":"invalid_arguments","message":"Omit it","retryable":false,"category":"input"}`: errInput,
+		`{"code":"busy","message":"Too many tasks","retryable":true,"category":"limit"}`:        errLater,
+		`{"code":"membership","message":"Upgrade","retryable":false}`:                           ErrRefused,
+		"plain words": ErrRefused,
+	} {
+		err := refusal(said)
+		if !errors.Is(err, want) || !errors.Is(err, ErrRefused) || want == ErrRefused && (errors.Is(err, errInput) || errors.Is(err, errLater)) || strings.Contains(err.Error(), "{") {
+			t.Errorf("%s: %v", said, err)
+		}
 	}
 }

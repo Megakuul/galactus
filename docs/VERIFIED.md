@@ -96,7 +96,8 @@ taken back.
   updates while a backup runs give one deployment; an invalid `galactus.json` and one that
   drops data fail once and visibly; a server that was away; a delivery wakes the loop.
 - `internal/e2e` on `thebeast`: a session that runs `galactus preview` gets exit 69.
-- Not run: a real cluster. Tests of `internal/session` that need bubblewrap cannot run in the
+- For real: Claw on `hetzer` caught up with `main`, as its owner confirmed on 2026-12-26.
+- Not run: a failed update or a rollback on a real cluster. Tests of `internal/session` that need bubblewrap cannot run in the
   containers of the machines.
 
 ### Failover between servers (D163): what was run

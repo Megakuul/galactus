@@ -296,11 +296,10 @@ func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error)
 		return p, err
 	case errors.Is(err, ErrRefused) && !errors.Is(err, errLater):
 		p.State, p.Percent = Done, 100
-		if strings.Contains(err.Error(), "invalid_arguments") {
-			p.Message = "Tripo made a model, and Galactus asked for its file in a way Tripo does not take: " + err.Error() + ". That is a fault of Galactus and not of the plan or the login. Once it is put right, the same order fetches the model without paying again"
-			return p, nil
+		p.Message = "Tripo made a model and does not hand out its file: " + err.Error() + ". It is fetched without paying again once Tripo does"
+		if !errors.Is(err, errInput) {
+			p.Message += ". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that. If the model was deleted there, logging in anew under Settings > Integrations lets orders go on"
 		}
-		p.Message = "Tripo made a model and does not hand out its file: " + err.Error() + ". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again. If the model was deleted there, logging in anew under Settings > Integrations lets orders go on"
 		return p, nil
 	case err != nil:
 		return p, err
@@ -323,7 +322,7 @@ func (t *Studio) export(ctx context.Context, token string, at *studioTask) (stri
 		}
 		args, err := tl.arguments([]wish{
 			{names: []string{"source_model_id", "model_id"}, values: []any{at.Model}, need: true},
-			{names: []string{"format"}, values: []any{"glb", "GLB"}, need: true},
+			{names: []string{"format"}, values: []any{"glb", "GLB"}, need: true}, // carries its textures by itself
 			// The same model is exported once, however often this is asked.
 			{names: []string{"idempotency_key"}, values: []any{fmt.Sprintf("galactus-export-%s-%d", at.Model, at.Tries)}},
 		})
