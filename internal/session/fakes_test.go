@@ -371,9 +371,15 @@ type withInstructions struct{ *fakeProjects }
 type withRules struct {
 	withInstructions
 	rules *string
+	err   *error // about the repository, with what the console has in rules
 }
 
-func (p withRules) UserRules(context.Context, core.AgentKind) (string, error) { return *p.rules, nil }
+func (p withRules) UserRules(context.Context, core.AgentKind) (string, error) {
+	if p.err != nil {
+		return *p.rules, *p.err
+	}
+	return *p.rules, nil
+}
 
 // withWork adds the optional WorkSize method: what the session has changed,
 // in all and since a commit.

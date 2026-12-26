@@ -124,6 +124,18 @@ func TestConsoleRules(t *testing.T) {
 	}
 }
 
+// A mistake in the repository leaves the text of the console, and the error
+// says that there is more.
+func TestRulesWithABrokenRepo(t *testing.T) {
+	e := newEnv(t, nil)
+	e.svc.ConsoleRules = func() (string, string) { return "British spelling.", "me/defaults" }
+	e.remote("me/defaults", "main", map[string]string{"DEFAULTS.md": "Small commits.\n", "galactus.json": `{"include": [],}`})
+	text, err := e.svc.UserRules(context.Background(), core.AgentClaude)
+	if text != "British spelling." || err == nil || e.svc.GlobalProblem(context.Background()) == "" {
+		t.Errorf("%q, %v", text, err)
+	}
+}
+
 // The server's configuration goes before the console.
 func TestConfiguredRepoWins(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.GlobalConfigRepo = "me/defaults" })

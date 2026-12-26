@@ -65,7 +65,7 @@ type chatRecord struct {
 	IdeaKey string `json:"idea_key,omitempty"`
 	// Rules says which of the user's rules for all projects the conversation
 	// has (rules.go).
-	Rules string `json:"rules,omitempty"`
+	Rules rulesGiven `json:"rules,omitzero"`
 	// Pending is set from the question until its answer is stored, so that
 	// the next galactusd answers what this one did not get to (chatresume.go).
 	Pending *chatPending `json:"pending,omitempty"`
@@ -546,12 +546,13 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		c.rec.IdeaKey = newIdeaKey()
 	}
 	prompt := c.prompt(m.projectState(ctx, c.project, c.commit, files), resume)
-	rules, rulesErr := m.userRules(ctx, account.Provider)
-	if key := rulesKey(rules); rulesErr == nil && (!resume || key != c.rec.Rules) {
-		if key == "" && resume {
-			prompt = "The user removed their rules for all projects; those you were given no longer hold.\n\n" + prompt
+	given := c.rec.Rules
+	if rules, partly, err := m.userRules(ctx, account.Provider); err == nil {
+		var note string
+		if note, given = given.next(rules, partly); !resume {
+			note, given = rulesFor(rules), given.begin(rules, partly)
 		}
-		prompt = rulesFor(rules) + prompt
+		prompt = note + prompt
 	}
 	as.Images = imagesIn(c.prompt("", true), attached)
 	if rr, ok := m.deps.Projects.(repoReader); ok && m.deps.Guard != nil {
@@ -605,9 +606,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	switch {
 	case got.text != "" && !got.stopped && (got.ref != "" || as.Ref != ""):
 		c.rec.Ref, c.rec.AccountID, c.rec.Agent, c.rec.Last = firstNonEmpty(got.ref, as.Ref), account.ID, account.Provider, time.Now()
-		if rulesErr == nil {
-			c.rec.Rules = rulesKey(rules)
-		}
+		c.rec.Rules = given
 	case !resume:
 		c.rec.Ref = "" // it may not exist
 	}

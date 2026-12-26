@@ -129,6 +129,13 @@ type Service struct {
 	// globalErr is why the global configuration repository could not be read
 	// at the last try, "" when it could.
 	globalErr string
+	// globalFailed is the last try to copy one that has no copy yet. Every
+	// turn of a session asks while it is missing.
+	globalFailed struct {
+		repo string
+		at   time.Time
+		err  error
+	}
 	// formats caches the object format per repo.git (objfmt.go).
 	formats map[string]objectFormat
 	// skipFormatProbe makes createRemote rely on the refused push alone

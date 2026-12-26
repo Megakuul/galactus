@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,7 @@ func TestChangedRulesReachOpenSessions(t *testing.T) {
 	h.shutdown(h.m)
 	rules := "OLD RULES"
 	h.projects.text = "GALACTUS. OLD RULES"
-	h.projectsDep = withRules{withInstructions{h.projects}, &rules}
+	h.projectsDep = withRules{withInstructions{h.projects}, &rules, nil}
 	h.open()
 	open := map[string]core.Session{
 		"claude-a": h.start(core.StartSession{Prompt: "say:hi"}),
@@ -75,35 +76,105 @@ func TestChangedRulesReachOpenSessions(t *testing.T) {
 	has("after that", before.ID, "five", false)
 }
 
-func TestWithRules(t *testing.T) {
+// What a conversation is told, over changes and failures of the repository.
+func TestRulesGiven(t *testing.T) {
+	var g rulesGiven
+	step := func(name, rules string, partly bool, want string) {
+		t.Helper()
+		var note string
+		note, g = g.next(rules, partly)
+		if (note == "") != (want == "") || !strings.Contains(note, want) {
+			t.Errorf("%s: %q, want %q", name, note, want)
+		}
+	}
+	step("no rules", "", false, "")
+	step("nothing can be read", "", true, "")
+	step("the first", "A", false, "have changed")
+	step("the same", "A", false, "")
+	step("with a repository", "A+repo", false, "have changed")
+	step("it fails, the console has nothing", "", true, "")
+	step("it fails, the console has a new one", "B", true, "stay in force")
+	step("still", "B", true, "")
+	step("it is back", "B+repo", false, "have changed")
+	step("still", "B+repo", false, "")
+	step("it fails again", "B", true, "stay in force")
+	step("it was given up", "B", false, "")
+	step("a new one while it fails", "C", true, "stay in force")
+	step("all removed", "", false, "removed their rules")
+	step("still", "", false, "")
+}
+
+func TestWithRulesKeepsCommands(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{Prompt: "say:hi"})
 	h.waitState(s.ID, core.SessionIdle)
 	r := h.m.lookup(s.ID)
-	give := func(rules, prompt string) string {
-		r.mu.Lock()
-		r.rules = &rules
-		r.mu.Unlock()
+	r.mu.Lock()
+	r.rules = &sessionRules{text: "Be brief."}
+	r.mu.Unlock()
+	give := func(prompt string) string {
 		got, has := r.withRules(prompt)
 		has()
 		return got
 	}
-	if got := give("", "x"); got != "x" {
-		t.Errorf("no rules at all: %q", got)
-	}
-	// A command of the CLI stays one; the rules come with the next message.
-	if got := give("Be brief.", "/compact"); got != "/compact" {
+	if got := give("/compact"); got != "/compact" {
 		t.Errorf("a command: %q", got)
 	}
-	if got := give("Be brief.", "x"); !strings.Contains(got, "have changed") || !strings.Contains(got, "Be brief.") || !strings.HasSuffix(got, "\n\nx") {
-		t.Errorf("new ones: %q", got)
+	if got := give("x"); !strings.Contains(got, "Be brief.") || !strings.HasSuffix(got, "\n\nx") {
+		t.Errorf("the message after it: %q", got)
 	}
-	if got := give("Be brief.", "x"); got != "x" {
-		t.Errorf("given twice: %q", got)
+}
+
+// The console's rules arrive while the repository cannot be read, and the
+// repository's follow by themselves.
+func TestRulesWithoutTheRepository(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.shutdown(h.m)
+	rules, broken := "", error(nil)
+	h.projects.text = "GALACTUS"
+	h.projectsDep = withRules{withInstructions{h.projects}, &rules, &broken}
+	h.open()
+	s := h.start(core.StartSession{Prompt: "say:hi"})
+	h.waitState(s.ID, core.SessionIdle)
+	if _, err := h.ask(ctx, "say:hi"); err != nil {
+		t.Fatal(err)
 	}
-	if got := give("", "x"); !strings.Contains(got, "removed their rules") {
-		t.Errorf("removed: %q", got)
+	n := 0
+	both := func(when, word string, want bool) {
+		t.Helper()
+		n++
+		mark := "turn" + string(rune('a'+n))
+		evs, _ := h.store.EventsOfKinds(ctx, s.ID, core.EventAssistant)
+		h.send(s.ID, "say:"+mark)
+		h.waitEvent(s.ID, 0, core.EventAssistant, mark)
+		h.waitState(s.ID, core.SessionIdle)
+		all, _ := h.store.EventsOfKinds(ctx, s.ID, core.EventAssistant)
+		got := ""
+		for _, e := range all[len(evs):] {
+			got += string(e.Data)
+		}
+		if strings.Contains(got, word) != want {
+			t.Errorf("%s, the session: %s", when, got)
+		}
+		if _, err := h.ask(ctx, "say:"+mark); err != nil {
+			t.Fatal(err)
+		}
+		if got := last(h.chat(ctx)).Text; strings.Contains(got, word) != want {
+			t.Errorf("%s, Ask: %s", when, got)
+		}
 	}
+	rules, broken = "say:british", errors.New("galactus.json: a stray comma")
+	h.m.RefreshInstructions()
+	both("written while it is broken", "british", true)
+	processes := len(h.invocations("claude-a"))
+	both("still broken", "british", false)
+	both("still broken", "british", false)
+	if got := len(h.invocations("claude-a")); got != processes {
+		t.Errorf("%d processes, then %d: it was replaced without a change", processes, got)
+	}
+	rules, broken = "say:british say:tabs", nil
+	both("repaired, nobody saved again", "tabs", true)
+	both("after that", "tabs", false)
 }
 
 // Ask and side questions have the rules too, the chat once per conversation.
@@ -111,7 +182,7 @@ func TestRulesInTheProjectChat(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.shutdown(h.m)
 	rules := "No paid service say:ruled"
-	h.projectsDep = withRules{withInstructions{h.projects}, &rules}
+	h.projectsDep = withRules{withInstructions{h.projects}, &rules, nil}
 	h.open()
 	ask := func(q string) string {
 		t.Helper()

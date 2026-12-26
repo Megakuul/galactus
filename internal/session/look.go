@@ -221,7 +221,7 @@ func (r *run) askRecord(ctx context.Context, a *aside, first bool, question stri
 		if err != nil {
 			return answered{}, err
 		}
-		rules, _ := r.m.userRules(ctx, s.Agent)
+		rules, _, _ := r.m.userRules(ctx, s.Agent)
 		prompt = rulesFor(rules) + fmt.Sprintf(recordPreface, path, tail) + question
 	}
 	got, ref, err := r.look(ctx, look{

@@ -845,7 +845,18 @@ func (s *Service) globalConfig(ctx context.Context) (*globalCfg, error) {
 		}
 	}
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		s.mu.Lock()
+		failed := s.globalFailed
+		s.mu.Unlock()
+		if failed.repo == repo && s.now().Sub(failed.at) < s.RefreshInterval {
+			return nil, failed.err
+		}
 		if err := s.mirrorGlobal(ctx, dir, repo); err != nil {
+			if ctx.Err() == nil {
+				s.mu.Lock()
+				s.globalFailed.repo, s.globalFailed.at, s.globalFailed.err = repo, s.now(), err
+				s.mu.Unlock()
+			}
 			return nil, err
 		}
 	} else if err != nil {

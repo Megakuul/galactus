@@ -170,7 +170,7 @@ type run struct {
 	// staleRules: the instructions changed since they were placed (mu).
 	staleRules bool
 	// rules are the user's rules for all projects, nil if unknown (mu).
-	rules *string
+	rules *sessionRules
 	// tasks is the background work the CLI reports in flight; ownTurn says
 	// a turn the CLI started by itself is running. Both belong to proc and
 	// are cleared with it. While either is set the session is running even
@@ -389,9 +389,10 @@ func (r *run) activate(ctx context.Context) error {
 // written into the working tree by Projects.
 func (r *run) placeInstructions(ctx context.Context) error {
 	m := r.m
-	if rules, err := m.userRules(ctx, r.s.Agent); err == nil {
+	if rules, partly, err := m.userRules(ctx, r.s.Agent); err == nil {
 		r.mu.Lock()
-		r.rules = &rules
+		// The rest follows once the repository can be read.
+		r.rules, r.staleRules = &sessionRules{rules, partly}, partly
 		r.mu.Unlock()
 	}
 	ip, _ := m.deps.Projects.(instructionsProvider)

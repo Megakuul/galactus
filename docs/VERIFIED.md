@@ -22,7 +22,8 @@ taken back.
   until it is back.
 - With fake CLIs: three open sessions, one of each agent, get a changed text with their next
   message, once, in the same conversation, also when galactusd restarted in between. The
-  project chat gets it once per conversation. Through the whole stack: an open and a new session.
+  project chat gets it once per conversation. With a broken repository both get the console's
+  text, and the repository's rules by themselves once it is repaired. Through the whole stack: an open and a new session.
 - The page in headless Chromium against the demo server, wide and on a phone: a mistyped
   repository is refused, and text that is typed but not saved stays.
 - Not run: a side question with rules, a real agent following a rule, a real repository chosen in the console.

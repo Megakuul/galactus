@@ -1195,7 +1195,7 @@ type sessionMeta struct {
 	RefCreated bool `json:"ref_created,omitempty"`
 	// Rules says which of the user's rules for all projects the conversation
 	// has (rules.go).
-	Rules string `json:"rules,omitempty"`
+	Rules rulesGiven `json:"rules,omitzero"`
 	// AutoResume: continue on the same account when a usage limit that
 	// stopped a turn has lifted. Nil means on.
 	AutoResume *bool `json:"auto_resume,omitempty"`
