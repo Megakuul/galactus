@@ -23,7 +23,12 @@ taken back.
   on purpose: `[secret APP_KEY]` in what the service prints and in a failed deployment.
   A new value restarts only the service that gets it; deleting it takes the file
   away; the key is there after a reboot and on the server a service moves to
-  when its own dies.
+  when its own dies. All 14 parts of the test passed in one run of 25 minutes on
+  2026-12-26, on the version that is delivered here.
+- In two earlier runs, on a laptop busy with other jobs, a new value took about 100 s to
+  arrive; in 11 rounds and a full run on the idle one it took a second. Most likely the virtual
+  servers stood still; the test prints their journals if it happens again.
+- An update of the default branch that needs a new key: `TestFollowWaitsForSecrets`.
 - `internal/deploy/secrets_test.go`: limits, reserved names, lists in
   `galactus.json`, masking, rollbacks, deleting the project or the cluster. API,
   rights and passkey: `internal/api`. Dialog: `internal/web/test/secrets.test.mjs`.
