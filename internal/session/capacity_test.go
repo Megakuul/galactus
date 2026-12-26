@@ -250,3 +250,70 @@ func TestOneStopForOneStall(t *testing.T) {
 		}
 	}
 }
+
+// A session that only waited was not cut off by a restart: it goes on with
+// what waits, and does not do again what it had finished.
+func TestRestartWhileWaitingForRoom(t *testing.T) {
+	for name, crash := range map[string]bool{"orderly": false, "crash": true} {
+		t.Run(name, func(t *testing.T) {
+			h, set := withServer(t, 900<<20)
+			old := h.start(core.StartSession{Prompt: "say:finished"})
+			h.waitState(old.ID, core.SessionIdle)
+			busy := h.start(core.StartSession{Prompt: "sleep"})
+			h.waitEvent(busy.ID, 0, core.EventAssistant, "working")
+			h.send(old.ID, "say:second")
+			fresh := h.start(core.StartSession{Prompt: "say:first"})
+			h.waitRoom(old.ID, true)
+			h.waitRoom(fresh.ID, true)
+
+			if crash {
+				h.crash(old.ID)
+			} else {
+				h.shutdown(h.m)
+			}
+			set(hostState{total: 4 * gib, available: 3 * gib})
+			h.open()
+			h.waitEvent(old.ID, 0, core.EventAssistant, "second")
+			h.waitEvent(fresh.ID, 0, core.EventAssistant, "first")
+			h.waitEvent(busy.ID, 0, core.EventUser, "Galactus was restarted")
+			h.waitState(old.ID, core.SessionIdle)
+			h.waitState(fresh.ID, core.SessionIdle)
+			for _, id := range []string{old.ID, fresh.ID} {
+				if n := h.count(id, core.EventUser, "Galactus was restarted"); n != 0 {
+					t.Errorf("told %d times to do again what it had finished:\n%s", n, h.dump(id))
+				}
+			}
+			if n := h.count(old.ID, core.EventAssistant, "finished"); n != 1 {
+				t.Errorf("the finished request was answered %d times", n)
+			}
+		})
+	}
+}
+
+// What is to continue after one restart, and waits when the next one comes, is
+// in the queue already.
+func TestCutOffWhileItWaits(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "say:one"})
+	h.waitState(s.ID, core.SessionIdle)
+	s, _ = h.store.GetSession(ctx, s.ID)
+	for name, x := range map[string]struct {
+		meta  sessionMeta
+		queue string
+		want  bool
+	}{
+		"at work":                {sessionMeta{Turn: "x"}, `[]`, true},
+		"at work, more waits":    {sessionMeta{Turn: "x"}, `[{"text":"y"}]`, true},
+		"to continue, waits":     {sessionMeta{Turn: "x", OnlyWaited: true}, `[{"text":"go on: x","continues":"x","auto":true}]`, false},
+		"behind one of the user": {sessionMeta{Turn: "x", OnlyWaited: true}, `[{"text":"y"},{"text":"go on: x","continues":"x","auto":true}]`, false},
+		"only waited":            {sessionMeta{OnlyWaited: true}, `[{"text":"y"}]`, false},
+	} {
+		if err := h.store.KVPut(ctx, kvNamespace, "queue/"+s.ID, []byte(x.queue)); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := h.m.cutOff(ctx, s, x.meta); got != x.want {
+			t.Errorf("%s: cut off %v", name, got)
+		}
+	}
+	_ = h.store.KVPut(ctx, kvNamespace, "queue/"+s.ID, []byte("[]"))
+}

@@ -228,6 +228,7 @@ func (r *run) next() (message, *turn, bool) {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
 		r.meta.Turn = firstNonEmpty(msg.Continues, msg.Text)
+		r.meta.OnlyWaited = false
 		if msg.Continues == "" {
 			r.meta.Continued = 0 // counts for one turn
 		}

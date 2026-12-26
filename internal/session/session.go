@@ -1184,6 +1184,9 @@ type sessionMeta struct {
 	// work of the turn is over, however it ended, so one that a new
 	// galactusd finds was cut off (restart.go).
 	Turn string `json:"turn,omitempty"`
+	// OnlyWaited: the session counts as running because its message waits for
+	// room (capacity.go). Nothing of it is cut off by a restart.
+	OnlyWaited bool `json:"only_waited,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
 	// Pictures: the session makes pictures and stays on its account. The

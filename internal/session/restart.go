@@ -72,10 +72,15 @@ func (m *Manager) cutOff(ctx context.Context, s core.Session, meta sessionMeta) 
 	if s.State != core.SessionIdle || meta.Continued >= maxContinued {
 		return "", false
 	}
+	q := m.loadQueue(ctx, s.ID)
 	if meta.Turn != "" {
-		// Still queued: galactusd died between recording and taking it.
-		q := m.loadQueue(ctx, s.ID)
-		return meta.Turn, len(q) == 0 || q[0].Text != meta.Turn
+		// Still queued: galactusd died between recording and taking it, or it
+		// was to continue after an earlier restart and waited for room.
+		queued := len(q) > 0 && q[0].Text == meta.Turn || slices.ContainsFunc(q, func(m message) bool { return m.Continues == meta.Turn })
+		return meta.Turn, !queued
+	}
+	if meta.OnlyWaited && len(q) > 0 {
+		return "", false // for room; the queue has what it is to do
 	}
 	// Without a record: the agent's own turn about background work, or a
 	// galactusd from before the record existed. The last event tells.

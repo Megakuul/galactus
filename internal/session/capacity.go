@@ -355,6 +355,10 @@ func (r *run) room() bool {
 	}
 	// Also one that was written while the session waited already.
 	r.mu.Lock()
+	if only := len(r.tasks) == 0 && !r.selfTurn; r.meta.OnlyWaited != only {
+		r.meta.OnlyWaited = only
+		r.saveMetaLocked()
+	}
 	unseen := slices.DeleteFunc(slices.Clone(r.queue), func(q message) bool { return q.Auto || q.Noted || q.Shown || q.handoff || q.Pause })
 	r.mu.Unlock()
 	for _, q := range unseen {

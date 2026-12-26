@@ -1777,6 +1777,8 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   and goes on.
 - `internal/sandbox/usage_linux_test.go`, in bubblewrap and without: memory and processor
   time of a command, its name, and stopping it with a line on its standard error.
+- A restart while sessions wait for room, orderly and as a crash: each goes on with what waited
+  and does nothing again (`TestRestartWhileWaitingForRoom`).
 - **Not tried:** the real server at its limit. How often heavy work ran on it before
   was never recorded; counting begins with this version.
 
