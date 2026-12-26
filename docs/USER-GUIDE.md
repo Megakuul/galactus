@@ -873,7 +873,8 @@ a limit is not allowed and can get accounts suspended. After your answer only
 the missing pictures are made, and it holds for that session until the refused
 account makes pictures again. You can also type the answer; if it is not clear
 which account you mean, you are asked once more. With no account left the agent is told when each
-one resets and asks in words instead. Drafts are in `.visuals` in the session's working tree,
+one resets and asks in words instead. You are asked the same way when every Google account
+is at its usage limit and a Codex account could make them. Drafts are in `.visuals` in the session's working tree,
 which git ignores. The pictures of a question are deleted a week after its
 session was closed.
 

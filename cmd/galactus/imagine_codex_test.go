@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/agentapi/wire"
@@ -58,6 +59,33 @@ func TestImagineWithCodex(t *testing.T) {
 	if code, _, errOut := h.run(t, "imagine", "--resume", "c", "--question", qs[0].ID); code != 0 || last().Agent != core.AgentCodex || last().AccountID != "o" {
 		t.Fatalf("picked: exit %d with %+v: %s", code, last(), errOut)
 	}
+
+	// At its usage limit it is the same question; the answer holds, and a no too.
+	limit := time.Now().Add(26 * time.Hour)
+	pool.as[0].Usage = core.Usage{LimitedUntil: limit}
+	n = len(s.starts)
+	code, _, errOut := h.run(t, "imagine", "-n", "1", "--out", "e", "a tank")
+	qs, _ = h.inbox.Open(context.Background(), "p1")
+	if code != wire.ExitNotAnswered || len(s.starts) != n+1 || !strings.Contains(errOut, "usage limit") || len(qs) != 1 || !slices.Equal(qs[0].Options, []string{"Main (Codex)", wire.PicturesWithout}) {
+		t.Fatalf("limited: exit %d, questions %+v: %s", code, qs, errOut)
+	}
+	if code, _, _ := h.run(t, "imagine", "--resume", "e"); code != wire.ExitNotAnswered || len(s.starts) != n+1 {
+		t.Fatalf("limited, not answered yet: exit %d", code)
+	}
+	h.inbox.Answer(context.Background(), qs[0].ID, "Main (Codex)")
+	s.paint = paint("e")
+	if code, _, errOut := h.run(t, "imagine", "--resume", "e", "--question", qs[0].ID); code != 0 || last().AccountID != "o" {
+		t.Fatalf("limited, picked: exit %d with %+v: %s", code, last(), errOut)
+	}
+	// With no other account it is only said when pictures are possible again.
+	pool.as[1].Usage = core.Usage{LimitedUntil: limit}
+	if code, _, errOut := h.run(t, "imagine", "-n", "1", "--out", "f", "a tank"); code != wire.ExitUnavailable {
+		t.Errorf("both limited: exit %d: %s", code, errOut)
+	}
+	if qs, _ := h.inbox.Open(context.Background(), "p1"); len(qs) != 0 {
+		t.Errorf("asked with nothing to choose: %+v", qs)
+	}
+	pool.as[0].Usage, pool.as[1].Usage = core.Usage{}, core.Usage{}
 
 	// ChatGPT's free plan has no image tool: it is neither offered nor used.
 	plan := pool.as[1].Info.Plan

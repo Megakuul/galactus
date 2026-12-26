@@ -1722,7 +1722,8 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   seconds, with its image tool. On a free account the same session had no such tool; such
   accounts are not used for pictures (tests of `galactus imagine` and of the session).
 - `galactus imagine` with stand-ins: Codex by name, without a Google account that is
-  signed in, and as the user's pick after a refusal; never by itself after a refusal.
+  signed in, and as the user's pick after a refusal or at the usage limit of the Google
+  account; never by itself then.
 - `TestAntigravitySettings` in real bubblewrap: what a session writes into its settings
   reaches neither the account nor another session, and it keeps it over its turns. That a
   new login of the account reaches the session is a test on files (`TestPrivateSettings`). The real Antigravity answered with such a copy (`TestRealAside`).

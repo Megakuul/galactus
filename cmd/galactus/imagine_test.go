@@ -155,6 +155,9 @@ func (s *studio) StartDelegate(_ context.Context, _ string, in core.StartSession
 	if a.Usage.PicturesUntil.After(time.Now()) && !in.PicturesRetry {
 		return core.Session{}, &core.PicturesRefusedError{Account: a}
 	}
+	if blocked, until := a.Usage.Blocked(time.Now()); blocked {
+		return core.Session{}, &core.NoAccountError{Provider: a.Provider, Until: until}
+	}
 	s.says = s.paint(a.ID)
 	return core.Session{ID: "d1", Agent: in.Agent, AccountID: a.ID}, nil
 }

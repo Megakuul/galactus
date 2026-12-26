@@ -196,6 +196,12 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, core.ErrNoAccount) {
+			// Its accounts are at their limit and another provider's is not:
+			// the user is asked, as after a refusal.
+			if a, ok := allLimited(mine, start.Agent, time.Now()); ok && req.Pictures {
+				writeJSON(w, wire.DelegateResult{Agent: string(a.Provider), Account: accountLabel(mine, a.ID), Refused: ss.pictureRefusal(ctx, a, "")})
+				return
+			}
 			// The pool's text says when an account frees up.
 			if until := ss.picturesFrom(ctx, start.Agent); req.Pictures && !until.IsZero() {
 				writeJSON(w, wire.DelegateResult{Agent: string(start.Agent), Failed: "no account for the pictures: " + err.Error(), Until: until})

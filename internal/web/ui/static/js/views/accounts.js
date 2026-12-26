@@ -468,7 +468,7 @@ export function mount(root, _params, ctx) {
       pictures.hidden = !future(u.pictures_until);
       const again = pictures.hidden ? '' : new Date(u.pictures_until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
       pictures.textContent = u.pictures_guess
-        ? `Google refused to make more pictures on this account and named no reset time. Worth another try after ${again}. Other work goes on.`
+        ? `${a.provider === 'codex' ? 'OpenAI' : 'Google'} refused to make more pictures on this account and named no reset time. Worth another try after ${again}. Other work goes on.`
         : `No pictures left on this account until ${again}. Other work goes on.`;
       sizeNote.textContent = `${a.size ? `Counts as ${a.size < 1 && !a.size_set ? 'less than' : `${a.size}×`} ${smallest}.` : `In multiples of ${smallest}.`} New work goes to the account with the most left: size times what is free.`;
       sizeHint.hidden = !!a.size || a.disabled;

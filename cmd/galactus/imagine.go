@@ -151,7 +151,8 @@ ended; do not wait or poll. --forget takes that back.
 
 Google gives each account a quota for pictures, apart from the one for text;
 with Codex they count as usage of the ChatGPT plan.
-When it is used up, no other account is taken without the user: this command
+When it is used up, or every Google account is at its usage limit, no other
+account is taken without the user: this command
 asks them which one to go on with, prints the ID of that question and exits 3.
 Once it is answered with an account: galactus imagine --resume DIR --question ID
 The answer holds until the refused account makes pictures again: further
@@ -642,13 +643,22 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, la
 		if guess {
 			return maker + " named no reset time; worth another try after " + until.UTC().Format("2006-01-02 15:04 MST")
 		}
+		if until.IsZero() {
+			return "reset time unknown"
+		}
 		return "resets " + until.UTC().Format("2006-01-02 15:04 MST")
 	}
-	fmt.Fprintf(a.stderr, "galactus imagine: the %s account %q has no pictures left (%s)\n", maker, res.Account, when(r.Until, r.Guess))
+	details := "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff and OpenAI's terms do not allow changing accounts automatically to get past a limit, so Galactus asks every time."
+	if r.Limited {
+		fmt.Fprintf(a.stderr, "galactus imagine: the %s account %q is at its usage limit (%s)\n", maker, res.Account, when(r.Until, false))
+		details = "Pictures spend the usage of the account that makes them. Galactus never changes the account for them by itself."
+	} else {
+		fmt.Fprintf(a.stderr, "galactus imagine: the %s account %q has no pictures left (%s)\n", maker, res.Account, when(r.Until, r.Guess))
+	}
 	if r.Message != "" {
 		fmt.Fprintf(a.stderr, "%s said: %s\n", maker, r.Message)
 	}
-	if maker == "Google" {
+	if maker == "Google" && !r.Limited {
 		fmt.Fprintln(a.stderr, "This is Antigravity's quota. The Gemini app and website have limits of their own, so pictures can still work there. Text work on the account goes on.")
 	}
 	var open []wire.PictureAccount
@@ -683,7 +693,7 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, la
 	}
 	ask := wire.AskRequest{Recommended: wire.PicturesWithout,
 		Text:    r.Question,
-		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff and OpenAI's terms do not allow changing accounts automatically to get past a limit, so Galactus asks every time."}
+		Details: details}
 	for _, x := range open[:min(len(open), wire.MaxQuestionOptions-1)] {
 		ask.Options, ask.OptionNotes = append(ask.Options, x.Account), append(ask.OptionNotes, x.Plan)
 	}

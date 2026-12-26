@@ -191,24 +191,73 @@ func readPictureAnswer(q core.Question, as []core.Account) (accountID string, no
 // askAgain is added to the question when the first answer was not clear.
 const askAgain = " Your answer was not clear to Galactus: please tap one."
 
-// pictureQuestion is what the user is asked about a refused account. It is
-// the same as long as the refusal lasts, and another for the next one.
-func pictureQuestion(kind core.AgentKind, label string, u core.Usage) string {
-	text := fmt.Sprintf("%s makes no more pictures on %q until %s.", wire.PictureMaker(string(kind)), label, u.PicturesUntil.UTC().Format("2 Jan 15:04 MST"))
-	if u.PicturesGuess {
-		text = fmt.Sprintf("%s refused more pictures on %q (%s) and did not say when it makes some again.", wire.PictureMaker(string(kind)), label, u.PicturesUntil.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
+// pictureStop is until when the account makes no pictures, and whether that is
+// only a guess, or its usage limit instead of a refusal of pictures.
+func pictureStop(a core.Account, now time.Time) (until time.Time, guess, limited bool) {
+	if a.Usage.PicturesUntil.After(now) {
+		return a.Usage.PicturesUntil, a.Usage.PicturesGuess, false
+	}
+	if blocked, until := a.Spendable(now).Blocked(now); blocked {
+		return until, false, true
+	}
+	return time.Time{}, false, false
+}
+
+// pictureQuestion is what the user is asked about an account that makes none.
+// It is the same as long as that lasts, and another for the next time.
+func pictureQuestion(a core.Account, label string, now time.Time) string {
+	maker := wire.PictureMaker(string(a.Provider))
+	at := func(t time.Time) string { return t.UTC().Format("2 Jan 15:04 MST") }
+	until, guess, limited := pictureStop(a, now)
+	text := fmt.Sprintf("%s makes no more pictures on %q until %s.", maker, label, at(until))
+	switch {
+	case limited && until.IsZero():
+		text = fmt.Sprintf("The %s account %q is at its usage limit, so it makes no pictures now.", maker, label)
+	case limited: // read anew all the time, and not to the second
+		text = fmt.Sprintf("The %s account %q is at its usage limit until about %s and makes no pictures before.", maker, label, at(until.Round(10*time.Minute)))
+	case guess:
+		text = fmt.Sprintf("%s refused more pictures on %q (%s) and did not say when it makes some again.", maker, label, at(until.Add(-wire.PictureGuess)))
 	}
 	return text + " Go on with another account?"
 }
 
+// allLimited is the account of the kind that can work first, if every one that
+// is signed in is at its usage limit and another kind has one for pictures.
+func allLimited(as []core.Account, kind core.AgentKind, now time.Time) (first core.Account, ok bool) {
+	var from time.Time
+	other := false
+	for _, a := range as {
+		if a.NeedsLogin {
+			continue
+		}
+		blocked, until := a.Spendable(now).Blocked(now)
+		if a.Provider != kind {
+			other = other || !blocked && !a.Usage.PicturesUntil.After(now)
+			continue
+		}
+		if !blocked {
+			return core.Account{}, false
+		}
+		if first.ID == "" || !until.IsZero() && (from.IsZero() || until.Before(from)) {
+			first, from = a, until
+		}
+	}
+	return first, first.ID != "" && other
+}
+
 // askedPictures is the last question of this session about one of the
-// accounts that are refused now, and that account.
+// accounts that make no pictures now, and that account.
 func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as []core.Account) (last core.Question, about core.Account, err error) {
 	now := time.Now()
 	texts := map[string]core.Account{}
 	for _, a := range refused {
-		if a.Usage.PicturesUntil.After(now) {
-			text := pictureQuestion(a.Provider, accountLabel(as, a.ID), a.Usage)
+		stopped := a.Usage.PicturesUntil.After(now)
+		if !stopped { // one at its limit counts when no other of its kind can work
+			first, ok := allLimited(as, a.Provider, now)
+			stopped = ok && first.ID == a.ID
+		}
+		if stopped {
+			text := pictureQuestion(a, accountLabel(as, a.ID), now)
 			texts[text], texts[text+askAgain] = a, a
 		}
 	}
@@ -230,18 +279,21 @@ func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as
 	return last, about, nil
 }
 
-// pictureRefusal is what goes back when the account has no pictures left.
+// pictureRefusal is what goes back when the account has no pictures left or is
+// at its usage limit.
 func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, message string) *wire.PictureRefusal {
 	// The run may have ended because its time was up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	out := &wire.PictureRefusal{Until: refused.Usage.PicturesUntil, Guess: refused.Usage.PicturesGuess, Message: message}
+	now := time.Now()
+	out := &wire.PictureRefusal{Message: message}
+	out.Until, out.Guess, out.Limited = pictureStop(refused, now)
 	as, err := ss.pictureAccounts(ctx)
 	if err != nil {
 		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
 		return out
 	}
-	out.Question = pictureQuestion(refused.Provider, accountLabel(as, refused.ID), refused.Usage)
+	out.Question = pictureQuestion(refused, accountLabel(as, refused.ID), now)
 	if q, _, err := ss.askedPictures(ctx, []core.Account{refused}, as); err != nil {
 		slog.Warn("agentapi: looking for a question about pictures", "err", err)
 	} else if id, no := readPictureAnswer(q, as); q.Answered && id == "" && !no && !strings.HasSuffix(q.Text, askAgain) {
@@ -252,14 +304,16 @@ func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, mes
 			out.Picked = accountLabel(as, id)
 		}
 	}
-	now := time.Now()
 	for i, name := range pictureChoices(as) {
 		a := as[i]
 		p := wire.PictureAccount{Account: name, Plan: a.Info.Plan}
 		blocked, until := a.Spendable(now).Blocked(now)
 		switch {
 		case a.ID == refused.ID:
-			p.State, p.Until, p.Guess = wire.PicturesRefused, refused.Usage.PicturesUntil, refused.Usage.PicturesGuess
+			p.State, p.Until, p.Guess = wire.PicturesRefused, out.Until, out.Guess
+			if out.Limited {
+				p.State = wire.PicturesLimited
+			}
 		case a.NeedsLogin:
 			p.State = wire.PicturesNeedLogin
 		case a.Usage.PicturesUntil.After(now):
