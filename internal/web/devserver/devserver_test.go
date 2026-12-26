@@ -2449,7 +2449,7 @@ func TestUnblock(t *testing.T) {
 	h := demo(t)
 	var reports []core.GuardReport
 	h.want(200, "GET", "/guard/reports", nil, &reports)
-	if len(reports) != 3 || reports[0].ID != "guard-ravi" || !reports[0].Blocked || !reports[0].Closed.IsZero() {
+	if len(reports) != 4 || reports[0].ID != "guard-ravi" || !reports[0].Blocked || !reports[0].Closed.IsZero() {
 		t.Fatalf("%+v", reports)
 	}
 	var u struct {
@@ -2461,6 +2461,7 @@ func TestUnblock(t *testing.T) {
 		t.Errorf("%+v", u)
 	}
 	h.want(200, "POST", "/guard/reports/guard-jonas/close", nil, nil)
+	h.want(200, "POST", "/guard/reports/guard-repo/close", nil, nil)
 	h.want(200, "GET", "/guard/reports", nil, &reports)
 	for _, r := range reports {
 		if r.Closed.IsZero() || r.ClosedBy == "" {
