@@ -877,10 +877,23 @@ Close the remaining gaps around projects and the server that are in the requirem
 **Audit:** [b] Heavy work and the number of sessions (D170). [ ] Shared pipelines: the
 example was shown as a question, which waits for an answer. [b] Linking a local project
 worked already; now tested with delivered commits, a session's own commits and uncommitted
-files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D171).
+files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D173).
 
 ### Written down as an idea, started 2026-12-26 (only what needs me)
 Show only what really needs the user under "Needs you" on the home page, and let finished work close by itself. [...] The user: "they dont need me they should auto close". "Needs you" contains only open questions and failures that Galactus cannot fix by itself, each with what the user has to do. Not there: finished turns, sessions at work or being checked, those that continue after a restart, and limits that lift. The counter, the badge, the filter and the texts follow the same rule. What was finished stays findable in a quiet place, without a counter and without having to be clicked away. A session whose work is delivered and whose check says that everything is done closes by itself soon after. Never one with an open question, undelivered work or a running job. If the user writes to a closed session, it simply continues. A session that ends its turn with something the user must decide has to file a real question. Clean up the sessions that are finished and still open now.
 
 **Audit:** [b] All of it (D166). [ ] The sessions that are finished and still open close by
 the same rule once this runs on the server, at the first look; not watched there yet.
+
+### Written down as an idea, started 2026-12-26 (the lid while a node restarts)
+"I found a bug in galactus-nodes.... while they are restarting they dont keep the lid open lock so devices with closed lids go to sleep exactly when you restart them...."
+
+**Audit:** [b] The lock outlives the helper by two minutes (D171, `cmd/galactus-node/awake.go`).
+Tested with a virtual lid (`nix/tests/lid.nix`). [ ] Not seen on a real laptop. The first
+update from an older helper still has the gap: the old program drops its lock.
+
+### Written down as an idea, started 2026-12-26 (jobs in the fleet)
+"on the galactus ui in fleet nodes... please collapse the jobs.. it takes a lot of space and I dont need to always know it... usually I'm more looking for resources then for jobs in there"
+
+**Audit:** [b] A node's page shows its jobs as one closed line with the number of active
+ones; a click opens the list.

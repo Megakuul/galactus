@@ -18,6 +18,7 @@ import { installList, openMachineInstall } from './machine.js';
 import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
 import { chipMark, nodeNameProblem, osMark, makerMark, computerName, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
+import { isActive, jobsView } from '../lib/node-jobs.js';
 import { SCREEN_PORT, liveScreen } from '../lib/preview.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
 import { grantedOf, reserveOf, shortCare, shortOf } from '../lib/reserve.js';
@@ -31,8 +32,6 @@ const API_NAME = { cuda: 'CUDA', metal: 'Metal', vulkan: 'Vulkan', directx: 'Dir
 const API_ORDER = ['cuda', 'metal', 'vulkan', 'directx', 'rocm', 'opencl', 'opengl'];
 // Instruction sets that jobs actually ask for; the rest sit behind "show all".
 const NOTABLE_FLAGS = new Set(['avx', 'avx2', 'avx512f', 'avx512_vnni', 'avx_vnni', 'fma', 'aes', 'sha_ni', 'sse4_2', 'bmi2', 'neon', 'asimd', 'sve', 'sve2', 'sme', 'vmx', 'svm', 'amx_tile']);
-const ACTIVE_JOB = new Set(['queued', 'syncing', 'preparing', 'running']);
-const JOB_LIMIT = 30;
 const CARD_BADGES = 6;
 
 const capsOf = (n) => n.capabilities || {};
@@ -891,7 +890,7 @@ function jobRow(j) {
     if (next === sig) return;
     sig = next;
     const argv = (job.argv || []).join(' ') || '(no command)';
-    const active = ACTIVE_JOB.has(job.state);
+    const active = isActive(job);
     const took = job.exit && job.exit.wall_seconds ? job.exit.wall_seconds : secondsBetween(job.created_at, job.ended_at);
     const cancel = active && mayUse('project', job.project_id) ? h('button', { class: 'btn btn-sm btn-danger-quiet', type: 'button' }, 'Cancel') : null;
     if (cancel) cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Cancel requested', { tone: 'ok' }); }));
@@ -911,12 +910,21 @@ function jobRow(j) {
   return el;
 }
 
-function jobsSection(s, n) {
-  const sec = section('Jobs');
+/**
+ * The node's jobs behind one line that says how many there are: whoever opens
+ * a node mostly looks for its resources. `fold.open` belongs to the visit, so
+ * that a section built anew stays as it was left, and the next visit starts closed.
+ */
+function jobsSection(s, n, fold) {
+  const count = h('span', { class: 'count', hidden: true });
+  const setCount = (text) => { count.hidden = !text; count.textContent = text || ''; };
+  const details = h('details', { class: 'node-jobs', open: fold.open },
+    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, 'Jobs'), count));
+  details.addEventListener('toggle', () => { fold.open = details.open; });
   const host = h('div');
   const list = h('div', { class: 'list boxed' });
   const hint = h('p', { class: 'small muted node-jobs-hint', hidden: true }, 'Jobs of the sessions that are still open, plus everything started while this page is open.');
-  sec.append(host, hint);
+  details.append(host, hint);
   const fetched = new Map();
   let state = 'loading';
   let shown = '';
@@ -925,19 +933,23 @@ function jobsSection(s, n) {
     if (state === 'loading') return;
     const merged = new Map(fetched);
     for (const j of data.jobs.value) if (j.node_id === n.id) merged.set(j.id, j);
-    const jobs = [...merged.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, JOB_LIMIT);
-    const active = jobs.filter((j) => ACTIVE_JOB.has(j.state)).length;
-    sec.setCount(active ? `${active} active` : jobs.length || null);
-    const want = jobs.length ? 'list' : 'empty';
+    const node = findNode(n.id);
+    const view = jobsView(merged.values(), node && node.online ? loadOf(node).running_jobs || 0 : 0);
+    const jobs = view.rows;
+    setCount(view.label);
+    const want = jobs.length ? 'list' : view.hidden ? 'hidden' : 'empty';
     if (shown !== want) {
       shown = want;
-      fill(host, jobs.length ? list : empty('terminal', 'No jobs here yet', 'Commands that agents run on this node appear here, with their output.', null, { compact: true }));
+      fill(host, jobs.length ? list
+        : view.hidden ? empty('terminal', 'Nothing to show', 'The jobs that run here belong to sessions that are closed or not shared with you.', null, { compact: true })
+          : empty('terminal', 'No jobs here yet', 'Commands that agents run on this node appear here, with their output.', null, { compact: true }));
     }
     reconcile(list, jobs, (j) => j.id, jobRow, (el, j) => el.update(j));
   };
   const load = () => {
     state = 'loading';
     shown = '';
+    setCount('');
     fill(host, skeleton({ rows: 3 }));
     data.loadOpenJobs().then(() => {
       if (!s.alive) return;
@@ -947,15 +959,17 @@ function jobsSection(s, n) {
     }).catch((err) => {
       if (!s.alive || (err && err.name === 'AbortError')) return;
       state = 'loading';
+      setCount('could not be loaded');
       fill(host, errorBox(err, load, 'The jobs could not be loaded'));
     });
   };
   load();
   s.on(data.jobs, render);
+  s.on(data.nodes, render);
   // Rows name the session a job belongs to; titles arrive with the session list.
   data.need('sessions').catch(() => {});
   s.on(data.sessions, render);
-  return sec;
+  return h('section', { class: 'section' }, details);
 }
 
 function screenSection(s, n) {
@@ -1091,6 +1105,7 @@ function removeSection(n, ctx) {
 
 /** Fills `host` with the detail of one node and keeps it current. */
 function nodeDetail(s, host, idOrName, ctx, spark, focus) {
+  const jobsFold = { open: false };
   let built = null;
   let missing = false;
   // What the sections are made of: the hardware, and what the user may do with it.
@@ -1107,7 +1122,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     const share = shareSetting(cs, 'node', n.id, () => (findNode(n.id) || n).name);
     const access = share ? section('Access') : null;
     if (access) access.append(h('div', { class: 'card' }, share));
-    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
+    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n, jobsFold), access, capabilities(n), manage ? removeSection(n, ctx) : null);
     let { name } = n;
     ctx.setTitle(name);
     return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); isolation?.update(node); screen?.update(node); }, focus: head.focusTitle };

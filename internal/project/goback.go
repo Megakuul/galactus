@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,9 +19,11 @@ import (
 
 const maxUndoneShown = 50
 
-// CodeStates returns the states the default branch was in, newest first: its
-// own commits, not those a merge brought with it. before continues a list
-// after the commit it ended with, "" starts at the newest.
+// CodeStates returns the commits of the default branch, newest first. All of
+// them, and not only the first parents: a session merges the branch into its
+// own and is then what the branch moves to, so that what the branch was before
+// is the second parent. before continues a list after the commit it ended
+// with, "" starts at the newest.
 func (s *Service) CodeStates(ctx context.Context, projectID, before string, limit int) ([]core.CodeState, error) {
 	p, err := s.activeProject(ctx, projectID)
 	if err != nil {
@@ -34,18 +37,28 @@ func (s *Service) CodeStates(ctx context.Context, projectID, before string, limi
 	if err := s.refresh(ctx, &p, s.RefreshInterval); err != nil {
 		s.warn("project: showing the states known here", "project", p.ID, "err", err)
 	}
-	from, skip := "refs/heads/"+p.DefaultBranch, 0
+	ref, skip := "refs/heads/"+p.DefaultBranch, 0
 	if before != "" {
-		if from, err = s.stateOf(ctx, p, before); err != nil {
+		if before, err = s.stateOf(ctx, p, before); err != nil {
 			return nil, err
 		}
-		skip = 1
+		// Not from it onwards: that would leave out what is beside it.
+		all, err := s.git(ctx, s.repoDir(p), "log", "--format=%H", ref, "--")
+		if err != nil {
+			return nil, err
+		}
+		skip = slices.Index(strings.Fields(all), before) + 1
 	}
-	return s.codeStates(ctx, s.repoDir(p), "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), from)
+	return s.codeStates(ctx, p, "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), ref)
 }
 
-func (s *Service) codeStates(ctx context.Context, repo string, args ...string) ([]core.CodeState, error) {
-	args = append([]string{"log", "--first-parent", "-z", "--format=%H%x1f%cI%x1f%an%x1f%s"}, args...)
+func (s *Service) codeStates(ctx context.Context, p core.Project, args ...string) ([]core.CodeState, error) {
+	kept, err := s.store.KVList(ctx, kvNamespace)
+	if err != nil {
+		return nil, err
+	}
+	repo := s.repoDir(p)
+	args = append([]string{"log", "-z", "--format=%H%x1f%cI%x1f%an%x1f%s"}, args...)
 	out, err := s.git(ctx, repo, append(args, "--")...)
 	if err != nil {
 		return nil, err
@@ -57,7 +70,7 @@ func (s *Service) codeStates(ctx context.Context, repo string, args ...string) (
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339, f[1])
-		states = append(states, core.CodeState{Commit: f[0], At: at.UTC(), Author: f[2], Subject: f[3]})
+		states = append(states, core.CodeState{Commit: f[0], At: at.UTC(), Author: f[2], Subject: f[3], Delivered: kept[deliveryKey(p.ID, f[0])] != nil})
 	}
 	return states, nil
 }
@@ -109,7 +122,7 @@ func (s *Service) lookBack(ctx context.Context, p *core.Project, commit string) 
 		to  *core.CodeState
 		rev string
 	}{{&out.To, sha}, {&out.Tip, ref}} {
-		st, err := s.codeStates(ctx, repo, "--max-count=1", x.rev)
+		st, err := s.codeStates(ctx, *p, "--max-count=1", x.rev)
 		if err != nil {
 			return out, err
 		}
@@ -126,10 +139,10 @@ func (s *Service) lookBack(ctx context.Context, p *core.Project, commit string) 
 	if out.Files == 0 && files != "" {
 		out.Files = 1
 	}
-	if out.Undone, err = s.codeStates(ctx, repo, "--max-count="+strconv.Itoa(maxUndoneShown), sha+".."+ref); err != nil {
+	if out.Undone, err = s.codeStates(ctx, *p, "--max-count="+strconv.Itoa(maxUndoneShown), sha+".."+ref); err != nil {
 		return out, err
 	}
-	n, err := s.git(ctx, repo, "rev-list", "--first-parent", "--count", sha+".."+ref)
+	n, err := s.git(ctx, repo, "rev-list", "--count", sha+".."+ref)
 	if err != nil {
 		return out, err
 	}

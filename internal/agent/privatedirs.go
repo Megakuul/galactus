@@ -83,14 +83,14 @@ func PreparePrivateDirs(pd PrivateDirs, account, private, ref string) (mounts []
 	return mounts, nil
 }
 
-// copySettings makes own a copy of root without the login and without what the
+// copySettings makes own a copy of root without the login (and its backup) and without what the
 // session has directories for. These are made as something to mount on.
 func copySettings(root, own, login, inRoot string, dirs []string, links map[string]string) error {
 	tmp := own + ".new"
 	if err := errors.Join(os.RemoveAll(tmp), os.MkdirAll(filepath.Join(tmp, inRoot), 0o700)); err != nil {
 		return err
 	}
-	skip := map[string]bool{login: true}
+	skip := map[string]bool{login: true, login + PreviousSuffix: true}
 	for _, d := range dirs {
 		skip[filepath.Join(inRoot, d)] = true
 	}
@@ -138,24 +138,54 @@ func copySettings(root, own, login, inRoot string, dirs []string, links map[stri
 }
 
 // SyncPrivateLogin gives the session's copy of the settings the account's
-// login when that has changed. In between the session's CLI renews its own.
+// login when that has changed, or when the copy holds none any more. In between
+// the session's CLI renews its own.
 func SyncPrivateLogin(pd PrivateDirs, account, private string) error {
+	_, err := syncPrivateLogin(pd, account, private, false)
+	return err
+}
+
+// ResetPrivateLogin gives the session's copy the account's login even if the
+// copy holds one of its own. It reports whether there was a difference.
+func ResetPrivateLogin(pd PrivateDirs, account, private string) (changed bool, err error) {
+	return syncPrivateLogin(pd, account, private, true)
+}
+
+func syncPrivateLogin(pd PrivateDirs, account, private string, reset bool) (changed bool, err error) {
 	settings, login := pd.PrivateSettings(account)
 	data, err := os.ReadFile(filepath.Join(settings, login))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	last := filepath.Join(private, privateLogin)
-	if had, err := os.ReadFile(last); err == nil && bytes.Equal(had, data) {
-		return nil
+		return false, err
 	}
 	// Through a root: the agent writes there and could have put a link where
 	// the login goes.
 	own, err := os.OpenRoot(filepath.Join(private, privateSettings))
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer own.Close()
+	valid := func(b []byte) bool { return len(b) > 0 }
+	if lf, ok := pd.(LoginFile); ok {
+		valid = lf.ValidCredential
+	}
+	last := filepath.Join(private, privateLogin)
+	had, herr := os.ReadFile(last)
+	if herr == nil && bytes.Equal(had, data) {
+		if !valid(data) {
+			return false, nil // nothing better to give
+		}
+		var now []byte
+		if fi, err := own.Lstat(login); err == nil && fi.Mode().IsRegular() && fi.Size() <= MaxCredentialSize {
+			now, _ = own.ReadFile(login)
+		}
+		if bytes.Equal(now, data) || !reset && valid(now) {
+			return false, nil
+		}
+	}
+	return true, writePrivateLogin(own, login, last, data)
+}
+
+func writePrivateLogin(own *os.Root, login, last string, data []byte) error {
 	if len(data) == 0 { // logged out
 		if err := own.Remove(login); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

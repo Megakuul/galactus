@@ -501,12 +501,13 @@ project.
 - **Wants:** "Go back to an earlier state of a project's code from the console, as
   a new commit and never by rewriting history. Say clearly that data is not rolled
   back, and offer the backup."
-- **Behaves:** The menu of a project lists the states its code was in. Picking one
+- **Behaves:** The menu of a project lists the states its code was in and
+  marks those that were delivered. Picking one
   shows what that undoes, says that data stays as it is, and has a button for a
   backup of each place the project runs. The files come back as a new commit, or
   as a pull request where the project takes changes that way. Forward works the
   same way. If something new was delivered meanwhile, nothing happens until you
-  have seen it (D171).
+  have seen it (D173).
 - **Proof:** Three bad commits are undone with one, and the three are still in the
   history.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -628,7 +629,11 @@ project.
 - **Wants:** Your computers help without care.
 - **Behaves:** One program for Linux, macOS and Windows that starts with the
   machine, keeps it awake, shows an icon and connects outwards only (D48, D50).
-- **Proof:** A laptop with a closed lid takes a job.
+  It stays awake while the helper restarts, too (D171): "while they are restarting
+  they dont keep the lid open lock so devices with closed lids go to sleep exactly
+  when you restart them".
+- **Proof:** A laptop with a closed lid takes a job, also right after its helper
+  was restarted.
 - **Built:** yes. **Stand-ins:** yes. **For real:** Windows yes; five machines
   are online; lid and reboot not tried.
 

@@ -371,6 +371,7 @@ conversations, logs and memories (D106). The login is one plain file,
 `antigravity-cli/antigravity-oauth-token`. It is copied in whole, and again whenever
 the account's changes: as with Gemini CLI, a session renews its own copy, because
 Google's refresh tokens work more than once, and nothing is copied back.
+Account checks and login terminals run on a copy of the directory, as for the others.
 Without the sandbox there are no mounts and everything is shared.
 
 **Residual risk, plainly:**

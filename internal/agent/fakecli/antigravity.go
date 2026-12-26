@@ -67,7 +67,7 @@ func (f *fake) antigravity() int {
 			fmt.Fprintln(os.Stderr, "fake agy: the browser login cannot work on a server")
 			return 1
 		}
-		return f.login("fake-oauth-token.json")
+		return f.login("antigravity-oauth-token")
 	}
 	prompt, print := f.flag("--print")
 	in, _ := f.flag("--input-format")

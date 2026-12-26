@@ -7,13 +7,13 @@ import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can } from '../core/me.js';
 import { plural, shortCommit, isZeroTime } from '../lib/format.js';
-import { sheet, button, busy, errorBox, note, skeleton, timeEl, toast, toastError } from '../ui/kit.js';
+import { sheet, button, busy, errorBox, note, pill, skeleton, timeEl, toast, toastError } from '../ui/kit.js';
 import { clusterPath } from './deploy/shared.js';
 
 const PAGE = 30;
 
 const line = (st) => [h('div', { class: 'row-title' }, st.subject || 'No title'),
-  h('div', { class: 'row-sub' }, h('span', { class: 'mono' }, shortCommit(st.commit)), ' · ', timeEl(st.at), ' · ', st.author)];
+  h('div', { class: 'row-sub' }, h('span', { class: 'mono' }, shortCommit(st.commit)), ' · ', timeEl(st.at), ' · ', st.author, st.delivered ? [' ', pill('delivered', 'ok', { dot: false })] : null)];
 
 export function openGoBack(project) {
   return sheet({ title: 'Go back to an earlier state' }, (close) => {
@@ -29,6 +29,7 @@ export function openGoBack(project) {
     function pick() {
       const older = button('Show older ones', { size: 'sm', kind: 'ghost', icon: 'history', onclick: () => busy(older, async () => { await load(); pick(); }) });
       render(body, h('p', { class: 'muted' }, 'Pick how the code should be again. Nothing is deleted: Galactus adds a new commit, and you can go forward again the same way.'),
+        states.some((st) => st.delivered) ? h('p', { class: 'muted small' }, 'Galactus delivered those marked “delivered” exactly as they are. Others can be steps in between, without what was made elsewhere at that time.') : null,
         states.length < 2 ? h('p', null, 'There is no earlier state yet.') : null,
         h('div', { class: 'list boxed' }, states.map((st, i) => (i === 0
           ? h('div', { class: 'row' }, h('div', { class: 'row-body' }, line(st)), h('span', { class: 'xs faint' }, 'now'))

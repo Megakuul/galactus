@@ -173,6 +173,9 @@ type CodeState struct {
 	Subject string    `json:"subject"`
 	Author  string    `json:"author"`
 	At      time.Time `json:"at"`
+	// Delivered: Galactus delivered exactly this state. One without it may
+	// be a step in between, which others' work of the time is missing from.
+	Delivered bool `json:"delivered"`
 }
 
 // GoingBack is what going back to an earlier state would do. Nothing was
@@ -182,7 +185,7 @@ type GoingBack struct {
 	// Tip is the default branch as it is now. GoBack wants it again, so that
 	// nothing is undone that nobody has seen.
 	Tip CodeState `json:"tip"`
-	// Undone are the states after To, newest first, at most 50 of Count.
+	// Undone are the commits To does not have, newest first, at most 50 of Count.
 	Undone []CodeState `json:"undone"`
 	Count  int         `json:"count"`
 	// Files is how many files change.

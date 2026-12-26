@@ -145,3 +145,65 @@ func TestGoBackAsPullRequest(t *testing.T) {
 		t.Errorf("%+v", prs)
 	}
 }
+
+// Sessions merge the default branch into theirs, which it is then moved to:
+// what it was before is the second parent of the merge.
+func TestCodeStatesAfterMerges(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "App"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trees []string
+	for _, id := range []string{"s1", "s2"} {
+		dir, _, err := e.svc.Checkout(ctx, p.ID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commitIn(t, dir, "feat: "+id, map[string]string{id + ".txt": id})
+		trees = append(trees, dir)
+	}
+	first, err := e.svc.Deliver(ctx, p.ID, "s1", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := gitT(t, trees[1], "rev-parse", "HEAD")
+	if _, err := e.svc.SyncCheckout(ctx, p.ID, "s2"); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, trees[1], "merge", "--no-edit", "origin/"+p.DefaultBranch)
+	second, err := e.svc.Deliver(ctx, p.ID, "s2", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states []core.CodeState
+	for before := ""; ; { // one at a time: no page may leave anything out
+		page, err := e.svc.CodeStates(ctx, p.ID, before, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		states = append(states, page...)
+		before = page[0].Commit
+	}
+	got := map[string]bool{}
+	for _, st := range states {
+		got[st.Commit] = st.Delivered
+	}
+	if d, ok := got[step]; len(got) != len(states) || !got[first.Commit] || !got[second.Commit] || !ok || d {
+		t.Errorf("%+v", states)
+	}
+	look, err := e.svc.LookBack(ctx, p.ID, first.Commit)
+	if err != nil || look.Count != 2 || look.Files != 1 {
+		t.Errorf("%+v %v", look, err)
+	}
+	if _, err := e.svc.GoBack(ctx, p.ID, first.Commit, second.Commit); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := e.svc.CodeStates(ctx, p.ID, "", 1); err != nil || !now[0].Delivered {
+		t.Errorf("%+v %v", now, err)
+	}
+}

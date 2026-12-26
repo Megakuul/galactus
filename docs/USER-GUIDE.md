@@ -1177,6 +1177,10 @@ and freezes running ones until you resume. On Discord: `/limit`, `/pause`,
 `/resume`. **Remove node** fails its running jobs and keeps it from
 reconnecting; to use the machine again, enrol it anew.
 
+The node's jobs are one line, **Jobs**, that says how many are active. Open it
+for the list, with each job's output and **Cancel**. It is closed again on the
+next visit.
+
 **A machine always keeps some room for itself**, also when you grant all of
 it: a sixteenth of its threads (at least one) and a tenth of its memory
 (1 to 4 GiB), on a small machine at most a quarter of either. The sliders end
@@ -1350,7 +1354,8 @@ then only `galactus ship` moves what you are reviewing.
 ### Going back to an earlier state
 
 In the menu of a project (the three dots beside its buttons), **Go back to an earlier
-state…** lists the states its code was in. Pick one to see what that undoes, then
+state…** lists the states its code was in. Those marked **delivered** were on the
+default branch exactly like that; others can be steps in between. Pick one to see what that undoes, then
 **Go back**. Galactus adds a new commit with the files as they were; nothing is
 deleted from the history, and you can go forward again the same way. In a project
 with pull requests it opens one. Open sessions keep their work.

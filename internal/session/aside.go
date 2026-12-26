@@ -432,7 +432,7 @@ func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, 
 	handle(parser.Exit(exit.Code, got.stderr, got.stopped))
 	got.text = strings.Join(said, "\n\n")
 	if got.end != nil && got.end.NotLoggedIn {
-		got.login = r.m.loginFailed(r.acct(), r.accessToken())
+		got.login = r.loginFailed()
 	}
 	return got, nil
 }

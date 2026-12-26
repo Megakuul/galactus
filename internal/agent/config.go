@@ -22,6 +22,20 @@ import (
 // nothing with the account but the access token of its login. The refresh
 // token, which works only once, stays with the session manager.
 type PrivateConfig interface {
+	LoginFile
+	// SessionCredential is the credential file of a session: the account's
+	// without its refresh token, keeping what else the session's CLI has
+	// stored in its own file (nil if there is none).
+	SessionCredential(account, own []byte) []byte
+	// DueCredential is the login in a form that makes the CLI renew it
+	// before it does anything else, where the file can say that.
+	DueCredential(data []byte) []byte
+}
+
+// LoginFile is implemented by adapters whose CLI keeps the login in one known
+// file. Account checks and login terminals then run on a copy of the account's
+// directory, and only a complete login they leave there replaces the account's.
+type LoginFile interface {
 	// SeedConfig copies the owner's settings from the account's config
 	// directory into a new private one. It copies no conversations and no
 	// credentials.
@@ -36,14 +50,11 @@ type PrivateConfig interface {
 	// ReadCredential tells what there is to know about a login; what it
 	// cannot read is left zero.
 	ReadCredential(data []byte) Credential
-	// SessionCredential is the credential file of a session: the account's
-	// without its refresh token, keeping what else the session's CLI has
-	// stored in its own file (nil if there is none).
-	SessionCredential(account, own []byte) []byte
-	// DueCredential is the login in a form that makes the CLI renew it
-	// before it does anything else, where the file can say that.
-	DueCredential(data []byte) []byte
 }
+
+// PreviousSuffix ends the name of the backup of a credential file, which lies
+// beside it.
+const PreviousSuffix = ".previous"
 
 // Credential is what a credential file says about a login.
 type Credential struct {

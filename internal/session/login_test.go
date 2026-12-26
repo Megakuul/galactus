@@ -30,7 +30,11 @@ func (h *harness) login(accountID, token string) {
 	}
 	path := filepath.Join(a.ConfigDir, file)
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	// In one step: a file seen empty would be replaced by its backup.
+	if err := os.WriteFile(path+".new", []byte(content), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
 		h.t.Fatal(err)
 	}
 }

@@ -78,6 +78,53 @@ func TestAntigravityPrivateDirs(t *testing.T) {
 	}
 }
 
+// A session whose copy of the Antigravity login is damaged, or refused, gets the
+// account's again and goes on. The account is only marked when its own login is
+// refused.
+func TestAntigravityOwnLogin(t *testing.T) {
+	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}}
+	if _, err := sandbox.New(sb, nil); errors.Is(err, sandbox.ErrUnavailable) {
+		t.Skipf("bubblewrap not usable here: %v", err)
+	}
+	h := newHarness(t, sb)
+	h.login("agy-a", "good")
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "token"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "good")
+	h.waitState(s.ID, core.SessionIdle)
+	own := filepath.Join(h.m.cfg.SessionsDir(), s.ID, "private", "settings", "antigravity-cli", "antigravity-oauth-token")
+	readFile(t, own)
+	// The sandbox does not show the harness's markers; the CLI's directory does.
+	revoke := func(token string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(filepath.Dir(own), "revoked-"+token), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke("stale")
+	turn := func() int64 {
+		seq := h.lastSeq(s.ID)
+		h.send(s.ID, "token")
+		return seq
+	}
+	for _, damaged := range []string{"", `{"fake":`, `{"fake":""}`, `{"fake":"stale"}`} {
+		if err := os.WriteFile(own, []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.waitEvent(s.ID, turn(), core.EventAssistant, "good")
+		h.waitState(s.ID, core.SessionIdle)
+		if h.account("agy-a").NeedsLogin || len(h.told()) > 0 {
+			t.Fatalf("a copy holding %q marked the account", damaged)
+		}
+	}
+	revoke("good")
+	turn()
+	h.waitState(s.ID, core.SessionFailed)
+	if !h.account("agy-a").NeedsLogin {
+		t.Error("a refused login did not mark the account")
+	}
+	h.sayNothingRaw(s.ID)
+}
+
 // What a session writes into its Antigravity's settings reaches neither the
 // account nor another session of it; the login does come along.
 func TestAntigravitySettings(t *testing.T) {
@@ -90,7 +137,7 @@ func TestAntigravitySettings(t *testing.T) {
 	h.projectsDep = plainTree{h.projects}
 	h.open()
 	gemini := filepath.Join(h.account("agy-a").ConfigDir, ".gemini")
-	for name, text := range map[string]string{"config/config.json": "OWNER", "antigravity-cli/antigravity-oauth-token": "LOGIN"} {
+	for name, text := range map[string]string{"config/config.json": "OWNER", "antigravity-cli/antigravity-oauth-token": `{"fake":"LOGIN"}`} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(gemini, name)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +146,7 @@ func TestAntigravitySettings(t *testing.T) {
 		}
 	}
 	a := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "sh:cd_~/.gemini;cat_config/config.json_antigravity-cli/antigravity-oauth-token;echo_BAD|tee_config/config.json_config/hooks.json_GEMINI.md_antigravity-cli/settings.json"})
-	h.waitEvent(a.ID, 0, core.EventAssistant, "OWNERLOGINBAD")
+	h.waitEvent(a.ID, 0, core.EventAssistant, `OWNER{\"fake\":\"LOGIN\"}BAD`)
 	b := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "sh:cd_~/.gemini;cat_config/config.json;ls_config_GEMINI.md"})
 	h.waitEvent(b.ID, 0, core.EventAssistant, "output: OWNERls: cannot access 'GEMINI.md': No such file or directory\\nconfig:\\nconfig.json")
 	if out, err := exec.Command("grep", "-rl", "BAD", gemini).Output(); err == nil {

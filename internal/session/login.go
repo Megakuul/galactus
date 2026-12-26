@@ -64,7 +64,7 @@ func (m *Manager) loginEnded(ctx context.Context, accountID string) {
 	if err != nil {
 		return
 	}
-	if _, private := adapter.(agent.PrivateConfig); private {
+	if _, private := adapter.(agent.LoginFile); private {
 		return
 	}
 	if account.NeedsLogin && account.Info.LoggedIn && !account.Info.CheckedAt.Before(closed) {
@@ -128,7 +128,7 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		if tried[account.ID] {
 			r.m.loginLost(account)
 		} else {
-			state = r.m.loginFailed(account, r.accessToken())
+			state = r.loginFailed()
 		}
 		worked = worked || r.worked.Swap(false)
 		if worked && !msg.Auto {
@@ -406,7 +406,7 @@ func (r *run) noLoginText(waits bool) string {
 // work) that found no login. The next turn moves to another account if the
 // login cannot be renewed.
 func (r *run) selfTurnLostLogin() {
-	r.m.loginFailed(r.acct(), r.accessToken())
+	r.loginFailed()
 	r.mu.Lock()
 	still := r.turn == nil && !r.closed && !r.attached && r.meta.Pause == nil
 	r.mu.Unlock()

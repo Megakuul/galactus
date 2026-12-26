@@ -432,7 +432,7 @@ func (s *server) codeStates(p *core.Project) []core.CodeState {
 	out := append([]core.CodeState{}, s.wentBack[p.ID]...)
 	for i, t := range []string{"feat(sync): keep notes in step between devices", "fix: the list jumped while typing", "feat: dark theme", "refactor: one place for dates",
 		"feat(search): find words inside attachments", "fix: crash without a network", "docs: how to run it", "feat: first version", "chore: start"} {
-		out = append(out, core.CodeState{Commit: fmt.Sprintf("%x", sha1.Sum([]byte(t))), Subject: t, Author: "Nova", At: demoStart.Add(-time.Duration(i*i+1) * 7 * time.Hour)})
+		out = append(out, core.CodeState{Commit: fmt.Sprintf("%x", sha1.Sum([]byte(t))), Subject: t, Author: "Nova", At: demoStart.Add(-time.Duration(i*i+1) * 7 * time.Hour), Delivered: i%3 != 1})
 	}
 	return out
 }

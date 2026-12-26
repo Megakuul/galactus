@@ -33,16 +33,17 @@ import (
 // galactusd renews the login ahead of its expiry and hands the new access
 // token to the running sessions.
 //
-// An adapter without agent.PrivateConfig (Antigravity) works in the account's
-// own directory, or in a private copy mounted over it (agent.PrivateDirs), which
-// gets the login whole; the checks are kept apart from each other.
+// Antigravity (agent.LoginFile without agent.PrivateConfig) has the stage and
+// the backup too, but its sessions get the login whole and renew their own copy,
+// mounted over the account's directory (agent.PrivateDirs): Google's refresh
+// tokens work more than once. Nothing renews its login ahead of time.
 
 const (
 	// renewAhead is how long before its expiry a login is renewed. Claude
 	// Code does it itself with five minutes left.
 	renewAhead = 20 * time.Minute
 	// previousSuffix names the backup of a credential file.
-	previousSuffix = ".previous"
+	previousSuffix = agent.PreviousSuffix
 	stagePrefix    = "renew-"
 )
 
@@ -114,7 +115,7 @@ func (m *Manager) loginUnsure(accountID string) bool {
 
 // accountCredential reads an account's credential file. One that is there but
 // holds no login is replaced by its backup; one the owner removed is not.
-func (m *Manager) accountCredential(pc agent.PrivateConfig, account core.Account) (credFile, error) {
+func (m *Manager) accountCredential(pc agent.LoginFile, account core.Account) (credFile, error) {
 	credMu.Lock()
 	defer credMu.Unlock()
 	name := pc.CredentialFile()
@@ -137,7 +138,7 @@ func (m *Manager) accountCredential(pc agent.PrivateConfig, account core.Account
 // ever replaces an account's login. The one it replaces is kept as a backup
 // unless it was refused, and put back if the new file does not read back as
 // the login it should be.
-func commitCredential(pc agent.PrivateConfig, accountDir string, data []byte, refused bool) error {
+func commitCredential(pc agent.LoginFile, accountDir string, data []byte, refused bool) error {
 	credMu.Lock()
 	defer credMu.Unlock()
 	name := pc.CredentialFile()
@@ -178,11 +179,16 @@ func digest(b []byte) string {
 
 // newLogin says whether got is a complete login other than the one it was
 // derived from.
-func newLogin(pc agent.PrivateConfig, from, got credFile) bool {
+func newLogin(pc agent.LoginFile, from, got credFile) bool {
 	if !got.valid {
 		return false
 	}
 	a, b := pc.ReadCredential(from.data), pc.ReadCredential(got.data)
+	if _, ok := pc.(agent.PrivateConfig); !ok {
+		// Its layout is not known for certain; a login that could be renewed
+		// is not given up for one that cannot.
+		return !bytes.Equal(from.data, got.data) && (a.Refresh == "" || b.Refresh != "")
+	}
 	return b.Access != "" && b.Refresh != "" && (a.Access != b.Access || a.Refresh != b.Refresh)
 }
 
@@ -191,7 +197,7 @@ func newLogin(pc agent.PrivateConfig, from, got credFile) bool {
 // reports what became of the login; a new one is the account's when it
 // returns. force has the CLI renew at once. refused: the account's present
 // login is known not to work.
-func (m *Manager) onStage(pc agent.PrivateConfig, account core.Account, with credFile, force, refused bool, fn func(core.Account)) (loginState, error) {
+func (m *Manager) onStage(pc agent.LoginFile, account core.Account, with credFile, force, refused bool, fn func(core.Account)) (loginState, error) {
 	stage := filepath.Join(m.cfg.SessionsDir(), stagePrefix+account.ID)
 	if err := m.recoverStage(pc, account, stage); err != nil {
 		return loginKept, err
@@ -212,8 +218,8 @@ func (m *Manager) onStage(pc agent.PrivateConfig, account core.Account, with cre
 	name := pc.CredentialFile()
 	if with.valid {
 		data := with.data
-		if force {
-			data = pc.DueCredential(data)
+		if due, ok := pc.(agent.PrivateConfig); ok && force {
+			data = due.DueCredential(data)
 		}
 		// Read back by recoverStage after a crash.
 		if err := os.WriteFile(filepath.Join(stage, "from"), []byte(digest(with.data)), 0o600); err != nil {
@@ -243,6 +249,12 @@ func (m *Manager) onStage(pc agent.PrivateConfig, account core.Account, with cre
 		m.log.Info("session: an account's login was renewed", "account", account.ID)
 		return loginRenewed, nil
 	case !got.valid:
+		if _, ok := pc.(agent.PrivateConfig); !ok {
+			// Nobody saw agy wipe a login that was refused. What it left is
+			// thrown away; only its word that it is signed out counts.
+			m.log.Warn("session: a check left no login on its copy; the account keeps its own", "account", account.ID)
+			return loginKept, nil
+		}
 		return loginRefused, nil // the CLI wipes a login the provider refused
 	}
 	return loginKept, nil
@@ -251,7 +263,7 @@ func (m *Manager) onStage(pc agent.PrivateConfig, account core.Account, with cre
 // recoverStage brings home a login that was renewed on a stage whose
 // galactusd did not live to store it, unless the account has another one by
 // now.
-func (m *Manager) recoverStage(pc agent.PrivateConfig, account core.Account, stage string) error {
+func (m *Manager) recoverStage(pc agent.LoginFile, account core.Account, stage string) error {
 	if _, err := os.Stat(stage); os.IsNotExist(err) {
 		return nil
 	}
@@ -288,7 +300,7 @@ func (m *Manager) askAccount(ctx context.Context, account core.Account, fn func(
 		return err
 	}
 	defer unlock()
-	pc, ok := run.adapter.(agent.PrivateConfig)
+	pc, ok := run.adapter.(agent.LoginFile)
 	if !ok {
 		return fn(account, run)
 	}
@@ -356,6 +368,43 @@ func (m *Manager) loginFailed(account core.Account, access string) loginState {
 		m.loginLost(account)
 	}
 	return state
+}
+
+// loginFailed is Manager.loginFailed for the login the session's CLI used.
+func (r *run) loginFailed() loginState {
+	if r.resetLogin() {
+		return loginRenewed
+	}
+	return r.m.loginFailed(r.acct(), r.accessToken())
+}
+
+// resetLogin replaces a session's own copy of a whole login (Antigravity) with
+// the account's if they differ. The copy may be damaged, or stale; that says
+// nothing about the account, whose login has to be refused itself.
+func (r *run) resetLogin() bool {
+	lf, ok := r.adapter.(agent.LoginFile)
+	if _, private := r.adapter.(agent.PrivateConfig); !ok || private {
+		return false
+	}
+	pd, ok := r.adapter.(agent.PrivateDirs)
+	if !ok || !r.m.sb.Enabled() {
+		return false
+	}
+	account := r.acct()
+	c, err := r.m.accountCredential(lf, account)
+	if err == nil && c.valid {
+		credMu.Lock()
+		defer credMu.Unlock()
+		var changed bool
+		if changed, err = agent.ResetPrivateLogin(pd, account.ConfigDir, filepath.Join(r.base, "private")); err == nil && changed {
+			r.m.log.Info("session: the session's copy of the login was refused; it has the account's again", "session", r.id, "account", account.ID)
+			return true
+		}
+	}
+	if err != nil {
+		r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
+	}
+	return false
 }
 
 // renewLogin has the CLI renew the account's login, once for all who ask at
@@ -528,7 +577,7 @@ func (m *Manager) renewSoon(account core.Account) {
 // adoptLogin makes what a login terminal left in dir the account's login,
 // with the settings the CLI wrote beside it. It reports whether there was a
 // login; without one the account stays as it is.
-func (m *Manager) adoptLogin(pc agent.PrivateConfig, account core.Account, dir string) (bool, error) {
+func (m *Manager) adoptLogin(pc agent.LoginFile, account core.Account, dir string) (bool, error) {
 	got, err := readCredential(pc, dir, pc.CredentialFile())
 	if err != nil || !got.valid {
 		return false, err

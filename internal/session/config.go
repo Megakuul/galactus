@@ -72,6 +72,11 @@ func (r *run) prepareConfig() error {
 func (r *run) syncCredentials() {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
+		if lf, ok := r.adapter.(agent.LoginFile); ok {
+			if _, err := r.m.accountCredential(lf, r.acct()); err != nil { // restores a backup
+				r.m.log.Warn("session: reading the account's login", "session", r.id, "err", err)
+			}
+		}
 		if pd, ok := r.adapter.(agent.PrivateDirs); ok && r.m.sb.Enabled() {
 			credMu.Lock()
 			defer credMu.Unlock()
@@ -125,7 +130,7 @@ type credFile struct {
 // readCredential reads dir/name without leaving dir: the session's
 // directory is written by the agent, which could put a link to another
 // account's credentials where its own file should be.
-func readCredential(pc agent.PrivateConfig, dir, name string) (credFile, error) {
+func readCredential(pc agent.LoginFile, dir, name string) (credFile, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return credFile{}, err
