@@ -156,7 +156,7 @@ your passkey.
 - **A service that lists `secrets`** gets those and no others. Agents write the
   list for what the app cannot run without. While a listed one has no value,
   nothing is deployed or rolled back: the refusal names it, and the console asks for
-  the value and then deploys. An [update of the default branch](#deploy) that was
+  the value and then deploys. An [update of the default branch](#updates-of-a-project) that was
   refused is deployed by itself once you have entered it.
 - **A service without a list** gets every secret of the project.
 - **A new value** restarts the running services that get it, without a new
@@ -277,6 +277,7 @@ meanwhile, only its newest commit is deployed.
   branch before that does not count. If it fails, is canceled or is rolled back, the next commit is the
   next try. Only when servers could not be reached is the same one tried again, ten minutes
   later at the earliest and once all of them answer.
+- One that needs a [secret](#secrets) nobody has entered is deployed once it is entered.
 - What cannot begin (a `galactus.json` that is not valid, a service with data that is not
   declared any more, no room) is listed and announced as a failed deployment.
 - A session may deploy its own branch. That stays while it is ahead of the default branch.
