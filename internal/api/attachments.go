@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +36,174 @@ func (s *Server) addAttachment(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "name": kept.Name, "size": kept.Size})
 	}
+}
+
+// uploadPatience is how long an upload may bring nothing before its request
+// ends. The browser goes on with another one.
+const uploadPatience = 45 * time.Second
+
+// fileChecker is what refuses a file before it is sent: a session or a chat
+// that has no room for it.
+type fileChecker interface {
+	CheckFile(ctx context.Context, sessionID, name string, size int64) error
+	CheckChatFile(ctx context.Context, projectID, name string, size int64) error
+}
+
+// beginUpload takes a file's name and size, or refuses it for good. What it is
+// for may be named, so that a full session or chat says so now.
+func (s *Server) beginUpload(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Attachments == nil {
+		missing(w, "attaching files")
+		return
+	}
+	var in struct {
+		Name    string `json:"name"`
+		Size    *int64 `json:"size"`
+		Session string `json:"session"`
+		Chat    string `json:"chat"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if !validFileName(in.Name) || in.Size == nil {
+		httpError(w, http.StatusBadRequest, "name (a plain file name) and size are required")
+		return
+	}
+	u := currentUser(r)
+	err := attach.CheckSize(in.Name, *in.Size)
+	if fc, ok := s.deps.Sessions.(fileChecker); ok && err == nil {
+		switch {
+		case in.Session != "":
+			if s.sessionLevel(r.Context(), u, in.Session) < access.Use {
+				err = errHidden
+				break
+			}
+			err = fc.CheckFile(r.Context(), in.Session, in.Name, *in.Size)
+		case in.Chat != "":
+			if s.projectLevel(r.Context(), u, in.Chat) < access.Use {
+				err = errHidden
+				break
+			}
+			err = fc.CheckChatFile(r.Context(), in.Chat, in.Name, *in.Size)
+		}
+	}
+	var up attach.Upload
+	if err == nil {
+		up, err = s.deps.Attachments.Begin(u.ID, in.Name, *in.Size)
+	}
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, up)
+}
+
+func (s *Server) uploadState(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Attachments == nil {
+		missing(w, "attaching files")
+		return
+	}
+	up, err := s.deps.Attachments.Uploading(currentUser(r).ID, r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, up)
+}
+
+// patientReader lets each read take uploadPatience.
+type patientReader struct {
+	io.Reader
+	rc *http.ResponseController
+}
+
+func (p patientReader) Read(b []byte) (int, error) {
+	_ = p.rc.SetReadDeadline(time.Now().Add(uploadPatience))
+	return p.Reader.Read(b)
+}
+
+// continueUpload takes the piece of a file that begins at ?offset=.
+func (s *Server) continueUpload(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Attachments == nil {
+		missing(w, "attaching files")
+		return
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		httpError(w, http.StatusBadRequest, "offset is required")
+		return
+	}
+	rc := http.NewResponseController(w)
+	defer rc.SetReadDeadline(time.Time{})
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	body := &countingReader{r: stoppable{ctx, patientReader{r.Body, rc}}}
+	up, err := s.deps.Attachments.Append(currentUser(r).ID, r.PathValue("id"), offset, body, func() {
+		cancel()
+		_ = rc.SetReadDeadline(time.Now())
+	})
+	var at *attach.OffsetError
+	var tooBig *http.MaxBytesError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, up)
+	case errors.As(err, &at):
+		writeJSON(w, http.StatusConflict, struct {
+			Error string `json:"error"`
+			attach.Upload
+		}{err.Error(), at.Upload})
+	case errors.As(err, &tooBig):
+		httpError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("one request takes at most %s of a file", attach.MB(maxUploadBody)))
+	case body.err != nil && !s.stopping.Load():
+		// The connection broke. What arrived is kept.
+		httpError(w, http.StatusRequestTimeout, "the connection was interrupted")
+	default:
+		s.writeErr(w, r, err)
+	}
+}
+
+// stoppable ends a reader with its context: a deadline alone would be moved by
+// the next read.
+type stoppable struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (s stoppable) Read(b []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.Reader.Read(b)
+}
+
+// addUploadedFile hands a complete upload to a session.
+func (s *Server) addUploadedFile(w http.ResponseWriter, r *http.Request) {
+	fa, ok := s.deps.Sessions.(fileAdder)
+	if !ok || s.deps.Attachments == nil {
+		missing(w, "adding files to a session")
+		return
+	}
+	user, id := currentUser(r).ID, r.PathValue("upload")
+	f, err := s.deps.Attachments.Staged(user, id)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	src, err := f.Open()
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer src.Close()
+	path, err := fa.AddFile(r.Context(), r.PathValue("id"), f.Name, src)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if err := s.deps.Attachments.Discard(user, id); err != nil {
+		s.log.Warn("api: an upload that was handed over is still there", "err", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "name": f.Name})
 }
 
 func (s *Server) discardAttachment(w http.ResponseWriter, r *http.Request) {

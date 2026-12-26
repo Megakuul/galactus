@@ -1991,7 +1991,7 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery"; "github_owners"
 	// came with the further GitHub accounts, "backups" with their settings, "agent_features"
 	// with the comparison of the agents.
-	if len(meta) != 15 || meta["agent_features"] == nil || meta["backups"] == nil || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
+	if len(meta) != 15 || meta["agent_features"] == nil || meta["backups"] == nil || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(256<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
 		t.Errorf("meta has other keys than documented: %v", meta)
 	}
 	// Revision 4: /ideas/{id}/start also takes agent, account_id, model, effort and title.

@@ -313,9 +313,15 @@
 .composer-send.is-queue { background: var(--surface-3); color: var(--text); border: 1px solid var(--line-2); }
 .composer-stop { background: var(--danger-soft); color: var(--danger); }
 .composer-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; }
-.file-chip { max-width: 100%; }
+.file-chip { position: relative; max-width: 100%; }
+.file-chip .faint { flex: none; font-variant-numeric: tabular-nums; }
+.file-name { min-width: 4em; }
+.file-chip.is-error { flex-wrap: wrap; height: auto; border-radius: var(--r-md); padding-block: 4px; }
+.file-chip.is-error .file-name { flex: 1; }
+.file-chip .file-why { order: 1; flex: 1 0 100%; color: inherit; white-space: normal; overflow-wrap: anywhere; }
+.file-bar { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 3px; background: var(--accent); transition: width var(--dur-1) linear; }
 .file-chip.is-error { border-color: var(--danger); color: var(--danger); }
-.file-chip.is-pending { opacity: .7; }
+.file-chip.is-pending { overflow: hidden; padding-bottom: 3px; }
 .aside-win .composer-files { padding: var(--s-2) var(--s-2) 0; }
 .aside-win.is-drop, .idea-form.is-drop { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: var(--r-lg); }
 .aside-box > .icon-btn { flex: none; }

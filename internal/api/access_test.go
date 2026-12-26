@@ -399,6 +399,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 		"GET /users": true, "GET /shares": true, "GET /ideas/auto": true, "GET /sessions/cleanup": true,
 		"GET /sessions/follow-ups": true,
 		"GET /disk":                true, "POST /attachments": true, "DELETE /attachments/{id}": true,
+		"POST /attachments/uploads": true, "PUT /attachments/uploads/{id}": true,
 		"GET /me/git": true, "PUT /me/git": true, "POST /me/git/key": true, "DELETE /me/git/key": true,
 	}
 	for _, rt := range e.srv.routeList {
@@ -406,7 +407,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 			continue
 		}
 		method, path, _ := strings.Cut(rt, " ")
-		path = strings.NewReplacer("{id}", "x1", "{kind}", "project", "{name}", "f", "{messageID}", "m", "{asideID}", "a").Replace(path)
+		path = strings.NewReplacer("{id}", "x1", "{kind}", "project", "{name}", "f", "{messageID}", "m", "{asideID}", "a", "{upload}", "u").Replace(path)
 		res := e.do(method, "/api/v1"+path, `{"project_id":"p1","node_id":"n1","port":80,"text":"t","title":"t","account_id":"a1","answer":"a","name":"n","provider":"claude"}`)
 		body := readBody(t, res)
 		if res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusNotFound {

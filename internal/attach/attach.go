@@ -4,11 +4,12 @@
 // project chat has one too; both use Put.)
 //
 //	<dir>/staged/<user>/<id>/<name>  uploaded, not yet used for anything
+//	<dir>/staged/<user>/<id>/.part   on its way, see upload.go
 //	<dir>/ideas/<idea>/<name>        attached to an idea
 //	<dir>/questions/<question>/<name>  pictures an agent asks the user about
 //
 // A file is uploaded before the text it belongs to is sent. Whoever takes it
-// gets a copy, so one upload can go to several sessions; the browser discards
+// gets a copy (a hard link where it can be), so one upload can go to several sessions; the browser discards
 // it afterwards, and Sweep what a closed tab left behind.
 package attach
 
@@ -21,7 +22,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -42,16 +45,29 @@ type Limits struct {
 	Files int
 }
 
-// limits of an idea's files, and of what one user has staged.
-var limits = Limits{Size: 32 << 20, Total: 256 << 20, Files: 200}
+// DefaultLimits hold wherever files are attached: for what one user has
+// uploaded and not used yet, and for the files of one idea, session or chat. A
+// model from a service such as Tripo has 150 to 200 MB.
+var DefaultLimits = Limits{Size: 256 << 20, Total: 1 << 30, Files: 200}
+
+var limits = DefaultLimits
 
 // idRE is what may become a directory name.
 var idRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Store is the directory of the attachments.
-type Store struct{ dir string }
+type Store struct {
+	dir string
+	// Room returns an error when the disk has no place for n more bytes; nil
+	// for no such check.
+	Room func(n int64) error
 
-func New(dir string) *Store { return &Store{dir: dir} }
+	mu      sync.Mutex
+	writing map[string]*writer // by directory of the upload
+	sizes   sync.Mutex         // held while the files of a user are counted and one is added
+}
+
+func New(dir string) *Store { return &Store{dir: dir, writing: map[string]*writer{}} }
 
 func (s *Store) staged(user string) (string, error) {
 	if user == "" {
@@ -73,14 +89,12 @@ func (s *Store) Stage(user, name string, src io.Reader) (id string, f core.Attac
 	if err != nil {
 		return "", f, err
 	}
-	var used int64
-	dirs, _ := os.ReadDir(home)
-	for _, d := range dirs {
-		n, _ := usage(filepath.Join(home, d.Name()))
-		used += n
+	if err := s.room(s.arriving()); err != nil {
+		return "", f, err
 	}
-	if len(dirs) >= limits.Files || used >= limits.Total {
-		return "", f, fmt.Errorf("%w: too many files are uploaded and not used yet; send or remove some first", core.ErrInvalid)
+	used, err := s.waiting(home)
+	if err != nil {
+		return "", f, err
 	}
 	id = core.NewID()
 	dir := filepath.Join(home, id)
@@ -131,7 +145,9 @@ func (s *Store) Discard(user, id string) error {
 	if !idRE.MatchString(id) {
 		return fmt.Errorf("%w: attached file", core.ErrNotFound)
 	}
-	return os.RemoveAll(filepath.Join(home, id))
+	dir := filepath.Join(home, id)
+	defer s.take(dir)()
+	return os.RemoveAll(dir)
 }
 
 // KeepForIdea copies files to an idea that is about to be stored.
@@ -288,8 +304,18 @@ func Mention(text string, paths, missing []string) string {
 	return text
 }
 
+// kept is an open file that Put wrote and nobody changes any more. Putting it
+// somewhere else on the same disk takes no further space.
+type kept struct{ *os.File }
+
 func inFile(path string) core.InFile {
-	return core.InFile{Name: filepath.Base(path), Open: func() (io.ReadCloser, error) { return os.Open(path) }}
+	return core.InFile{Name: filepath.Base(path), Open: func() (io.ReadCloser, error) {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		return kept{f}, nil
+	}}
 }
 
 // Find returns the file name in dir, which only Put wrote to.
@@ -332,6 +358,18 @@ func usage(dir string) (used int64, files int) {
 	return used, len(entries)
 }
 
+// Check returns the error Put would for a file of size bytes.
+func Check(dir, name string, size int64, lim Limits) error {
+	used, files := usage(dir)
+	switch room := lim.Total - used; {
+	case files >= lim.Files:
+		return fmt.Errorf("%w: there are already %d attached files", core.ErrInvalid, files)
+	case size > min(lim.Size, room):
+		return tooLarge(name, size, lim, room)
+	}
+	return nil
+}
+
 // Put stores src in dir. The name is reduced to a plain file name; a file of
 // that name that exists already is kept and the new one gets a numbered name.
 func Put(dir, name string, src io.Reader, lim Limits) (path string, size int64, err error) {
@@ -348,9 +386,22 @@ func Put(dir, name string, src io.Reader, lim Limits) (path string, size int64, 
 	}
 	room := lim.Total - used
 	if room <= 0 {
-		return "", 0, fmt.Errorf("%w: there are already %d MiB of attached files", core.ErrInvalid, lim.Total>>20)
+		return "", 0, fmt.Errorf("%w: there are already %s of attached files", core.ErrInvalid, MB(lim.Total))
 	}
 	limit := min(lim.Size, room)
+	if k, ok := src.(kept); ok {
+		fi, err := k.Stat()
+		if err != nil {
+			return "", 0, err
+		}
+		if fi.Size() > limit {
+			return "", 0, tooLarge(clean, fi.Size(), lim, room)
+		}
+		if path, err := linkUnique(k.Name(), dir, clean); err == nil || errors.Is(err, core.ErrInvalid) {
+			return path, fi.Size(), err
+		}
+		// Another disk, or one without links: a copy.
+	}
 
 	// Written under a temporary name and renamed, so nobody reads half a
 	// file and a refused upload leaves nothing behind.
@@ -367,13 +418,40 @@ func Put(dir, name string, src io.Reader, lim Limits) (path string, size int64, 
 		return "", 0, err
 	}
 	if n > limit {
-		return "", 0, fmt.Errorf("%w: %q is larger than the %d MiB allowed for an attached file", core.ErrInvalid, clean, limit>>20)
+		return "", 0, tooLarge(clean, 0, lim, room)
 	}
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 		return "", 0, err
 	}
 	path, err = linkUnique(tmp.Name(), dir, clean)
 	return path, n, err
+}
+
+// tooLarge says why a file of size bytes (0: unknown) is refused.
+func tooLarge(name string, size int64, lim Limits, room int64) error {
+	has := ""
+	if size > 0 {
+		has = " (" + MB(size) + ")"
+	}
+	if size > lim.Size || size == 0 && lim.Size <= room {
+		return fmt.Errorf("%w: %s%s is too large: an attached file can have at most %s", core.ErrInvalid, name, has, MB(lim.Size))
+	}
+	return fmt.Errorf("%w: there is no room for %s%s: the files attached here can have %s together, and %s of that is left", core.ErrInvalid, name, has, MB(lim.Total), MB(max(room, 0)))
+}
+
+// MB writes a size as the console does.
+func MB(n int64) string {
+	switch {
+	case n >= 10<<30:
+		return fmt.Sprintf("%d GiB", n>>30)
+	case n >= 1<<30:
+		return strings.Replace(fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)), ".0 ", " ", 1)
+	case n >= 1<<20:
+		return strings.Replace(fmt.Sprintf("%.1f MiB", float64(n)/(1<<20)), ".0 ", " ", 1)
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KiB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 // linkUnique gives the uploaded file its final name without replacing an
@@ -400,7 +478,8 @@ func linkUnique(tmp, dir, name string) (string, error) {
 
 // CleanName reduces an uploaded file's name to something that is
 // safe as a single path element and harmless in a shell command the agent
-// may build from it.
+// may build from it. Letters of every language stay: people call their files,
+// and what is in them, by that name.
 func CleanName(name string) (string, error) {
 	name = strings.ReplaceAll(name, "\\", "/")
 	if i := strings.LastIndex(name, "/"); i >= 0 {
@@ -409,7 +488,7 @@ func CleanName(name string) (string, error) {
 	var b strings.Builder
 	for _, c := range name {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
+		case unicode.IsLetter(c), unicode.IsDigit(c), unicode.IsMark(c), c == '.', c == '-', c == '_':
 			b.WriteRune(c)
 		default:
 			b.WriteByte('_')
@@ -421,7 +500,7 @@ func CleanName(name string) (string, error) {
 		if len(ext) > 16 {
 			ext = ""
 		}
-		clean = clean[:MaxName-len(ext)] + ext
+		clean = strings.ToValidUTF8(clean[:MaxName-len(ext)], "") + ext
 	}
 	if strings.Trim(clean, "._") == "" {
 		return "", fmt.Errorf("%w: %q is not a usable file name", core.ErrInvalid, name)

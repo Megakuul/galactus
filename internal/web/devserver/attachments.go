@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,11 @@ import (
 type demoFile struct {
 	name string
 	data []byte
+	size int64 // of an upload that is still on its way
+}
+
+func (f demoFile) upload(id string) obj {
+	return obj{"id": id, "name": f.name, "size": max(f.size, int64(len(f.data))), "offset": len(f.data)}
 }
 
 func (s *server) attachmentRoutes(api func(string, func(*http.Request) (any, error)), raw rawFunc) {
@@ -37,7 +44,7 @@ func (s *server) attachmentRoutes(api func(string, func(*http.Request) (any, err
 		}
 		s.respond(w, r, func(*http.Request) (any, error) {
 			id := core.NewID()
-			s.files[id] = demoFile{name, data}
+			s.files[id] = demoFile{name: name, data: data}
 			return obj{"id": id, "name": name, "size": len(data)}, nil
 		})
 	})
@@ -46,6 +53,57 @@ func (s *server) attachmentRoutes(api func(string, func(*http.Request) (any, err
 			delete(s.files, id)
 		}
 		return empty{}, nil
+	})
+	api("POST /attachments/uploads", func(r *http.Request) (any, error) {
+		var in struct {
+			Name string
+			Size int64
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, invalid("%v", err)
+		}
+		if err := validFileName(in.Name); err != nil {
+			return nil, err
+		}
+		if in.Size > attachMax {
+			return nil, invalid("%s is too large: an attached file can have at most %d MiB", in.Name, attachMax>>20)
+		}
+		id := core.NewID()
+		s.files[id] = demoFile{name: in.Name, size: in.Size}
+		return s.files[id].upload(id), nil
+	})
+	api("GET /attachments/uploads/{id}", func(r *http.Request) (any, error) {
+		f, ok := s.files[r.PathValue("id")]
+		if !ok {
+			return nil, notFound("upload")
+		}
+		return f.upload(r.PathValue("id")), nil
+	})
+	raw("PUT /attachments/uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// What arrived before the connection broke counts, as in the real server.
+		data, rerr := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadMax))
+		id := r.PathValue("id")
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		s.mu.Lock()
+		f, ok := s.files[id]
+		right := ok && offset == len(f.data)
+		if right {
+			f.data = append(f.data, data...)
+			s.files[id] = f
+		}
+		s.mu.Unlock()
+		switch {
+		case !ok:
+			writeErr(w, notFound("upload"))
+		case !right:
+			at := f.upload(id)
+			at["error"] = "the upload goes on somewhere else"
+			writeJSON(w, http.StatusConflict, at)
+		case rerr != nil:
+			fail(w, http.StatusRequestTimeout, "the connection was interrupted")
+		default:
+			writeJSON(w, http.StatusOK, f.upload(id))
+		}
 	})
 	send := func(w http.ResponseWriter, key string) {
 		s.mu.Lock()
@@ -89,7 +147,7 @@ func (s *server) demoPictures(q *core.Question) {
 		var b bytes.Buffer
 		_ = png.Encode(&b, img) // a buffer takes everything
 		name := fmt.Sprintf("%d.png", i+1)
-		s.files["question:"+q.ID+"/"+name] = demoFile{name, b.Bytes()}
+		s.files["question:"+q.ID+"/"+name] = demoFile{name: name, data: b.Bytes()}
 		q.Images = append(q.Images, core.Attachment{Name: name, Size: int64(b.Len())})
 	}
 }
@@ -109,7 +167,7 @@ func (s *server) takeFilesL(prefix string, refs []string) ([]core.Attachment, er
 			}
 			name = "1-" + name
 		}
-		s.files[prefix+name] = demoFile{name, f.data}
+		s.files[prefix+name] = demoFile{name: name, data: f.data}
 		out = append(out, core.Attachment{Name: name, Size: int64(len(f.data))})
 	}
 	return out, nil

@@ -40,7 +40,8 @@ const (
 	internalPrefix = "/internal/"
 
 	maxJSONBody = 1 << 20
-	// maxUploadBody bounds POST /sessions/{id}/files and /attachments.
+	// maxUploadBody bounds one request that carries a file or a piece of one.
+	// A file may be larger (attach.DefaultLimits): then it comes in pieces.
 	maxUploadBody = 64 << 20
 )
 
@@ -393,7 +394,7 @@ func loginSession(r *http.Request) *session {
 }
 
 var (
-	uploadPathRe   = regexp.MustCompile(`^` + apiPrefix + `/(sessions/[^/]+/files|attachments)$`)
+	uploadPathRe   = regexp.MustCompile(`^` + apiPrefix + `/(sessions/[^/]+/files|attachments|attachments/uploads/[^/]+)$`)
 	downloadPathRe = regexp.MustCompile(`^` + apiPrefix + `/sessions/[^/]+/artifacts/[^/]+$`)
 	openPathRe     = regexp.MustCompile(`^` + apiPrefix + `/previews/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/open$`)
 )
@@ -415,7 +416,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := int64(maxJSONBody)
-	if r.Method == http.MethodPost && uploadPathRe.MatchString(r.URL.Path) {
+	if (r.Method == http.MethodPost || r.Method == http.MethodPut) && uploadPathRe.MatchString(r.URL.Path) {
 		limit = maxUploadBody
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)

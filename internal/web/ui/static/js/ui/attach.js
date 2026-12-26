@@ -3,21 +3,33 @@
 
 import { h, icon, mount } from '../core/dom.js';
 import * as api from '../core/api.js';
+import * as data from '../core/data.js';
+import { upload, discard } from '../core/upload.js';
 import { fmtBytes } from '../lib/format.js';
-import { safeName, pastedName, imageType } from '../lib/attach.js';
+import { safeName, pastedName, imageType, tooLarge, progressText } from '../lib/attach.js';
 import { iconButton, sheet, toast, toastError } from './kit.js';
 
 /** How many files the server takes with one idea, question or first message. */
 const MAX_FILES = 20;
 
+// A tab that is closed in the middle of an upload loses it.
+let running = 0;
+const stay = (ev) => ev.preventDefault();
+function busyUploads(n) {
+  if (!running && n > 0) window.addEventListener('beforeunload', stay);
+  running += n;
+  if (!running) window.removeEventListener('beforeunload', stay);
+}
+
 /**
- * The files being attached to a text box.
- * @param {{upload?: (file: File, name: string) => Promise<string>, discard?: (ref: string) => void, max?: number, small?: boolean, onchange: () => void}} opts
- *   upload stores a file and resolves to what the message names it by; without
- *   it files wait at the server for the request that takes them (refs()).
+ * The files being attached to a text box. They wait at the server for the
+ * request that takes them (refs()).
+ * @param {{session?: string, chat?: () => string, max?: number, small?: boolean, onchange: () => void}} opts
+ *   session: a running session, which gets each file at once; refs() are then
+ *   the paths its agent finds them at. chat: the project whose chat it is for.
  */
-export function attachments({ upload = api.attachments.add, discard = upload === api.attachments.add ? api.attachments.discard : () => {}, max = MAX_FILES, small = false, onchange }) {
-  /** {name, size, ref, url, error, pending} */
+export function attachments({ session = '', chat = () => '', max = MAX_FILES, small = false, onchange }) {
+  /** {name, size, ref, url, error, pending, up, again, show} */
   let files = [];
   const el = h('div', { class: 'composer-files', hidden: true });
   const input = h('input', { type: 'file', multiple: true, hidden: true, aria: { label: 'Attach files' } });
@@ -26,18 +38,56 @@ export function attachments({ upload = api.attachments.add, discard = upload ===
   function forget(list, keep = false) {
     for (const f of list) {
       if (f.url) URL.revokeObjectURL(f.url);
-      if (f.ref && !keep) discard(f.ref);
       f.gone = true;
+      if (f.up && !f.ref) f.up.cancel();
+      else if (f.ref && !keep && !session) discard(f.ref);
     }
+  }
+
+  function chip(f) {
+    const note = h('span', { class: ['faint', f.error && 'file-why'] }, f.error || (f.pending ? '' : fmtBytes(f.size)));
+    const bar = f.pending ? h('span', { class: 'file-bar', role: 'progressbar', aria: { label: `Upload of ${f.name}`, valuemin: '0', valuemax: '100' } }) : null;
+    f.show = f.pending ? () => {
+      const part = f.size ? Math.min(f.sent / f.size, 1) : 1;
+      note.textContent = progressText(f.sent, f.size, f.waiting);
+      bar.style.width = `${part * 100}%`;
+      bar.setAttribute('aria-valuenow', String(Math.floor(part * 100)));
+    } : null;
+    if (f.show) f.show();
+    return h('span', { class: ['chip file-chip', f.error && 'is-error', f.pending && 'is-pending'], title: f.name },
+      f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon(f.error ? 'alert' : imageType(f.name) ? 'image' : 'attach'),
+      h('span', { class: 'truncate file-name' }, f.name), note, bar,
+      f.again ? h('button', { class: 'chip-x', type: 'button', title: 'Go on with the upload', aria: { label: `Go on with the upload of ${f.name}` }, onclick: () => send(f) }, icon('refresh')) : null,
+      h('button', { class: 'chip-x', type: 'button', title: f.pending ? 'Cancel the upload' : 'Remove', aria: { label: f.pending ? `Cancel the upload of ${f.name}` : `Remove ${f.name}` }, onclick: () => { files = files.filter((x) => x !== f); forget([f]); paint(); } }, icon('x')));
   }
 
   function paint() {
     el.hidden = files.length === 0;
-    mount(el, files.map((f) => h('span', { class: ['chip file-chip', f.error && 'is-error', f.pending && 'is-pending'], title: f.error || f.name },
-      f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon(f.error ? 'alert' : imageType(f.name) ? 'image' : 'attach'),
-      h('span', { class: 'truncate' }, f.name), h('span', { class: 'faint' }, f.error ? 'failed' : f.pending ? 'uploading…' : fmtBytes(f.size)),
-      h('button', { class: 'chip-x', type: 'button', aria: { label: `Remove ${f.name}` }, onclick: () => { files = files.filter((x) => x !== f); forget([f]); paint(); } }, icon('x')))));
+    mount(el, files.map(chip));
     onchange();
+  }
+
+  function send(f) {
+    Object.assign(f, { pending: true, error: '', again: false, waiting: false });
+    paint();
+    busyUploads(1);
+    f.up.run().then(async (id) => {
+      if (f.gone) return;
+      if (session) {
+        const res = await api.sessions.takeUpload(session, id);
+        f.ref = res.path || res.name || f.name;
+      } else f.ref = id;
+    }).catch((err) => {
+      if (f.gone) return;
+      f.error = api.isMissing(err) ? 'This server does not accept uploads yet.' : err.message;
+      // What Galactus refused stays refused; a lost connection is worth another try.
+      f.again = err.status === 0 || err.status >= 500;
+      toast(`${f.name}: ${f.error}`, { tone: 'danger' });
+    }).finally(() => {
+      busyUploads(-1);
+      f.pending = false;
+      if (!f.gone) paint();
+    });
   }
 
   function add(list) {
@@ -48,19 +98,14 @@ export function attachments({ upload = api.attachments.add, discard = upload ===
       picked = picked.slice(0, Math.max(0, room));
     }
     for (const file of picked) {
-      const f = { name: safeName(file.name) || pastedName(file.type), size: file.size, ref: '', error: '', pending: true, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' };
+      const f = { name: safeName(file.name) || pastedName(file.type), size: file.size, sent: 0, ref: '', error: tooLarge(file.size, data.meta.value?.upload_max_bytes), pending: false, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' };
       files.push(f);
-      upload(file, f.name).then((ref) => {
-        f.ref = ref;
-        // Removed while it was on its way.
-        if (f.gone) discard(ref);
-      }).catch((err) => {
-        f.error = api.isMissing(err) ? 'This server does not accept uploads yet.' : err.message;
-        if (!f.gone) toast(`${f.name}: ${f.error}`, { tone: 'danger' });
-      }).finally(() => {
-        f.pending = false;
-        if (!f.gone) paint();
-      });
+      if (f.error) {
+        toast(`${f.name}: ${f.error}`, { tone: 'danger' });
+        continue;
+      }
+      f.up = upload(file, f.name, { session, chat: chat() || '', onprogress: (sent, waiting) => { f.sent = sent; f.waiting = waiting; if (f.show) f.show(); } });
+      send(f);
     }
     if (picked.length) paint();
   }
@@ -93,7 +138,7 @@ export const sentFiles = (list) => (list.length ? h('div', { class: 'msg-files' 
 /** The server has what take() handed on: its uploads are not needed any more. */
 export function settleFiles(list) {
   for (const f of list) {
-    if (f.ref) api.attachments.discard(f.ref);
+    if (f.ref) discard(f.ref);
     if (f.url) URL.revokeObjectURL(f.url);
   }
 }

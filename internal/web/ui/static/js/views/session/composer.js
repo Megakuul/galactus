@@ -51,7 +51,7 @@ export function createComposer(model, opts) {
   const banner = h('div', { class: 'composer-banner', hidden: true });
   const queueEl = h('div', { class: 'composer-queue', hidden: true });
   // Stored in the session at once; the message names the paths.
-  const files = attachments({ upload: (file, name) => api.sessions.upload(id, file, name).then((res) => res.path || res.name || name), max: Infinity, onchange: () => paintSend() });
+  const files = attachments({ session: id, max: Infinity, onchange: () => paintSend() });
   const slashEl = h('div', { class: 'slash', hidden: true, role: 'listbox', aria: { label: 'Quick prompts' } });
   const input = h('textarea', { class: 'composer-input', rows: 1, placeholder: 'Message the agent…', aria: { label: 'Message to the agent' }, enterkeyhint: isTouch() ? 'enter' : 'send' });
   const previewEl = h('div', { class: 'composer-preview', hidden: true });

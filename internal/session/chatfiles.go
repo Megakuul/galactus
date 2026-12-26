@@ -39,12 +39,16 @@ func (m *Manager) keepChatFiles(projectID, user string, files []core.InFile) ([]
 	kept, err := attach.PutAll(dir, files, uploadLimits)
 	if err != nil {
 		m.dropChatFiles(dir, kept)
-		if errors.Is(err, core.ErrInvalid) {
-			err = fmt.Errorf("%w (forgetting the chat removes its files)", err)
-		}
-		return nil, err
+		return nil, chatFull(err)
 	}
 	return kept, nil
+}
+
+func chatFull(err error) error {
+	if errors.Is(err, core.ErrInvalid) {
+		err = fmt.Errorf("%w (forgetting the chat removes its files)", err)
+	}
+	return err
 }
 
 func (m *Manager) dropChatFiles(dir string, files []core.Attachment) {

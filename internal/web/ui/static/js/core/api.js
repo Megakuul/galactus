@@ -338,7 +338,7 @@ export const projects = {
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
-  /** Asks in the chat; question is a name for it, under which it can be sent again without being asked twice; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
+  /** Asks in the chat; question is a name for it, under which it can be sent again without being asked twice; files as upload().run() of core/upload.js names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
   askChat: (id, question, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { id: question, text: textBody, files }, onEvent, o),
   /** A file attached to a question, as a Blob. */
   chatFile: (id, name, o) => blob(`/projects/${e(id)}/chat/files/${e(name)}`, o),
@@ -476,23 +476,8 @@ export const sessions = {
   /** May be used as an <a href download> target. */
   artifactURL: (id, name) => `${BASE}/sessions/${e(id)}/artifacts/${e(name)}`,
   terminalURL: (id, cols, rows) => wsURL(`/sessions/${e(id)}/terminal?cols=${cols}&rows=${rows}`),
-  /** Sends the raw file; resolves to {path, name, size}. path is where the agent finds it. */
-  upload: (id, file, name, o) => uploadTo(`/sessions/${e(id)}/files`, file, name, o),
-};
-
-async function uploadTo(path, file, name, o = {}) {
-  const res = await send('POST', path + qs({ name }), {
-    body: file, headers: { ...(o.key ? { [KEY]: o.key } : {}), Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
-  }, o);
-  return res.json();
-}
-
-/** Files waiting for the idea, question or session they are attached to. */
-export const attachments = {
-  /** Resolves to the ID that names the file in the request that takes it. */
-  add: (file, name) => uploadTo('/attachments', file, name, { key: requestKey() }).then((res) => res.id),
-  /** Best effort: the server drops what was not used after a day. An idea's own file stays. */
-  discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
+  /** Hands an upload (core/upload.js) to the session: {path, name}. path is where the agent finds it. */
+  takeUpload: (id, ref) => once(`/sessions/${e(id)}/files/${e(ref)}`),
 };
 
 /** What is wrong in the background: [{id, kind: 'service'|'backup'|'update'|'disk', severe, quiet, title, text, url, since}]; administrators and maintainers only. */
@@ -519,7 +504,7 @@ export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/$
 
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
-  /** files: as attachments.add names them. */
+  /** files: as upload().run() of core/upload.js names them. */
   add: (projectID, textBody, files = []) => create('/ideas', { project_id: projectID || '', text: textBody, files }),
   /** Replaces text and files, until a session was started for it. files: all it has from now on. */
   edit: (id, textBody, files) => put(`/ideas/${e(id)}`, { text: textBody, files }),

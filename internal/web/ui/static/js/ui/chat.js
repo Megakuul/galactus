@@ -46,7 +46,7 @@ function build() {
   const thread = h('div', { class: 'aside-thread', role: 'log', aria: { label: 'Project chat', live: 'polite' } });
   const input = h('textarea', { class: 'aside-input', rows: '1', placeholder: 'Ask about this project…', aria: { label: 'Question about the project' }, enterkeyhint: 'send' });
   autoGrow(input, 140);
-  const files = attachments({ small: true, onchange: () => { sendBtn.disabled = files.pending(); } });
+  const files = attachments({ small: true, chat: () => project, onchange: () => { sendBtn.disabled = files.pending(); } });
   files.pasteFrom(input);
   const sendBtn = h('button', { class: 'icon-btn aside-send', type: 'button', title: 'Ask', aria: { label: 'Ask' }, onclick: () => ask() }, icon('send'));
   const stopBtn = h('button', { class: 'icon-btn aside-stop', type: 'button', title: 'Stop this answer', aria: { label: 'Stop this answer' }, hidden: true, onclick: () => api.projects.stopChat(project).catch(toastError) }, icon('stop'));

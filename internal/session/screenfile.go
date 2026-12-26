@@ -71,7 +71,10 @@ func (r *run) addScreened(ctx context.Context, name string, src io.Reader) (stri
 	if err != nil {
 		return "", 0, err
 	}
-	f := core.InFile{Name: filepath.Base(path), Open: func() (io.ReadCloser, error) { return os.Open(path) }}
+	f, err := attach.Find(held, filepath.Base(path))
+	if err != nil {
+		return "", 0, err
+	}
 	if err := r.m.ScreenFile(ctx, r.session().ProjectID, r.id, f); err != nil {
 		return "", 0, err
 	}

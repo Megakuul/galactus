@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -181,5 +182,57 @@ func TestEditIdeaFiles(t *testing.T) {
 	wantStatus(t, e.do("DELETE", "/api/v1/ideas/i1", ""), 200)
 	if has("b.png") || !e.rec.has("Inbox.RemoveIdea i1") {
 		t.Error("a removed idea keeps its files")
+	}
+}
+
+func TestUploadInPieces(t *testing.T) {
+	store := attach.New(t.TempDir())
+	e := newEnv(t, func(s *envSetup) { s.deps.Attachments = store }).login()
+	begin := func(body string, want int) (up attach.Upload) {
+		t.Helper()
+		b := wantStatus(t, e.do("POST", "/api/v1/attachments/uploads", body), want)
+		if want != 200 && (!strings.Contains(b, "300 MiB") || !strings.Contains(b, "256 MiB")) {
+			t.Errorf("the refusal names no sizes: %s", b)
+		}
+		_ = json.Unmarshal([]byte(b), &up)
+		return up
+	}
+	put := func(id, offset, body string, want int) (up attach.Upload) {
+		t.Helper()
+		b := wantStatus(t, e.do("PUT", "/api/v1/attachments/uploads/"+id+"?offset="+offset, body, header("Content-Type", "application/octet-stream")), want)
+		_ = json.Unmarshal([]byte(b), &up)
+		return up
+	}
+	begin(`{"name":"Iron Golem.glb","size":314572800}`, 400)
+	wantStatus(t, e.do("POST", "/api/v1/attachments/uploads", `{"name":"a"}`), 400)
+	wantStatus(t, e.do("POST", "/api/v1/attachments/uploads", `{"name":"a/b","size":1}`), 400)
+
+	big := strings.Repeat("a", maxJSONBody+1) // a piece may be larger than JSON
+	up := begin(`{"name":"golem.glb","size":`+strconv.Itoa(len(big)+3)+`,"session":"s1"}`, 200)
+	if got := put(up.ID, "0", big, 200); got.Offset != int64(len(big)) {
+		t.Fatalf("%+v", got)
+	}
+	if got := put(up.ID, "0", "x", 409); got.Offset != int64(len(big)) {
+		t.Errorf("a wrong offset does not say the right one: %+v", got)
+	}
+	put(up.ID, "x", "x", 400)
+	put("nope", "0", "x", 404)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/files/"+up.ID, "{}"), 400) // not complete
+	if got := put(up.ID, strconv.Itoa(len(big)), "GLB", 200); got.Offset != got.Size {
+		t.Fatalf("%+v", got)
+	}
+	var state attach.Upload
+	if b := wantStatus(t, e.do("GET", "/api/v1/attachments/uploads/"+up.ID, ""), 200); json.Unmarshal([]byte(b), &state) != nil || state.Offset != state.Size {
+		t.Errorf("state %s", b)
+	}
+	// Handed over once, also when the answer got lost and it is asked again.
+	for range 2 {
+		b := wantStatus(t, e.do("POST", "/api/v1/sessions/s1/files/"+up.ID, "{}", header("Idempotency-Key", "k1")), 200)
+		if !strings.Contains(b, "golem.glb") {
+			t.Errorf("answer %s", b)
+		}
+	}
+	if _, err := store.Staged("", up.ID); err == nil {
+		t.Error("the upload is still there")
 	}
 }

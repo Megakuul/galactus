@@ -78,7 +78,7 @@ func (b *Bot) checkURL(u *url.URL) error {
 // download fetches an attachment within the size cap.
 func (b *Bot) download(ctx context.Context, f fileRef) ([]byte, error) {
 	if f.Size > maxAttachmentBytes {
-		return nil, fmt.Errorf("%s is larger than %s", f.Name, humanBytes(maxAttachmentBytes))
+		return nil, fmt.Errorf("%s is larger than the %s taken from Discord; attach it in the console, which takes larger files", f.Name, humanBytes(maxAttachmentBytes))
 	}
 	u, err := url.Parse(f.URL)
 	if err != nil {
@@ -106,7 +106,7 @@ func (b *Bot) download(ctx context.Context, f fileRef) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxAttachmentBytes {
-		return nil, fmt.Errorf("%s is larger than %s", f.Name, humanBytes(maxAttachmentBytes))
+		return nil, fmt.Errorf("%s is larger than the %s taken from Discord; attach it in the console, which takes larger files", f.Name, humanBytes(maxAttachmentBytes))
 	}
 	return data, nil
 }

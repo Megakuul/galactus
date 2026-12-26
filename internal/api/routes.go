@@ -146,6 +146,7 @@ func (s *Server) routes() {
 	h("POST /sessions/{id}/asides", ruleSession(access.Use), s.askAside)
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
+	once("POST /sessions/{id}/files/{upload}", ruleSession(access.Use), s.addUploadedFile)
 	once("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
 	h("GET /sessions/{id}/auto-resume", ruleSession(access.Read), s.getAutoResume)
 	h("PUT /sessions/{id}/auto-resume", ruleSession(access.Use), s.setAutoResume)
@@ -170,6 +171,9 @@ func (s *Server) routes() {
 	// What is attached before there is a session for it: everybody's own.
 	h("POST /attachments", ruleOpen, s.addAttachment)
 	h("DELETE /attachments/{id}", ruleOpen, s.discardAttachment)
+	once("POST /attachments/uploads", ruleOpen, s.beginUpload)
+	h("GET /attachments/uploads/{id}", ruleOpen, s.uploadState)
+	h("PUT /attachments/uploads/{id}", ruleOpen, s.continueUpload)
 	h("GET /ideas", ruleOpen, s.listIdeas)
 	h("POST /ideas", ruleOpen, s.addIdea)
 	h("GET /ideas/auto", ruleOpen, s.getAutoIdeas)
@@ -318,7 +322,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"backups":           backups,
 		"github_configured": s.githubConfigured(),
 		"discord_enabled":   s.cfg.Discord.TokenFile != "",
-		"upload_max_bytes":  maxUploadBody,
+		"upload_max_bytes":  attach.DefaultLimits.Size,
 		"reauth_seconds":    int(reauthWindow.Seconds()),
 	})
 }

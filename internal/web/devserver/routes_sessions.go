@@ -442,17 +442,20 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 			if ss.State == core.SessionClosed {
 				return nil, conflict("the session is closed")
 			}
-			// A name that is taken is kept; the new file gets a numbered one.
-			ext := path.Ext(name)
-			final := name
-			for i := 2; s.uploads[ss.ID+"/"+final]; i++ {
-				final = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), i, ext)
-			}
-			s.uploads[ss.ID+"/"+final] = true
-			file := obj{"path": uploadPath(ss.ID, final), "name": final, "size": size}
-			s.note(ss.ID, "file attached: "+uploadPath(ss.ID, final), obj{"file": file})
-			return file, nil
+			return s.attachL(ss.ID, name, size), nil
 		})
+	})
+	api("POST /sessions/{id}/files/{upload}", func(r *http.Request) (any, error) {
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		f, ok := s.files[r.PathValue("upload")]
+		if !ok || int64(len(f.data)) < f.size {
+			return nil, invalid("an attached file is no longer there; attach it again")
+		}
+		delete(s.files, r.PathValue("upload"))
+		return s.attachL(ss.ID, f.name, int64(len(f.data))), nil
 	})
 	api("GET /sessions/{id}/artifacts", func(r *http.Request) (any, error) {
 		ss, err := s.session(r)
@@ -709,8 +712,24 @@ func (s *server) workRoutes(api apiFunc, raw rawFunc) {
 	})
 }
 
-// uploadMax is the largest file /sessions/{id}/files takes.
-const uploadMax = 64 << 20
+// attachL gives a session a file: locked. A name that is taken is kept; the
+// new file gets a numbered one.
+func (s *server) attachL(sid, name string, size int64) obj {
+	ext := path.Ext(name)
+	final := name
+	for i := 2; s.uploads[sid+"/"+final]; i++ {
+		final = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(name, ext), i, ext)
+	}
+	s.uploads[sid+"/"+final] = true
+	file := obj{"path": uploadPath(sid, final), "name": final, "size": size}
+	s.note(sid, "file attached: "+uploadPath(sid, final), obj{"file": file})
+	return file
+}
+
+const (
+	uploadMax = 64 << 20  // of one request that carries a file
+	attachMax = 256 << 20 // of an attached file
+)
 
 // uploadPath is where the agent finds an attached file. It is the same
 // inside the sandbox, so a message can name it.

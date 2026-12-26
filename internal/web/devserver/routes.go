@@ -219,7 +219,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			"github_configured": s.integ.token != "" || len(s.integ.accounts) > 0,
 			"github_owners":     s.integ.owners(),
 			"discord_enabled":   true,
-			"upload_max_bytes":  uploadMax,
+			"upload_max_bytes":  attachMax,
 			"reauth_seconds":    int(reauthWindow.Seconds()),
 			"audiences":         audienceProfiles,
 			"ai_traces":         traceModes,

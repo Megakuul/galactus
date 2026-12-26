@@ -11,7 +11,7 @@ import (
 
 // uploadLimits are for the files attached to one session. A variable so tests
 // can shrink them.
-var uploadLimits = attach.Limits{Size: 32 << 20, Total: 256 << 20, Files: 200}
+var uploadLimits = attach.DefaultLimits
 
 func (r *run) uploadsDir() string { return filepath.Join(r.base, "uploads") }
 
@@ -34,6 +34,25 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	r.update(func(*core.Session) {})
 	r.note("file attached: "+path, map[string]any{"file": map[string]any{"path": path, "name": filepath.Base(path), "size": n}})
 	return path, nil
+}
+
+// CheckFile refuses a file of size bytes that the session has no room for,
+// before it is sent.
+func (m *Manager) CheckFile(ctx context.Context, sessionID, name string, size int64) error {
+	if _, err := m.deps.Store.GetSession(ctx, sessionID); err != nil {
+		return err
+	}
+	dir := (&run{base: filepath.Join(m.cfg.SessionsDir(), sessionID)}).uploadsDir()
+	return attach.Check(dir, name, size, uploadLimits)
+}
+
+// CheckChatFile is CheckFile for the project chat of ctx's user.
+func (m *Manager) CheckChatFile(ctx context.Context, projectID, name string, size int64) error {
+	p, err := m.deps.Projects.Get(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return chatFull(attach.Check(m.chatFilesDir(p.ID, chatUser(ctx)), name, size, uploadLimits))
 }
 
 // placeFiles puts what came with the first message where the session will

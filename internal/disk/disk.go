@@ -171,6 +171,21 @@ func (g *Guard) Refuse(ctx context.Context) error {
 		core.ErrNoSpace, GB(st.FreeBytes), st.Settings.StopGB)
 }
 
+// Room returns an error wrapping core.ErrNoSpace when n more bytes on the main
+// disk would leave less free than the lower limit. In doubt it does not refuse.
+func (g *Guard) Room(n int64) error {
+	set, err := g.settings(context.Background())
+	if err != nil {
+		return nil
+	}
+	free, _, err := g.Free(g.dir)
+	if err != nil || free >= uint64(set.StopGB)*gib+uint64(max(n, 0)) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s free, of which %d GB are kept, so this file does not fit. Free some space (Settings > Cleanup) and attach it again",
+		core.ErrNoSpace, GB(free), set.StopGB)
+}
+
 // GB writes a size in GiB, as people read it.
 func GB(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/gib) }
 

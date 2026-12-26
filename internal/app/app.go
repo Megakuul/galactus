@@ -210,6 +210,7 @@ func (a *App) build() error {
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
+	a.Attachments.Room = a.Disk.Room
 
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
