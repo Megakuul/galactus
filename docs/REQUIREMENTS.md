@@ -379,7 +379,7 @@ project.
 - **Proof:** A new model appears in the choice without an update of Galactus. With Fable used
   up until Monday a session on Sonnet starts on the same account.
 - **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three; a used-up model:
-  REAL.md, row 64.
+  REAL.md, row 67.
 - **Note:** Antigravity's list is read at the login, once after a start of Galactus when it is not known, and
   on **Check now**. Open.
 
