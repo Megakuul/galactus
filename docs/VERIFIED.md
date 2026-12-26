@@ -1627,6 +1627,6 @@ the requests.
   The files were read: they say what the program does, what is tested and how to build it,
   name what is not recorded instead of inventing it, and list defects with file and line.
   Four of these were compared with the source and are right.
-- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, a
-  job with a display through a helper installed on a machine, the memory session from
+- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, the
+  link opened in this installation, the memory session from
   the console of this installation.

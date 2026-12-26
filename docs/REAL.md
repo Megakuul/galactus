@@ -82,7 +82,7 @@ tried for real).
 | 53 | Sessions are refused preview links and give the address of the deployed application (D159) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
-| 58 | Programs with a window, watched and operated live (D161) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job through an installed helper, a machine's own screen |
+| 58 | Programs with a window, watched and operated live (D161) | partly | 2026-12-26 in this installation, on `thebeast` (no monitor) with its installed helper: a terminal window ran with `run --display`, was on the picture and got its link; the machine's own screen was refused; display and link ended with the job. Watched and typed into in Chromium only with a control plane started for the test, on `linus.laptop.nix`. Not seen: the link opened in this installation, a real phone, a machine's own screen |
 | 59 | A session writes the project memory of an imported repository (D160) | partly | 2026-12-26: the real Claude Code in a control plane started for the test, with a public Rust program (hexyl) on a stand-in GitHub that had a README and its own `docs/DECISIONS.md`. The three missing files came, nothing else changed. Not seen: the button in this installation, a repository of the owner |
 
 ### Helpers on 2026-12-25, 22:08 UTC
