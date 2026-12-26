@@ -1425,6 +1425,8 @@ The second review read what the first had not. How its fixes were tried:
   race for the flake's copy also against the code before, where it succeeded.
 - **Sessions:** FIFOs and files that claim a terabyte in place of everything the control
   plane reads in a checkout or a session's settings, in real bubblewrap where it matters.
+  The same in place of what a machine's helper keeps in a synced tree, where the code before
+  waited for ever or ran out of memory.
 - **Logins and users:** a role or a share that is taken away while a stream, a terminal or a
   push subscription is open.
 - **The list of allowed sites (R6.2)** was not switched on. Measured against it: 13 of 14
