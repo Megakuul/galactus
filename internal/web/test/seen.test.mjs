@@ -50,6 +50,12 @@ test('what the browser knew goes to the server, and the rest comes from there', 
   assert.equal(sent.length, 1, 'once');
 });
 
+test('a page nobody has touched yet is no visit', async () => {
+  await pass(5);
+  await pass(0.1);
+  assert.equal(server.ada.visit, iso(-10));
+});
+
 test('nobody in front: nothing counts as seen until somebody is back', async () => {
   const s = { id: 's3', updated_at: iso(1) };
   await pass(10);
@@ -152,4 +158,32 @@ test('another person at the same browser starts with their own', async () => {
   assert.deepEqual(seen.marks.value, { s9: iso(-1) });
   await pass(0.1);
   assert.deepEqual(server.bob, { s9: iso(-1) });
+});
+
+test('a tab that loads in the background is no visit until somebody opens it', async () => {
+  seen.leave();
+  person = 'ada';
+  const noon = new Date(Date.now() - 6 * 3600_000).toISOString();
+  server.ada.visit = noon;
+  tab.clear();
+  events.clear();
+  doc.hidden = true;
+  const page = await import('../ui/static/js/core/seen.js?background');
+  page.marks.set({ visit: iso(-600) }); // its copy is as old as its last use
+  page.enter('ada');
+  await settle();
+  assert.equal(page.since.value, Date.parse(noon));
+  await pass(60);
+  fire('pagehide');
+  await settle();
+  assert.equal(server.ada.visit, noon, 'closed unseen');
+  doc.hidden = false;
+  fire('visibilitychange');
+  await settle();
+  assert.equal(page.since.value, Date.parse(noon));
+  assert.equal(server.ada.visit, noon);
+  await pass(5);
+  await pass(0.1);
+  assert.ok(server.ada.visit > noon);
+  page.leave();
 });

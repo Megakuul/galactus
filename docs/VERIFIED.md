@@ -22,7 +22,7 @@ taken back.
   where the last visit in the other had ended.
 - With a clock set by the test: marks from an older version, marks made offline, a screen
   untouched for ten minutes and one left open for hours, two hours away, a tab the browser had
-  put away and a reload, another person at the same browser.
+  put away, one that loaded in the background, and a reload, another person at the same browser.
 - The API: late, senseless and future marks, the cap, only the user's own stream gets them, and a
   removed user leaves none.
 - Not run: a real phone and laptop, Safari, Firefox.

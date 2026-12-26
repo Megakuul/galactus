@@ -93,12 +93,19 @@ async function load() {
 
 // ------------------------------------------------- who is in front, since when
 
-let touched = Date.now();
+const inFront = typeof document === 'undefined' || !document.hidden;
+/** The last sign of somebody here; 0 before the first. */
+let touched = 0;
+// A page that opens in front was most likely opened by somebody, who may read
+// it without a touch. A browser that brings back its tabs is nobody, so this
+// alone is no visit, and one that loads in the background is not even that.
+const opened = inFront ? Date.now() : 0;
+const lately = () => Date.now() - Math.max(touched, opened) < NOBODY;
 const backSubs = new Set();
 
 /** Whether somebody is in front of this device: a laptop that was left open
  *  must not count as reading what comes in. */
-export const present = () => !(typeof document !== 'undefined' && document.hidden) && Date.now() - touched < NOBODY;
+export const present = () => !(typeof document !== 'undefined' && document.hidden) && lately();
 
 /** Called when somebody is in front of it again. */
 export function onBack(fn) {
@@ -114,18 +121,18 @@ function setSince(v) {
   try { sessionStorage.setItem(SINCE, String(v)); } catch { /* private mode */ }
 }
 
-let hidden = typeof document !== 'undefined' && !!document.hidden;
+let hidden = !inFront;
 function touch() {
   const was = touched;
   touched = Date.now();
-  const gap = touched - was;
+  const gap = touched - (was || opened);
   const back = hidden || gap >= NOBODY;
   hidden = false;
   if (!back || user === null) return;
   for (const fn of [...backSubs]) fn();
   if (gap < AWAY) return;
   // Before anything here is marked as a visit: the last one, here or elsewhere.
-  visited(was);
+  if (was) visited(was);
   setSince(ms(marks.value.visit));
   const by = user;
   load().then((ok) => { if (ok && by === user) setSince(ms(marks.value.visit)); });
@@ -153,14 +160,14 @@ function visited(at = touched) {
 function goodbye() {
   if (user === null) return;
   // Hiding and closing come together; the second changes nothing.
-  if (!hidden && Date.now() - touched < NOBODY) touched = Date.now();
-  visited();
+  if (!hidden && lately()) touched = Date.now();
+  if (touched) visited();
   send(true);
 }
 
 // A screen that is just left alone is neither hidden nor closed, so the other
 // devices hear of the visit while it lasts.
-if (typeof document !== 'undefined') setInterval(() => { if (user !== null && !hidden) visited(); }, NOBODY);
+if (typeof document !== 'undefined') setInterval(() => { if (user !== null && !hidden && touched) visited(); }, NOBODY);
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.addEventListener) {
   for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(t, input, { passive: true, capture: true });
