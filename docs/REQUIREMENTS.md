@@ -123,7 +123,9 @@ project.
   The main objects come from a paid image-to-3D service when an
   administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
   galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
-  as before when there is none.
+  as before when there is none. A heavy model the user attaches is made light for the
+  game, compared with the original in pictures, and found later under the user's name
+  for it (`galactus shrink3d`, D174).
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly:
@@ -186,7 +188,9 @@ project.
 - **Proof:** "Why did you choose SQLite?" is answered while the build runs.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: the real Codex and
   Antigravity answered with a picture in the middle of a turn; not seen in the console.
-- **Note:** Pictures and files can be attached. Antigravity's CLI cannot branch:
+- **Note:** Pictures and files can be attached, up to 256 MB each (D174): too large is
+  refused before anything is sent, progress is shown, and a broken upload goes on where
+  it stopped. Antigravity's CLI cannot branch:
   a new conversation reads Galactus's record of the session (D167).
 
 ### R1.12 Short questions

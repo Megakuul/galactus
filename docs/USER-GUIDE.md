@@ -463,7 +463,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, picture and result side by side (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `shrink3d --name NAME FILE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, a heavy one made light, picture and result side by side (section 6) |
 | Showing results | `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | live screens, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -603,7 +603,7 @@ jobs, previews, artifacts and open questions.
   that were not started in the background are stopped by a pause; detached
   ones keep running on their machine. At a usage limit the agent cannot write
   a note; then what Galactus recorded has to do.
-- **Attach files** (paste, drop or the paper clip): they are stored next to the session, read-only for the
+- **Attach files** (paste, drop or the paper clip; up to 256 MB each, see section 7): they are stored next to the session, read-only for the
   agent, and the message refers to their path.
 - **Open terminal** (session menu, administrators only) attaches the CLI's own interactive UI to
   the same conversation in the same sandbox, in your browser. The headless
@@ -926,8 +926,29 @@ Photos and other files go with an idea: paste them into the box, drop them on
 it, or use the paper clip. The list shows them; press one to open or download
 it. The session gets them with the idea, also when it starts by itself. They
 are deleted a week after that session was closed. The box of a new session
-takes files the same way. One file can have 32 MB, one idea or message 20
-files.
+takes files the same way. One file can have 256 MB, one idea or message 20
+files, and all files of an idea, a session or a chat 1 GB together. A file that is too
+large is refused at once, with its size and the limit.
+
+Beside a file on its way you see how much has arrived; the cross cancels it. When
+the connection breaks or Galactus restarts, the upload goes on by itself where it
+stopped, for up to ten minutes without progress; after that a button beside the
+file takes it up again. Keep the tab open until it is done. Files sent on Discord can
+have 25 MB.
+
+### Your own 3D models
+
+Attach a model you made yourself, for example the GLB from Tripo's website, and say
+what it is and where it belongs: "This is the Iron Golem, the boss of level 3." The
+agent does not put those 150 MB into the game. `galactus shrink3d` makes a light
+version on one of your Linux machines: fewer triangles, the fine detail baked into
+the textures, and textures of a sensible size. The agent compares both in
+pictures, and tells you size and triangles before and after.
+
+The light model is in the project under your name for it, and `docs/MODELS.md`
+lists it. Weeks later "make the Iron Golem bigger" is enough. The original never
+goes into Git, because GitHub refuses files over 100 MB; Galactus deletes it a week
+after the session was closed. Keep your own copy.
 
 Until an agent has started on an idea you can change or throw it away, with
 the pencil and the bin beside it: in the project's **Ideas** tab and in **Home >

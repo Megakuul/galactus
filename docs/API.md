@@ -343,7 +343,7 @@ that like a feature that is switched off.
 | 401 | not logged in (`{"error": "login required"}`) |
 | 403 | refused: wrong origin or not a `fetch()` (see "How the UI must call the API"), `core.ErrForbidden`, or re-authentication needed |
 | 404 / 409 | `core.ErrNotFound` / `core.ErrConflict` |
-| 413 | body too large: 1 MiB for JSON, 64 MiB for `/sessions/{id}/files` and `/attachments` |
+| 413 | body too large: 1 MiB for JSON, 64 MiB for a request that carries a file or a piece of one |
 | 415 | a JSON route was sent another content type |
 | 421 | the request reached the UI/API handler under a preview host name |
 | 429 | rate limit, with `Retry-After` |
@@ -490,7 +490,8 @@ The response is 200 even when a part fails: that part is empty and named in
   `multipart/form-data`; `name` is required) or a `multipart/form-data` body,
   of which the first part with a file name is taken (`name` overrides the
   part's file name). `name` is a plain file name: no `/` or `\`, no control
-  characters, not `.` or `..`, at most 255 bytes. At most 64 MiB (413).
+  characters, not `.` or `..`, at most 255 bytes. At most 64 MiB (413);
+  a larger file, up to 256 MiB, is uploaded in pieces ("Attached files") and handed over with `POST /sessions/{id}/files/{upload}`.
   `path` is where the agent finds the file.
 - Artifacts are files built by agents. The download is always
   `Content-Type: application/octet-stream` with `Content-Disposition:
@@ -1264,7 +1265,11 @@ a running session go to `/sessions/{id}/files`.)
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| POST | `/attachments?name={file name}` | the file, as for `/sessions/{id}/files` -> `{"id", "name", "size"}`. At most 32 MiB; a user can have 200 files and 256 MiB waiting |
+| POST | `/attachments/uploads` | `{"name", "size", "session": "", "chat": ""}` -> `{"id", "name", "size", "offset": 0}`. Begins an upload, or refuses it before anything is sent: 400 over 256 MiB, or when the user has 200 files or 1 GiB waiting; 507 when the disk has no room. `session` or `chat` (a project) say what it is for, so that a full one refuses it now |
+| PUT | `/attachments/uploads/{id}?offset={n}` | the bytes from `n` on, at most 64 MiB in one request -> the same object. It is complete, and `id` can be used, when `offset` is `size`. 409 with the right `offset` when `n` is another one |
+| GET | `/attachments/uploads/{id}` | -> the same object: how much has arrived. Ends a request that still writes to it |
+| POST | `/sessions/{id}/files/{upload}` | -> `{"path", "name"}`. Hands a complete upload to a session |
+| POST | `/attachments?name={file name}` | a file of at most 64 MiB in one request, as for `/sessions/{id}/files` -> `{"id", "name", "size"}` |
 | DELETE | `/attachments/{id}` | -> `{}`. Discards an upload; unused ones go after a day |
 | GET | `/ideas/{id}/files/{name}` | -> a file of the idea |
 | GET | `/projects/{id}/chat/files/{name}` | -> a file of a question in the user's own chat |
@@ -1278,6 +1283,11 @@ when an upload is no longer there. `Idea.files` and the messages of the chat
 list what is attached as `[{"name", "size"}]`; the agent is given the paths at
 the end of the text. Files are sent back as `application/octet-stream`
 attachments; the UI fetches them and shows pictures from a `blob:` URL.
+
+What arrived before a connection broke is kept, also over a restart: the UI asks with
+GET and goes on from there. An unfinished upload goes after a day, or after 10 quiet
+minutes when its user needs the room. Copies are hard links where the disk allows
+it. `upload_max_bytes` in `/meta` is the 256 MiB; the UI refuses larger files itself.
 
 ## Side questions
 

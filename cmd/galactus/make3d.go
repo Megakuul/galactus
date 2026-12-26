@@ -417,7 +417,7 @@ func readGLB(r io.ReaderAt, size int64) (glbInfo, error) {
 	info := glbInfo{Size: size}
 	head := make([]byte, 20)
 	if _, err := r.ReadAt(head, 0); err != nil || string(head[:4]) != "glTF" {
-		return info, errors.New("what came is not a GLB file")
+		return info, errors.New("it is not a GLB file")
 	}
 	u32 := func(i int) int64 { return int64(binary.LittleEndian.Uint32(head[i:])) }
 	if u32(4) != 2 || u32(8) != size || string(head[16:]) != "JSON" || 20+u32(12) > size {

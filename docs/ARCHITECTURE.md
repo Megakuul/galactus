@@ -122,7 +122,7 @@ module), mode 0700.
 | `caches/<project>/` | what a project's sessions share: `nix/root`, their Nix store (D85), `go-build` and `go-mod`, their Go caches (D86). Deleted `folder_days` after its last session |
 | `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
 | `sessions/chat-<project>-<user>-files/` | files attached to questions of that chat, read-only inside; they go with their message |
-| `attachments/` | `staged/<user>/<id>/`: uploads no request has used yet, for a day; `ideas/<idea>/`: files of ideas, until a week after their session closed |
+| `attachments/` | `staged/<user>/<id>/`: uploads no request has used yet, for a day, those still on their way as `.part` and `.meta`; `ideas/<idea>/`: files of ideas, until a week after their session closed |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
 | `joblogs/` | stored output of jobs: 16 MB per job, 256 MB in all, 30 days (D88) |

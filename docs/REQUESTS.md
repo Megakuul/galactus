@@ -895,3 +895,12 @@ Allow unprocessed ideas to be edited or removed
 
 **Audit:** [b] Pencil and bin on every idea without a session, in the project and under
 "Ideas to sort" (D173). Tried in a browser against the demo server. [ ] No buttons for it in Discord.
+
+### Written down as an idea, started 2026-12-26 (large files, own 3D models)
+Make attaching large files work properly in Galactus, above all 3D models the user makes themselves (for example on Tripo's website) and wants an agent to build into a game. On 2026-12-25 a GLB of 180 MB on an idea stood at "uploading…" for minutes, without progress or an error. Wanted: too large is refused at once, with size and limit, everywhere files can be attached, and never repeated by itself; progress that can be cancelled; 150 to 200 MB also over a slow or interrupted line, without filling the server; the agent makes a version fit for the game, compares it with the original in pictures and says the size before and after; the original stays out of Git; the model is in the project under the user's name for it.
+
+**Audit:** [b] Uploads (D174). Before: 180 MB were refused only after up to 64 MB had been
+sent, and nothing on the screen moved. Now 180 MB arrive in a real browser through a proxy that
+was killed on the way. [b] `galactus shrink3d` and `docs/MODELS.md`. [ ] Not tried
+with a model from Tripo's website or over the user's own line. [ ] Files sent on Discord
+stay at 25 MiB.

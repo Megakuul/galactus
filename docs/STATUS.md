@@ -23,6 +23,10 @@ and why something is as it is to `DECISIONS.md`.
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
   stand-ins and the demo server; not yet seen on the real server.
 
+- **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
+  `galactus shrink3d` makes heavy 3D models fit for a game (D174). Needs a Linux machine
+  with Nix. Not yet tried with a model from Tripo's website.
+
 ## What does not do what was asked for yet
 
 The list with the user's words is in `REQUESTS.md`, "Open".

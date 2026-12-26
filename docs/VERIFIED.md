@@ -13,6 +13,22 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Large files, and heavy 3D models (D174): what was run
+
+- In Chromium against the demo server behind Caddy with TLS, at a limited speed: 180 MiB
+  arrived although the proxy was killed on the way (it went on at the byte that had arrived)
+  and the browser was offline for 3 seconds; 400 MiB were refused without a request; a
+  cancelled upload was deleted. The phone layout was looked at. Before the change the same
+  180 MiB ended in a 413 after up to 64 MiB, with nothing moving on the screen. The endless
+  repetition the user saw could not be reproduced.
+- `galactus shrink3d` with made-up models on `linus.laptop.nix` and `thebeast`: 144 MiB and
+  3,342,336 triangles became 5.5 MiB and 49,998 in under 7 minutes, most of it the first
+  download of Blender; the pictures differ by about 1 % in colour. WebP and Draco, a model with
+  bones and an animation, and .fbx, .obj, .stl and .usdz files worked, also one whose texture
+  is repeated everywhere. three.js in Chromium loaded results, and played the animation; a joint
+  bent far showed fine creases at 5,000 triangles.
+- Not run: a model from Tripo's website, loading the result in Godot, Unity or Unreal, an upload to the real installation.
+
 ### Only what needs the user, and closing by itself (D166): what was run
 
 - With stand-in agents (`internal/session/reopen_test.go`, `cleanup_test.go`): a session confirmed
