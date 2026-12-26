@@ -1713,8 +1713,6 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   with what real firmware says. The real fleet names `thebeast` as "HP",
   "ProLiant ML350p Gen8"; the other machines follow with their helper's update.
 
-  with what real firmware says.
-
 ## Pictures by Codex, and Antigravity's own settings (D169)
 
 - `TestRealPicture` on 2026-12-26: a real Codex session (0.179.0, `gpt-6-luna`, ChatGPT Plus)
