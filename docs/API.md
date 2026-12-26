@@ -223,13 +223,15 @@ finish 401; rate limits 429 with `Retry-After`.
 
 ## Previews
 
+No route makes previews any more and those there were are removed (D159): the list is
+empty. `open` is the login for deployed projects under the preview domain too.
+
 Each preview is served on its own hostname `<id>.<preview_domain>` so that a
 previewed page never shares an origin with the UI.
 
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/previews?session={id}` | -> `[Preview]` |
-| POST | `/previews` | `{"node_id", "job_id", "port", "session_id", "project_id"}` -> `Preview` |
 | DELETE | `/previews/{id}` | -> `{}` |
 | GET | `/previews/{id}/open` | -> 302 to the preview host (top-level navigation, not fetch) |
 
@@ -276,7 +278,7 @@ Types are in `internal/core/deploy.go`.
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` when the restore has begun. It goes on by itself, also over a restart of galactusd; `restore` in the service says how it goes: `step` (`save`, `stop`, `copy`, `start`, `check`), `ended_at`, `error`, and `saved_at` or `save_error` for the data it had before. 409 while the project's services there are busy |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address. 400 with `"missing_secrets": ["NAME"]` beside `error` when a service lists secrets that have no value |
-| GET | `/deployments/{id}` | -> `Deployment` |
+| GET | `/deployments/{id}` | -> `Deployment`; `automatic: true` when an update of the default branch started it |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
 | POST | `/deployments/rollback` | `{"project_id", "cluster_id"}` -> `Deployment` |
@@ -520,7 +522,7 @@ is not a PNG.
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
-  `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
+  `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
   `clusters`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
@@ -556,7 +558,7 @@ served at `/` with its paths and query untouched. Upstream it sees
 `Host: localhost:<port>`, `Origin`/`Referer` rewritten to that, and
 `X-Forwarded-Host`/`X-Forwarded-Proto` with its public name.
 
-**IDs are stable.** `POST /previews` returns the existing preview for the same
+**IDs are stable.** `Create` returns the existing preview for the same
 node, job and port. Beyond that, when the request names a session (directly
 or through its job) and an earlier preview of that session on that port is
 gone (its job ended), the new preview gets the earlier one's ID and thus its
@@ -874,20 +876,26 @@ next operation, without a restart.
 ## 3D models
 
 `Integrations` has `"models3d"` when the server offers them (`galactus
-make3d`): `{"service": "Tripo", "key_set": bool, "limit_cents": int,
-"spent_cents": int, "price_cents": int, "balance_cents": int|null, "error":
-string|null}`. Money is in US cents: `limit_cents` is what may be spent in a
-calendar month (UTC), `spent_cents` what was, `price_cents` a model at the usual
-quality, `balance_cents` the prepaid credit left. `error` says why the service did
-not tell it. The key is never returned.
+make3d`): `{"service": "Tripo", "logged_in": bool, "ended": bool, "limit": int,
+"spent": int, "price": int, "error": string|null}`. What models cost is in credits
+of the service: `limit` is what may be spent in a calendar month (UTC), `spent` what
+was, `price` a model at the usual quality. `ended`: there was a login and the
+service does not accept it any more. `error` says why it cannot be used at the
+moment, or why the last order was not taken (no credits, for one). No token is
+ever returned.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| PUT | `/settings/integrations/models3d` | `{"key"?: "...", "limit_cents"?: int}` -> `Integrations`. **Needs a fresh passkey confirmation**; rate-limited like the GitHub token |
+| PUT | `/settings/integrations/models3d` | `{"limit": int}` -> `Integrations`. 1 to 100000. **Needs a fresh passkey confirmation** |
+| POST | `/settings/integrations/models3d/login` | `{}` -> `{"url"}`, the page of the service to send the browser to. **Needs a fresh passkey confirmation**. 502 when the service cannot be asked |
+| PUT | `/settings/integrations/models3d/login` | `{"state", "code"}` or `{"state", "error"}` -> `Integrations`. Only for the user who began the login, once, within 20 minutes; else 400 |
+| DELETE | `/settings/integrations/models3d/login` | -> `Integrations`. Logs out here and at the service. **Needs a fresh passkey confirmation** |
 
-`"key": ""` removes the key. Another one is first tried at the service: 400 when
-it is refused, 502 when the service cannot be asked, both with the key not stored. The
-limit is between 1 and 100000 cents.
+The service sends the browser back to `/settings/3d-login`, a page of the UI that
+makes the `PUT`: a request that comes from another site carries no session
+cookie. The routes with a passkey are rate-limited like the GitHub token. The topic
+`models3d.login` carries the name of the service once when it ends the login, to
+administrators only.
 
 ## Further GitHub accounts
 
@@ -1280,7 +1288,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | project `manage` | `PATCH`, `DELETE /projects/{id}` |
 | account `use` | `POST /accounts/{id}/check`, naming it in `POST /sessions`, in a handoff or as a project's account |
 | account `manage` | remove, disable, the login terminal |
-| node `use` | `GET /nodes/{id}`, `POST /previews` for it |
+| node `use` | `GET /nodes/{id}` |
 | node `manage` | remove, limits, screenshot |
 | `instance.manage` (administrators, maintainers) | `/server`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `GET /disk/usage`, `POST /disk/clean` |
 | `settings.manage` (administrators) | `/settings/*`, `PUT /disk`, `PUT /sessions/cleanup`, `PUT /ideas/auto` |

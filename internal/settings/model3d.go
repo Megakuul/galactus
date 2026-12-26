@@ -6,39 +6,50 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/megakuul/galactus/internal/config"
 )
 
-// model3dKeyFile holds the key of the image-to-3D service (internal/model3d).
-const model3dKeyFile = "model3d-key"
+const (
+	// model3dLoginFile holds the login to the image-to-3D service
+	// (internal/model3d).
+	model3dLoginFile = "model3d-login"
+	// model3dKeyFile held an API key until D158. A login replaces it.
+	model3dKeyFile = "model3d-key"
+)
 
-func (s *Store) Model3DKey() (string, error) {
+// Model3DLogin returns nil when there is none.
+func (s *Store) Model3DLogin() ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	key, err := config.Secret(filepath.Join(s.dir, model3dKeyFile))
+	b, err := os.ReadFile(filepath.Join(s.dir, model3dLoginFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("read the key for 3D models: %w", err)
+		return nil, fmt.Errorf("read the login for 3D models: %w", err)
 	}
-	return key, nil
+	return b, nil
 }
 
-// SetModel3DKey stores the key; "" removes it.
-func (s *Store) SetModel3DKey(key string) error {
+// SetModel3DLogin stores the login; nil removes it.
+func (s *Store) SetModel3DLogin(b []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	path := filepath.Join(s.dir, model3dKeyFile)
-	if key == "" {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("settings: %w", err)
-		}
-		return nil
+	path := filepath.Join(s.dir, model3dLoginFile)
+	if len(b) == 0 {
+		return remove(path)
 	}
-	return writeAtomic(path, []byte(key+"\n"))
+	if err := writeAtomic(path, b); err != nil {
+		return err
+	}
+	return remove(filepath.Join(s.dir, model3dKeyFile))
 }
 
-func (s *Store) Model3DLimitCents() int { return s.Get().Model3DLimitCents }
+func remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("settings: %w", err)
+	}
+	return nil
+}
 
-func (s *Store) SetModel3DLimitCents(cents int) error {
-	return s.Update(func(v *Values) { v.Model3DLimitCents = cents })
+func (s *Store) Model3DLimit() int { return s.Get().Model3DLimit }
+
+func (s *Store) SetModel3DLimit(credits int) error {
+	return s.Update(func(v *Values) { v.Model3DLimit = credits })
 }

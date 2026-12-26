@@ -800,7 +800,6 @@ var (
 	_ core.Inbox       = (*Inbox)(nil)
 	_ core.Projects    = (*Projects)(nil)
 	_ core.Bus         = (*Bus)(nil)
-	_ core.Previews    = (*Previews)(nil)
 	_ core.Deployments = (*Deployments)(nil)
 )
 

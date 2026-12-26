@@ -27,7 +27,7 @@ func (s *Service) Deploy(ctx context.Context, req core.DeployRequest) (core.Depl
 	if d, err := s.Get(ctx, core.RequestID(ctx, kindDeploy)); err == nil {
 		return d, nil // the same request, sent again
 	}
-	key, done := s.audit(core.AuditEntry{ClusterID: c.ID, ProjectID: req.ProjectID, SessionID: req.SessionID, Action: "deploy",
+	key, done := s.audit(core.AuditEntry{ClusterID: c.ID, ProjectID: req.ProjectID, SessionID: req.SessionID, Automatic: req.Automatic, Action: "deploy",
 		Detail: fmt.Sprintf("deploy project=%s ref=%s skip_backup=%t", req.ProjectID, orDash(req.Ref), req.SkipBackup)})
 	rec, lg, src, err := s.prepareDeploy(ctx, c, req)
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	if err != nil {
 		return fail(err)
 	}
-	if req.SessionID != "" {
+	if req.SessionID != "" || req.Automatic {
 		if err := mayDropData(mine(svcs, p.ID), next, specs); err != nil {
 			return fail(err)
 		}
@@ -184,7 +184,7 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 		return fail(err)
 	}
 	rec := &record{
-		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindDeploy), core.NewID()), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID,
+		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindDeploy), core.NewID()), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID, Automatic: req.Automatic,
 			Commit: src.commit, State: core.DeployPending, URL: url, StartedAt: s.now()},
 		Kind: kindDeploy, SkipBackup: req.SkipBackup, Services: d.Services,
 	}
@@ -206,6 +206,9 @@ func mine(svcs []clusterService, projectID string) []clusterService {
 func (s *Service) rollout(rec *record, lg *deployLog) error {
 	ctx := rec.run.ctx
 	lg.Printf("deploying commit %s to the cluster %s: %s", rec.Commit, s.clusterName(ctx, rec.ClusterID), strings.Join(sortedKeys(rec.Services), ", "))
+	if rec.Automatic {
+		lg.Printf("nobody had to ask for it: the project's default branch moved to this commit")
+	}
 	if rec.Kind == kindDeploy {
 		if err := s.backupBeforeRollout(ctx, rec, lg); err != nil {
 			return err
@@ -357,15 +360,14 @@ func (s *Service) afterRollout(rec *record, lg *deployLog) {
 	switch i := entry(svcs, rec.ProjectID); {
 	case i >= 0 && s.projectURL(rec.ProjectID, rec.ClusterID) != "":
 		who := "behind the login"
-		if a, _ := s.addressOf(rec.ProjectID, rec.ClusterID); a.Public != "" {
+		a, _ := s.addressOf(rec.ProjectID, rec.ClusterID)
+		if a.Public != "" {
 			who = "open to everyone"
 		}
 		url := s.projectURL(rec.ProjectID, rec.ClusterID)
 		lg.Printf("%s answers at %s (%s)", svcs[i].Name, url, who)
-		if a, _ := s.addressOf(rec.ProjectID, rec.ClusterID); s.domainOf(rec.ClusterID) != "" {
-			if to := "https://" + a.Name + "." + s.domainOf(rec.ClusterID); to != url {
-				lg.Printf("it moves to %s when the certificate for it is there", to)
-			}
+		if app, ok := s.App(a.Name); ok && app.Origin == "" && s.domainOf(rec.ClusterID) != "" {
+			lg.Printf("it opens as soon as the certificate for it is there")
 		}
 	case i < 0:
 	default:

@@ -34,7 +34,8 @@ export function checkedField(labelContent, control, hint) {
   return el;
 }
 
-export function whoEl(sessionID) {
+export function whoEl(sessionID, automatic) {
+  if (automatic) return h('span', { class: 'dp-who', title: 'The project\'s default branch moved' }, icon('branch'), 'default branch');
   if (!sessionID) return h('span', { class: 'dp-who' }, icon('user'), 'you');
   const s = data.sessions.get(sessionID);
   return h('a', { class: 'dp-who', href: `/sessions/${encodeURIComponent(sessionID)}`, title: 'Open the session that did this' },

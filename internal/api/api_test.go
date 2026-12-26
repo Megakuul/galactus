@@ -99,7 +99,6 @@ var routes = []route{
 	{"POST", "/jobs/j1/cancel", "", "Nodes.CancelJob j1", `{}`, true},
 
 	{"GET", "/previews?session=s1", "", "Previews.List s1", `"id":"` + fakePreviewID + `"`, true},
-	{"POST", "/previews", `{"node_id":"n1","job_id":"j1","port":3000,"session_id":"s1","project_id":"p1"}`, "Previews.Create n1 j1 3000", `"url":"https://` + fakePreviewID + `.preview.test"`, true},
 	{"DELETE", "/previews/" + fakePreviewID, "", "Previews.Delete " + fakePreviewID, `{}`, true},
 
 	{"POST", "/machines/look", `{"host":"192.0.2.7","key_id":"k1"}`, "Machines.Look 192.0.2.7 k1", `"disks":[]`, true},
@@ -396,9 +395,6 @@ func TestBadInput(t *testing.T) {
 		{"PUT", "/nodes/n1/limits", `{"cores":-1}`, 400},
 		{"GET", "/pull-requests?limit=0", ``, 400},
 		{"GET", "/pull-requests?limit=x", ``, 400},
-		{"POST", "/previews", `{"job_id":"j1","port":3000}`, 400},
-		{"POST", "/previews", `{"node_id":"n1","port":0}`, 400},
-		{"POST", "/previews", `{"node_id":"n1","port":70000}`, 400},
 		{"POST", "/deploy/keys", `{"name":" "}`, 400},
 		{"POST", "/deploy/keys/import", `{"name":"x"}`, 400},
 		{"GET", "/clusters/c1/audit?limit=-1", ``, 400},

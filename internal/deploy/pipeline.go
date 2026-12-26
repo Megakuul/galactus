@@ -28,6 +28,10 @@ type record struct {
 	AuditKey   string `json:"audit_key"`
 	// BackedUp has the services whose data was saved for this deployment.
 	BackedUp []string `json:"backed_up,omitempty"`
+	// Unreachable: it failed because a server could not be reached.
+	Unreachable bool `json:"unreachable,omitempty"`
+	// Lacks are the secrets without a value it was refused for.
+	Lacks []string `json:"lacks,omitempty"`
 	// Restarts of galactusd that cut it off.
 	Restarts int `json:"restarts,omitempty"`
 	// Services is what the project declared at Commit.
@@ -179,6 +183,7 @@ func (s *Service) end(rec *record, lg *deployLog) {
 	}
 	s.mu.Unlock()
 	s.release(hold{rec.ClusterID, rec.ProjectID})
+	s.wakeFollow()
 }
 
 // finish records the final state, unless the service is shutting down: then
@@ -195,6 +200,7 @@ func (s *Service) finish(rec *record, lg *deployLog, okState core.DeploymentStat
 		err = s.maskErr(hold{rec.ClusterID, rec.ProjectID}, err)
 		rec.Error = err.Error()
 		rec.Outcome = failureOutcome(err)
+		rec.Unreachable = errors.Is(err, errConn)
 		if canceled && rec.Outcome != outcomeUnknown {
 			lg.Printf("%s", rec.Error)
 			s.setState(rec, core.DeployCanceled)

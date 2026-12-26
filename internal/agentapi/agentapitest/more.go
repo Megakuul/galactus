@@ -56,71 +56,6 @@ func (f *SyncProjects) SyncCalls() [][2]string {
 	return slices.Clone(f.calls)
 }
 
-// ---------------------------------------------------------------- previews
-
-// Previews is an in-memory core.Previews. With an empty Domain, Create
-// fails the way the real service does without a configured preview domain.
-type Previews struct {
-	Domain string
-
-	mu sync.Mutex
-	ps []core.Preview
-	n  int
-}
-
-func (f *Previews) Create(ctx context.Context, p core.Preview) (core.Preview, error) {
-	if f.Domain == "" {
-		return core.Preview{}, fmt.Errorf("%w: no preview domain is configured", core.ErrInvalid)
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, e := range f.ps {
-		if e.NodeID == p.NodeID && e.JobID == p.JobID && e.Port == p.Port {
-			return e, nil
-		}
-	}
-	f.n++
-	p.ID = fmt.Sprintf("pv%014d", f.n)
-	p.URL = "https://" + p.ID + "." + f.Domain + "/"
-	p.CreatedAt = time.Now()
-	f.ps = append(f.ps, p)
-	return p, nil
-}
-
-func (f *Previews) Get(ctx context.Context, id string) (core.Preview, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, e := range f.ps {
-		if e.ID == id {
-			return e, nil
-		}
-	}
-	return core.Preview{}, core.ErrNotFound
-}
-
-func (f *Previews) List(ctx context.Context, sessionID string) ([]core.Preview, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []core.Preview
-	for i := len(f.ps) - 1; i >= 0; i-- {
-		if sessionID == "" || f.ps[i].SessionID == sessionID {
-			out = append(out, f.ps[i])
-		}
-	}
-	return out, nil
-}
-
-func (f *Previews) Delete(ctx context.Context, id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := len(f.ps)
-	f.ps = slices.DeleteFunc(f.ps, func(e core.Preview) bool { return e.ID == id })
-	if len(f.ps) == n {
-		return core.ErrNotFound
-	}
-	return nil
-}
-
 // ---------------------------------------------------------------- deployments
 
 // DeployScript plays a deployment or rollback. It runs in its own goroutine
@@ -382,6 +317,26 @@ func (f *Deployments) Logs(ctx context.Context, id string, w io.Writer, follow b
 // Cancel is not reachable for sessions.
 func (f *Deployments) Cancel(context.Context, string) (core.Deployment, error) {
 	return core.Deployment{}, core.ErrForbidden
+}
+
+// Updates returns the clusters with a live deployment of the project.
+func (f *Deployments) Updates(ctx context.Context, projectID string) ([]core.UpdatedPlace, error) {
+	all, err := f.List(ctx, projectID, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	var out []core.UpdatedPlace
+	for _, d := range all {
+		if d.State != core.DeployLive || slices.ContainsFunc(out, func(p core.UpdatedPlace) bool { return p.ClusterID == d.ClusterID }) {
+			continue
+		}
+		c, err := f.Cluster(ctx, d.ClusterID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, core.UpdatedPlace{ClusterID: c.ID, Cluster: c.Name, URL: "https://" + projectID + "." + c.Name + ".example.com"})
+	}
+	return out, nil
 }
 
 func (f *Deployments) Rollback(ctx context.Context, projectID, clusterID, sessionID string) (core.Deployment, error) {

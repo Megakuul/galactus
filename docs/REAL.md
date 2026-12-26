@@ -33,13 +33,14 @@ tried for real).
 | 11 | Passkeys | partly | 2026-12-22: registered and used on the real server. Not seen: a password manager whose prompt is drawn into the page. [Checklist 10](#what-only-the-user-can-do) |
 | | **Running services stop** | | |
 | 12 | Deploying to the real cluster | seen | 2026-12-25: a small service with data, live 2 s after the start, 7 s with the backup before it |
+| 56 | Every update of the default branch deployed by itself (D159) | built | To see: ship to a project that runs on `hetzer` and find the commit in its deployments, started by "default branch" |
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
 | 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
 | 17 | Servers of the cluster update themselves at night, and Galactus turns that on where it is missing | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
-| 56 | Secrets of a project (D158) | built | Virtual servers only. To try it: enter a key for a project under Deploy > Clusters > **Secrets** and deploy an app that uses it |
+| 56 | Secrets of a project (D160) | built | Virtual servers only. To try it: enter a key for a project under Deploy > Clusters > **Secrets** and deploy an app that uses it |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
 | 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): `linus.laptop.nix`, 99 % full and without jobs for hours, updated its helper and had 43 GB free instead of 4.7 GB about a minute later, and gets jobs again. Not seen: a job ended because memory ran out |
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
@@ -56,7 +57,7 @@ tried for real).
 | 31 | An answer reaches a session that has stopped | seen | 2026-12-25: the answer went to a real Claude session that had stopped, which acted on it |
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
-| 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | partly | D129, D96, D57, D157. 2026-12-25: a real Codex Plus window began with the first request and kept its reset five hours later, and the command that starts one ran there. The same evening Galactus itself started the window of a real Claude Pro account at 21:04 UTC; Anthropic's numbers then showed its reset at 02:00. Not watched: the reset and the start after it (the account's card and `galactus brief --json` say when) |
+| 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | partly | D129, D96, D57, D157. 2026-12-25: a real Codex Plus window began with the first request and kept its reset five hours later, and the command that starts one ran there. The same evening Galactus itself started the window of a real Claude Pro account at 21:04 UTC; Anthropic's numbers then showed its reset at 02:00. At 23:33 it started one on the Codex Plus account, whose limits had been reset early; its reset is at 04:33. Not watched: a window that runs its full five hours and the start after it (the account's card and `galactus brief --json` say when) |
 | 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 11](#what-only-the-user-can-do) |
 | | **Machines** | | |
 | 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating was not needed. For `281f30f` it was: two tries got no machine, the third, started by itself, was published at 14:56 UTC |
@@ -77,8 +78,8 @@ tried for real).
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
 | 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex; models of Antigravity |
-| 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); views, textures and a finished 3D model (D153); a model from the image-to-3D service (D154, needs a key) |
-| 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
+| 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); generated textures on a 3D model (D153); a model from the image-to-3D service (D154, D158, needs a login at Tripo) |
+| 53 | Sessions are refused preview links and give the address of the deployed application (D159) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
 
@@ -120,7 +121,7 @@ the row above.
    [cluster.md](cluster.md#servers-from-before-there-were-updates).
 8. **Discord**, if you want it: [discord-setup.md](discord-setup.md), sections 1 to
    5. Write an idea into a project's channel and answer a question with its button.
-9. **Preview.** Open a preview link a session gives you, on the phone and logged
+9. **Deployed application.** Open the address of a deployed project, on the phone and logged
    out: it must ask for the login first.
 10. **Only if you use them.** Signed commits: Profile > Your commits > create a key,
    see that the prompt of your password manager is in front, and add the key to

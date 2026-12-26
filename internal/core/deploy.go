@@ -57,6 +57,17 @@ type DeployRequest struct {
 	// its address, in this cluster. nil keeps those it has, an empty list takes
 	// them away.
 	Domains []string `json:"domains"`
+	// Automatic: the project's default branch moved, and nobody asked for this
+	// deployment. No request can say so.
+	Automatic bool `json:"-"`
+}
+
+// UpdatedPlace is a cluster where a project runs, and where an update of its
+// default branch is therefore deployed by itself.
+type UpdatedPlace struct {
+	ClusterID string `json:"-"`
+	Cluster   string `json:"cluster,omitempty"`
+	URL       string `json:"url,omitempty"` // "" for a project without an address
 }
 
 // UndeclaredError is why a deployment was refused at once: the commit has no
@@ -79,6 +90,8 @@ func (e *UndeclaredError) Is(target error) bool { return target == ErrInvalid }
 type MissingSecretsError struct {
 	Cluster, Project string // names
 	Names            []string
+	// Waits: it is deployed by itself once they are entered.
+	Waits bool
 }
 
 func (e *MissingSecretsError) Error() string {
@@ -86,8 +99,12 @@ func (e *MissingSecretsError) Error() string {
 	if len(e.Names) > 1 {
 		have, them = "have", "them"
 	}
-	return fmt.Sprintf("%s needs %s, which %s no value in the cluster %s yet. Nothing was changed. Enter %s in the console: Deploy, %s, Secrets of the project. Then deploy again",
-		e.Project, strings.Join(e.Names, ", "), have, e.Cluster, them, e.Cluster)
+	then := "Then deploy again"
+	if e.Waits {
+		then = "Then it is deployed by itself"
+	}
+	return fmt.Sprintf("%s needs %s, which %s no value in the cluster %s yet. Nothing was changed. Enter %s in the console: Deploy, %s, Secrets of the project. %s",
+		e.Project, strings.Join(e.Names, ", "), have, e.Cluster, them, e.Cluster, then)
 }
 func (e *MissingSecretsError) Is(target error) bool { return target == ErrInvalid }
 
@@ -109,6 +126,8 @@ type Deployment struct {
 	Canceling bool `json:"canceling,omitempty"`
 	// Rollback is true for deployments created by Rollback.
 	Rollback bool `json:"rollback"`
+	// Automatic: started by an update of the project's default branch.
+	Automatic bool `json:"automatic,omitempty"`
 	// URL is the project's address in the cluster when this began.
 	URL       string    `json:"url,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -141,8 +160,9 @@ type AuditEntry struct {
 	Time      time.Time `json:"time"`
 	ClusterID string    `json:"cluster_id"` // empty: a fleet machine
 	ProjectID string    `json:"project_id"`
-	SessionID string    `json:"session_id"` // empty: the user
-	Action    string    `json:"action"`     // deploy, rollback, move, backup, restore, ...
+	SessionID string    `json:"session_id"` // empty: the user, or Automatic
+	Automatic bool      `json:"automatic,omitempty"`
+	Action    string    `json:"action"` // deploy, rollback, move, backup, restore, ...
 	Detail    string    `json:"detail"`
 	Result    string    `json:"result"`
 }
@@ -176,6 +196,10 @@ type Deployments interface {
 	// verifiably runs what it ran before. It returns ErrConflict when the
 	// deployment has ended, is being confirmed or is being undone already.
 	Cancel(ctx context.Context, deploymentID string) (Deployment, error)
+	// Updates returns where the project runs. There every update of its default
+	// branch is deployed without being asked for; a tip that failed, was
+	// canceled or was rolled back is not tried again.
+	Updates(ctx context.Context, projectID string) ([]UpdatedPlace, error)
 	// Rollback returns to the version that ran before the project's latest
 	// live deployment in the cluster.
 	Rollback(ctx context.Context, projectID, clusterID, sessionID string) (Deployment, error)

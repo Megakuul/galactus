@@ -44,6 +44,7 @@ var streamTopics = []string{
 	core.TopicAccount,
 	core.TopicAccountRemoved,
 	core.TopicAccountLogin,
+	core.TopicModels3DLogin,
 	core.TopicPullRequest,
 	core.TopicDelivery,
 	core.TopicProject,

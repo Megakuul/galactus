@@ -46,8 +46,9 @@ type Values struct {
 	// GitAssisted: commits made in sessions end with an Assisted-by line
 	// naming Galactus.
 	GitAssisted bool `json:"git_assisted,omitempty"`
-	// Model3DLimitCents is what 3D models may cost a month, 0 for the default.
-	Model3DLimitCents int `json:"model3d_limit_cents,omitempty"`
+	// Model3DLimit is how many credits of the service 3D models may cost a
+	// month, 0 for the default.
+	Model3DLimit int `json:"model3d_limit,omitempty"`
 }
 
 // Dir is the directory the store of cfg lives in.

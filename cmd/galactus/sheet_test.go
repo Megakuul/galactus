@@ -104,9 +104,14 @@ func TestImagineModel(t *testing.T) {
 		t.Fatalf("to be told: %v at %v", w.later, w.until)
 	}
 
-	// Still refused: nothing is lost, and what there is is shown again.
+	// Still refused: nothing is lost, and a view that was removed is cut again.
+	os.Remove(filepath.Join(dir, "views/side.jpg"))
 	if code, _, _ := h.run(t, "imagine", "--resume", "tank"); code != wire.ExitUnavailable || len(w.later["tank"]) != 3 {
 		t.Fatalf("still refused: exit %d, %v", code, w.later)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "views/side.jpg")); err != nil {
+		t.Error(err)
 	}
 
 	// Later: only the materials, and a view somebody corrected stays.
@@ -215,6 +220,58 @@ type limitedPainter struct {
 
 func (p *limitedPainter) StartDelegate(context.Context, string, core.StartSession) (core.Session, error) {
 	return core.Session{}, &core.NoAccountError{Provider: core.AgentAntigravity, Until: p.until}
+}
+
+// A gun that reaches over the middle of the sheet stays with its tank.
+func TestViewsAreCutInTheGap(t *testing.T) {
+	dir := t.TempDir()
+	in := func(x, y, x0, y0, x1, y1 int) bool { return x >= x0 && x < x1 && y >= y0 && y < y1 }
+	data := pngOf(t, 400, 200, func(x, y int) color.RGBA {
+		switch {
+		case in(x, y, 40, 20, 110, 90), in(x, y, 50, 115, 230, 190): // front; back, over the middle too
+			return red
+		case in(x, y, 150, 50, 220, 54), in(x, y, 220, 30, 390, 90): // the gun, the hull
+			return blue
+		case in(x, y, 260, 115, 390, 190):
+			return green
+		}
+		return color.RGBA{225 + uint8((x*7+y*13)%3), 225, 225, 255}
+	})
+	from := filepath.Join(dir, "1.png")
+	if err := os.WriteFile(from, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := picturePlan{Views: []string{"front", "side", "back", "top"}}.sheets()[0]
+	if err := s.cut(from, dir); err != nil {
+		t.Fatal(err)
+	}
+	count := func(name string, c color.RGBA) (n int) {
+		m, err := readImage(filepath.Join(dir, "views", name+".jpg"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for y := range m.Bounds().Dy() {
+			for x := range m.Bounds().Dx() {
+				if colorDistance(m.RGBAAt(x, y), c) < 60 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	for name, want := range map[string]struct {
+		c color.RGBA
+		n int
+	}{"front": {red, 70 * 70}, "side": {blue, 70*4 + 170*60}, "back": {red, 180 * 75}, "top": {green, 130 * 75}} {
+		if n := count(name, want.c); n < want.n*9/10 || n > want.n*11/10 {
+			t.Errorf("%s has %d pixels of its view, want %d", name, n, want.n)
+		}
+		for _, o := range []color.RGBA{red, green, blue} {
+			if o != want.c && count(name, o) > 20 {
+				t.Errorf("%s has a piece of another view", name)
+			}
+		}
+	}
 }
 
 // A texture has no jump where it repeats.

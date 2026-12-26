@@ -29,7 +29,7 @@ piece of work of its own.
    `internal/screencast`.
 2. [b] **Secrets of a project** (R10.9, "deploying without questions"), chosen by the
    user on 2026-12-25 to be built next. Entered in the console per project and cluster;
-   the service gets them, no session, no repository and no log does (D158). Tried on
+   the service gets them, no session, no repository and no log does (D160). Tried on
    virtual servers, not yet with a real key in the real cluster.
 3. [~] **A limit of a single model** (R2.12) stops only that model, not the account.
    Automatic ideas expect the use that fits the plan (R2.6).
@@ -821,17 +821,22 @@ Make 3D models and scenes that agents build from generated pictures look much cl
 the reminder of what is missing, and the instructions that tell agents to use them
 (D153). [~] The real tank: the quota for pictures was
 used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
-made. Its two looks were drawn after the reset and the user is asked which one; this
-session then builds it.
+made. The user picked the modern tank in camouflage; after it and its four
+views the model was built with textures made by code, three rounds of comparison, 3 pictures.
+The generated textures go in when the quota is back.
 
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
 
 **Audit:** [x] Compared, and the owner asked which one (D154).
 Seen 2026-12-25: the comparison and the question. [b] `galactus
-make3d`, the key and the limit in Settings > Integrations, with the recommended service
-(Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
-tank beside the one Opus builds in code from the same picture: needs the key.
+make3d` and the limit in Settings > Integrations, with the recommended service
+(Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
+its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
+account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [ ] The owner logs in. [ ] The first
+real order, with what Tripo's tools are really called. [ ] The tank beside the one Opus builds in code
+from the same picture.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
 Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.
@@ -853,3 +858,10 @@ not picked by the user: nobody was watching.
 window, in the service's row and as a notification (D150). Not used on the real
 server yet. [x] Settings > Backups: **Test the recovery** and **If this server is
 lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
+
+### Asked 2026-12-25 (updates of main, no previews)
+Updates to main must update the running application, and preview.deterministi.cc must not be used anymore. [...] The live system "hetzer" still runs commit 8abfffe from 2026-12-25, although main has moved on several times since. Sessions instead start a preview on preview.deterministi.cc and hand out that link, so the user tried an old version and thought that nothing had been fixed. Wanted: Every update to main automatically updates the application wherever it is already deployed (for Claw: the service `claw` on hetzer), without anyone running `galactus deploy hetzer` by hand. Sessions no longer create or hand out preview.deterministi.cc links. When they report finished work, they point to the deployed application. This is about how Galactus, the control plane, handles delivery and deployment, for every project and not only Claw.
+
+**Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
+deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+`previewDomain` are still there; clusters without a domain need them.

@@ -35,8 +35,6 @@ const (
 	PathQuestions      = "/v1/questions"                   // GET -> []core.Question (open), POST AskRequest -> core.Question
 	PathQuestionImages = "/v1/question-images"             // POST ?name=, the picture as the body -> QuestionImage
 	PathQuestion       = "/v1/questions/{id}"              // GET [?wait=1&timeout=5m] -> core.Question
-	PathPreviews       = "/v1/previews"                    // GET -> []PreviewView, POST PreviewRequest -> PreviewView
-	PathPreview        = "/v1/previews/{id}"               // DELETE
 	PathScreenshot     = "/v1/screenshot"                  // GET ?node= -> image/png
 	PathPR             = "/v1/pr"                          // POST PRRequest -> ShipResult (the older name of PathShip)
 	PathShip           = "/v1/ship"                        // POST PRRequest -> ShipResult
@@ -232,23 +230,6 @@ type QuestionImage struct {
 	Size int64  `json:"size"`
 }
 
-type PreviewRequest struct {
-	Port int    `json:"port"`
-	Node string `json:"node,omitempty"`
-	Job  string `json:"job,omitempty"`
-	// Local reaches a port of Node's own localhost, outside any job. A
-	// machine allows that only when its owner started the helper with
-	// --allow-local-tunnels.
-	Local bool `json:"local,omitempty"`
-}
-
-type PreviewView struct {
-	core.Preview
-	NodeName string `json:"node_name"`
-	// Warning is set when nothing answered on the port at the time of asking.
-	Warning string `json:"warning,omitempty"`
-}
-
 type PRRequest struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
@@ -264,6 +245,9 @@ type ShipResult struct {
 	core.Delivery
 	Number int    `json:"number,omitempty"`
 	Title  string `json:"title,omitempty"`
+	// Deploys is where the project runs, and so where the default branch is
+	// deployed by itself. Cluster is empty for a session that may not see them.
+	Deploys []core.UpdatedPlace `json:"deploys,omitempty"`
 }
 
 type Status struct {
@@ -273,7 +257,6 @@ type Status struct {
 	Branch        string          `json:"branch"`
 	OpenQuestions []core.Question `json:"open_questions"`
 	Jobs          []JobInfo       `json:"jobs"`
-	Previews      []PreviewView   `json:"previews"`
 	// Checkout is the working tree as the control plane's git sees it; nil
 	// when the control plane cannot tell.
 	Checkout *core.CheckoutStatus `json:"checkout,omitempty"`
@@ -331,7 +314,7 @@ type DeployRequest struct {
 	// Ref is the commit to deploy. The CLI sends the commit its working tree
 	// is on; empty means the tip of the session branch.
 	Ref string `json:"ref,omitempty"`
-	// Address is the project's name under the preview domain; empty keeps the
+	// Address is the name of the project's address; empty keeps the
 	// one it has, or gives it one.
 	Address string `json:"address,omitempty"`
 	// Despite is that of PRRequest.
@@ -637,11 +620,12 @@ const (
 // "back" and "right" (only the first is required) and the fields quality,
 // faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
 // stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
-// it.
+// it. PathModel3DTools: GET -> what the service says about its tools.
 const (
-	PathModels3D    = "/v1/models3d"
-	PathModel3D     = "/v1/models3d/{id}"
-	PathModel3DFile = "/v1/models3d/{id}/file"
+	PathModels3D     = "/v1/models3d"
+	PathModel3D      = "/v1/models3d/{id}"
+	PathModel3DFile  = "/v1/models3d/{id}/file"
+	PathModel3DTools = "/v1/models3d-tools"
 
 	// MaxModel3DPicture is the most one picture may have.
 	MaxModel3DPicture = 10 << 20
@@ -656,8 +640,9 @@ type Model3D struct {
 	// knows whether the service took it).
 	State   string `json:"state"`
 	Percent int    `json:"percent,omitempty"`
-	Cents   int    `json:"cents"` // US cents; expected until it is done
+	Credits int    `json:"credits"` // of the service; expected until it is done
 	Message string `json:"message,omitempty"`
+	Note    string `json:"note,omitempty"` // what is made otherwise than ordered
 	// Reused: the same order was there already, so this call cost nothing.
 	Reused bool `json:"reused,omitempty"`
 }

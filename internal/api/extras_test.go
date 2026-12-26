@@ -124,7 +124,6 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "GET", path: "/sessions/s1/artifacts"},
 		{method: "GET", path: "/sessions/s1/artifacts/app.bin"},
 		{method: "GET", path: "/previews"},
-		{method: "POST", path: "/previews", body: `{"node_id":"n1","port":3000}`},
 		{method: "DELETE", path: "/previews/" + fakePreviewID},
 		{method: "GET", path: "/previews/" + fakePreviewID + "/open"},
 		{method: "GET", path: "/machines"},

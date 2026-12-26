@@ -14,7 +14,7 @@ const ACTION_TONE = { deploy: 'accent', rollback: 'warning', restore: 'danger', 
 function row(e) {
   const tone = resultTone(e.result);
   return h('div', { class: 'row dp-audit' },
-    h('div', { class: 'dp-audit-top' }, tag(e.action || 'action', { tone: ACTION_TONE[e.action] }), whoEl(e.session_id),
+    h('div', { class: 'dp-audit-top' }, tag(e.action || 'action', { tone: ACTION_TONE[e.action] }), whoEl(e.session_id, e.automatic),
       e.project_id ? h('span', { class: 'truncate faint' }, data.projectName(e.project_id)) : null, h('span', { class: 'row-meta' }, timeEl(e.time))),
     e.detail ? h('div', { class: 'dp-audit-detail' }, e.detail) : null,
     e.result ? h('div', { class: 'dp-audit-result', dataset: { tone } }, tone === 'danger' ? icon('alert-circle') : tone === 'ok' ? icon('check') : null, h('span', null, e.result)) : null);

@@ -156,7 +156,8 @@ your passkey.
 - **A service that lists `secrets`** gets those and no others. Agents write the
   list for what the app cannot run without. While a listed one has no value,
   nothing is deployed or rolled back: the refusal names it, and the console asks for
-  the value and then deploys.
+  the value and then deploys. An [update of the default branch](#deploy) that was
+  refused is deployed by itself once you have entered it.
 - **A service without a list** gets every secret of the project.
 - **A new value** restarts the running services that get it, without a new
   deployment. Deleting one restarts them without it. Whether they are healthy
@@ -265,6 +266,22 @@ fails.
 History keeps the newest 50 deployments per project and cluster with their logs
 (16 MiB each at most).
 
+## Updates of a project
+
+Every update of a project's default branch is deployed by itself in each cluster the project
+runs in (`internal/deploy/follow.go`, D159). Galactus looks after each delivery, when the
+project's services stop being busy, and every two minutes. If the branch moved several times
+meanwhile, only its newest commit is deployed.
+
+- A commit is tried once after it arrived on the default branch; what a session tried from its own
+  branch before that does not count. If it fails, is canceled or is rolled back, the next commit is the
+  next try. Only when servers could not be reached is the same one tried again, ten minutes
+  later at the earliest and once all of them answer.
+- What cannot begin (a `galactus.json` that is not valid, a service with data that is not
+  declared any more, no room) is listed and announced as a failed deployment.
+- A session may deploy its own branch. That stays while it is ahead of the default branch.
+- The first deployment to a cluster, and archived projects, are left to you.
+
 ## Where services run
 
 A service goes to the machine with the most memory not yet reserved. A machine
@@ -328,7 +345,7 @@ Which domain the name is under depends on the cluster:
 | has a [domain](#the-domain-of-a-cluster) | `<name>.<its domain>` | its servers, any of them |
 | has none | `<name>.<preview domain>` ([deploy.md](deploy.md)) | the control plane, which passes everything on over SSH; nothing works while it is away |
 
-**It needs a Galactus login** with access to the project, like a preview (D18),
+**It needs a Galactus login** with access to the project (D18),
 until you [open it to everyone](#open-it-to-everyone). The app sees its public
 name in `Host`, and `X-Forwarded-Proto`, but none of Galactus' cookies. Cookies it
 sets are for its own name only.
@@ -344,12 +361,10 @@ the service runs on, through the private network. With several addresses in the
 DNS, browsers try the next one when a server is gone. When you add or remove a server, change
 the records too.
 
-- **Existing addresses move by themselves**, each when its certificate is there,
-  which is about a minute after the DNS is right. Until then a project stays
-  reachable under the preview domain, so nothing breaks if the DNS comes later. Afterwards the old
-  address redirects to the new one. If something is wrong, the service says what.
-- Without a preview domain an address works from the moment it has its
-  certificate.
+- **Addresses move by themselves.** Galactus gives out the new one at once; it opens
+  when its certificate is there, about a minute after the DNS is right. Old links under the
+  preview domain go on working and lead to the new address from then on. If something is
+  wrong, the service says what.
 - Take the domain away, and the addresses are under the preview domain again.
   Change it, and those under the old one stop.
 - It may not be the host of the console or the preview domain, nor above or

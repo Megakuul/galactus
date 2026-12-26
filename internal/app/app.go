@@ -69,6 +69,7 @@ type App struct {
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
+	models3D    *model3d.Service
 	Accounts    *accounts.Pool
 	Inbox       *inbox.Inbox
 	Nodes       *nodes.Service
@@ -234,26 +235,36 @@ func (a *App) build() error {
 		return fmt.Errorf("previews: %w", err)
 	}
 	a.Previews.UseApps(a.Deployments)
+	// Sessions made these before they lost the command (D159). What they show
+	// is not what is deployed.
+	old, err := a.Previews.List(a.ctx, "")
+	if err != nil {
+		return fmt.Errorf("previews: %w", err)
+	}
+	for _, p := range old {
+		if err := a.Previews.Delete(a.ctx, p.ID); err != nil {
+			return fmt.Errorf("previews: %w", err)
+		}
+	}
 
-	models3D := &model3d.Service{Maker: model3d.Tripo{}, Settings: a.Settings, KV: a.Store}
+	a.models3D = &model3d.Service{Maker: model3d.NewStudio(), Settings: a.Settings, KV: a.Store,
+		LoginLost: func(service string) { a.Bus.Publish(core.TopicModels3DLogin, service) }}
 	a.AgentAPI = agentapi.New(agentapi.Deps{
 		Nodes:       a.Nodes,
 		Inbox:       a.Inbox,
 		Projects:    a.Projects,
 		Bus:         a.Bus,
 		Deployments: a.Deployments,
-		Previews:    a.Previews,
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,
-		Models3D:    models3D,
+		Models3D:    a.models3D,
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
-		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
-		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
-		Disks:         disks,
-		PreviewDomain: cfg.PreviewDomain,
+		SocketDir:    filepath.Join(cfg.DataDir, "sock"),
+		ArtifactsDir: filepath.Join(cfg.DataDir, "artifacts"),
+		Disks:        disks,
 		// a.Sessions exists by the time a session can ask.
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
 			return a.Settings.SignCommit(a.Sessions.Prompter(sessionID), commit)
@@ -432,7 +443,7 @@ func (a *App) build() error {
 			Accounts:        a.Settings,
 			Apps:            a.Projects,
 			Users:           a.Settings,
-			Models3D:        models3D,
+			Models3D:        a.models3D,
 			IdentityChanged: a.Sessions.RefreshIdentity,
 			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },
 			SetAssistedBy: func(on bool) error {
@@ -659,6 +670,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Projects.Recover(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.models3D.KeepLogin(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

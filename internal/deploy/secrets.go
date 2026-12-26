@@ -202,7 +202,18 @@ func (s *Service) SetSecrets(ctx context.Context, clusterID, projectID string, v
 		}
 		return nil
 	})
-	return s.secretsChanged(clusterID, err, done, "set")
+	if err = s.secretsChanged(clusterID, err, done, "set"); err == nil {
+		s.background(func() {
+			// An update of the default branch may have waited for them. Whoever
+			// enters them to deploy goes first.
+			select {
+			case <-s.ctx.Done():
+			case <-time.After(followSecrets):
+				s.wakeFollow()
+			}
+		})
+	}
+	return err
 }
 
 // DeleteSecret takes a secret away, also from the services that run with it,
@@ -220,6 +231,15 @@ func (s *Service) DeleteSecret(ctx context.Context, clusterID, projectID, name s
 		return nil
 	})
 	return s.secretsChanged(clusterID, err, done, "deleted")
+}
+
+// followSecrets is how long an update that waited for secrets waits for the
+// console, which deploys after it has saved them.
+const followSecrets = 5 * time.Second
+
+func (s *Service) hasSecrets(h hold, names []string) bool {
+	have := s.secretsOf(h).Values
+	return !slices.ContainsFunc(names, func(n string) bool { return have[n].Value == "" })
 }
 
 // secretsChanged brings the machines up to date without having the caller

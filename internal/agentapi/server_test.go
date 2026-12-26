@@ -32,7 +32,6 @@ type fixture struct {
 	inbox    *agentapitest.Inbox
 	projects *agentapitest.Projects
 	bus      *agentapitest.Bus
-	previews *agentapitest.Previews
 	deploys  *agentapitest.Deployments
 	dir      string
 	sockDir  string
@@ -76,7 +75,6 @@ func newFixture(t *testing.T, nodes ...core.Node) *fixture {
 		inbox:    agentapitest.NewInbox(),
 		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
 		bus:      &agentapitest.Bus{},
-		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys:  agentapitest.NewDeployments(staging(), prod()),
 		dir:      t.TempDir(),
 		sockDir:  sockDir,
@@ -91,8 +89,8 @@ func newFixture(t *testing.T, nodes ...core.Node) *fixture {
 func (f *fixture) deps() agentapi.Deps {
 	return agentapi.Deps{
 		Nodes: f.nodes, Inbox: f.inbox, Projects: f.projects, Bus: f.bus,
-		Deployments: f.deploys, Previews: f.previews,
-		SocketDir: f.sockDir, ArtifactsDir: f.artDir,
+		Deployments: f.deploys,
+		SocketDir:   f.sockDir, ArtifactsDir: f.artDir,
 	}
 }
 
@@ -707,9 +705,6 @@ func TestQuestionsAndScoping(t *testing.T) {
 	}
 	if code := b.do(t, "GET", "/v1/jobs/"+jobID+"/logs", nil, nil); code != 404 {
 		t.Fatalf("B reading A's logs: %d", code)
-	}
-	if code := b.do(t, "POST", wire.PathPreviews, wire.PreviewRequest{Port: 80, Job: jobID}, nil); code != 404 {
-		t.Fatalf("B previewing A's job: %d", code)
 	}
 	if f.nodes.AllJobs()[0].IsCanceled() {
 		t.Fatal("job canceled by another session")

@@ -10,7 +10,7 @@
 
 ## Next
 
-- Try `galactus run --detach` plus `galactus preview` on a node.
+- Try `galactus run --detach` on a node.
 
 ## Known problems
 

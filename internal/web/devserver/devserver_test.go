@@ -256,8 +256,6 @@ func TestRoutes(t *testing.T) {
 
 		{"GET", "/previews", nil, 200, true, []string{"id", "node_id", "port", "url"}},
 		{"GET", "/previews?session=showcase-claude", nil, 200, true, []string{"id"}},
-		{"POST", "/previews", obj{"node_id": "atlas", "job_id": "", "port": 3000, "session_id": "live", "project_id": "galactus"}, 200, false, []string{"id", "url"}},
-		{"POST", "/previews", obj{"node_id": "atlas", "port": 0}, 400, false, nil},
 		{"DELETE", "/previews/t1r8grafanahome9", nil, 200, false, nil},
 
 		{"GET", "/sessions/showcase-claude/artifacts", nil, 200, true, []string{"name", "size", "sha256", "created_at", "session_id", "project_id"}},

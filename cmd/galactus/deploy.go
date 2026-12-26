@@ -142,6 +142,14 @@ machine builds the packages from the project's flake and starts them. The log
 streams to stdout; galactus exits 0 only when all of them are live and
 healthy.
 
+ONLY THE FIRST TIME
+Once a project runs in a cluster, every update of its default branch is
+deployed there by itself, whether "galactus ship", a merged pull request or a
+push brought it. Do not deploy again what you shipped; "galactus deployments"
+shows how it went. A tip that failed or was rolled back is not tried again:
+ship the fix. So a commit you deploy from your own branch runs only until the
+default branch moves.
+
 WHAT IS DEPLOYED
 A commit, never your working tree: by default the commit you are on (HEAD).
 With uncommitted changes galactus stops and lists the files that would not
@@ -167,8 +175,9 @@ with galactus ask and do not retry. To go back after a deploy that went live:
 galactus rollback CLUSTER.
 
 WHERE IT IS REACHABLE
-Every project gets an address of its own, https://NAME.<preview domain>, with
-DNS, certificate and login taken care of. Only the user can open it to
+Every project gets an address of its own, under the cluster's domain, with
+DNS, certificate and login taken care of. Give the user that address when you
+report finished work. Only the user can open it to
 everyone, with the switch "Public" on the service in the control panel; tell
 them so when they want that. The user chose the name in the
 control panel, or it is made from the project's name; it stays the same from
@@ -246,7 +255,7 @@ Examples:
 func (a *app) cmdDeploy(args []string) int {
 	fs := a.flags("deploy", deployUsage)
 	ref := fs.String("ref", "", "deploy this commit or branch `REF` instead of HEAD")
-	address := fs.String("address", "", "give the project the address `NAME`.<preview domain>; only when the user names one")
+	address := fs.String("address", "", "give the project the address `NAME`.<domain>; only when the user names one")
 	despite := fs.String("despite", "", "`WHY` it is deployed although the check of the work objects or cannot take place; the user is asked")
 	allowDirty := fs.Bool("allow-dirty", false, "deploy HEAD although there are uncommitted changes (they are not deployed)")
 	noWait := fs.Bool("no-wait", false, "print the deployment ID and return; follow with galactus deploy-logs ID -f")
@@ -544,17 +553,22 @@ func (a *app) cmdDeployments(args []string) int {
 		if !d.EndedAt.IsZero() {
 			took = d.EndedAt.Sub(d.StartedAt).Round(time.Second).String()
 		}
-		by := "the user"
-		switch {
-		case d.ByThisSession:
-			by = "you"
-		case d.SessionID != "":
-			by = "session " + d.SessionID
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.ClusterName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, by, orDash(oneLine(d.Error)))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.ClusterName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, startedBy(d), orDash(oneLine(d.Error)))
 	}
 	tw.Flush()
 	return 0
+}
+
+func startedBy(d wire.DeploymentView) string {
+	switch {
+	case d.ByThisSession:
+		return "you"
+	case d.SessionID != "":
+		return "session " + d.SessionID
+	case d.Automatic:
+		return "default branch"
+	}
+	return "the user"
 }
 
 const deployLogsUsage = `usage: galactus deploy-logs [ID] [-f] [--cluster C]
