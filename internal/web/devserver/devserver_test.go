@@ -1984,8 +1984,9 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	h.want(200, "GET", "/meta", nil, &meta)
 	// Revision 4 adds "audiences" and "ai_traces" to the eight keys of
 	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery"; "github_owners"
-	// came with the further GitHub accounts, "backups" with their settings.
-	if len(meta) != 14 || meta["backups"] == nil || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
+	// came with the further GitHub accounts, "backups" with their settings, "agent_features"
+	// with the comparison of the agents.
+	if len(meta) != 15 || meta["agent_features"] == nil || meta["backups"] == nil || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
 		t.Errorf("meta has other keys than documented: %v", meta)
 	}
 	// Revision 4: /ideas/{id}/start also takes agent, account_id, model, effort and title.
@@ -1997,7 +1998,8 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 }
 
 // TestAutoIdeas: the settings and the states the console draws, and an idea
-// that starts by itself.
+// that starts by itself. The one of the Antigravity project (idea-restir)
+// starts too, with another agent, until the project says nobody.
 func TestAutoIdeas(t *testing.T) {
 	h := demo(t)
 	var st core.AutoIdeaStatus
@@ -2012,8 +2014,15 @@ func TestAutoIdeas(t *testing.T) {
 	for _, i := range st.Ideas {
 		got[i.IdeaID] = i.State
 	}
-	if got["idea-wol"] != core.AutoIdeaHeld || got["idea-restir"] != core.AutoIdeaBlocked || got["idea-share"] != core.AutoIdeaNext || got["idea-rss"] != core.AutoIdeaUnsorted {
+	if got["idea-wol"] != core.AutoIdeaHeld || got["idea-restir"] != core.AutoIdeaNext || got["idea-share"] != core.AutoIdeaNext || got["idea-rss"] != core.AutoIdeaUnsorted {
 		t.Errorf("states: %v", got)
+	}
+	h.want(200, "PATCH", "/projects/pathtracer", obj{"stand_in": "off"}, nil)
+	h.want(200, "GET", "/ideas/auto", nil, &st)
+	for _, i := range st.Ideas {
+		if i.IdeaID == "idea-restir" && (i.State != core.AutoIdeaBlocked || i.Reason == "") {
+			t.Errorf("with nobody standing in: %+v", i)
+		}
 	}
 }
 

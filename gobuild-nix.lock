@@ -275,7 +275,7 @@ dir = "/internal/web"
 require = []
 [package."github.com/megakuul/galactus/internal/web/devserver"]
 dir = "/internal/web/devserver"
-require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/dnsapi", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/web"]
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/dnsapi", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/usageprobe", "github.com/megakuul/galactus/internal/web"]
 [package."github.com/megakuul/galactus/internal/winvm"]
 dir = "/internal/winvm"
 require = []
