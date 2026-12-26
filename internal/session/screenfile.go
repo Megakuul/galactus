@@ -2,12 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/megakuul/galactus/internal/attach"
@@ -28,8 +30,9 @@ const (
 	// packedText is how much text of an archive or document is judged, in
 	// bytes.
 	packedText = 2 * judgeChunk
-	// toolTimeout bounds one program that reads a file.
-	toolTimeout = 30 * time.Second
+	// readGrace is how long after readTimeout the process that reads a file is
+	// killed.
+	readGrace = 15 * time.Second
 )
 
 // readTimeout bounds reading one file. What was read until then is judged.
@@ -69,49 +72,64 @@ func (m *Manager) readFile(ctx context.Context, f core.InFile) (filetext.Content
 			return filetext.Content{}, err
 		}
 	}
-	rctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	got, err := filetext.Reader{Tool: m.fileTool, Dir: base}.Read(rctx, f.Name, file)
-	if err == nil {
-		err = ctx.Err()
+	done, err := m.reading.enter(ctx, core.Author(ctx))
+	if err != nil {
+		return filetext.Content{}, err
 	}
+	defer done()
+	got, err := m.runReader(ctx, f.Name, file.Name())
 	if len(got.Unread) > 0 {
 		m.log.Info("session: parts of a file could not be checked", "file", f.Name, "unread", got.Unread)
 	}
 	return got, err
 }
 
-// fileTool runs a program that reads a hostile file: without network, and
-// with nothing to see but the file.
-func (m *Manager) fileTool(ctx context.Context, out io.Writer, name string, args []string, file string) error {
-	bin, err := exec.LookPath(name)
+// thisProgram is galactusd, or a test.
+var thisProgram = sync.OnceValues(func() (string, error) {
+	p, err := os.Executable()
+	return evalSymlinks(p), err
+})
+
+// runReader reads a hostile file in a process of its own: without network, with
+// nothing to see but the file, and with an end to its memory. A file it dies of
+// is refused, or that would be the way past the check.
+func (m *Manager) runReader(ctx context.Context, name, file string) (filetext.Content, error) {
+	var none filetext.Content
+	self, err := thisProgram()
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, filetext.ErrNoTool)
-	}
-	if bin, err = filepath.Abs(evalSymlinks(bin)); err != nil {
-		return err
+		return none, err
 	}
 	if file, err = filepath.Abs(file); err != nil {
-		return err
+		return none, err
 	}
-	argv := []string{bin}
-	for _, a := range args {
-		argv = append(argv, strings.ReplaceAll(a, "{}", file))
+	spec := sandbox.Spec{Name: "guard", Env: m.baseEnv(false), RO: []string{file}, NoNetwork: true}
+	see := func(bin string) {
+		if !m.sb.Visible(bin) {
+			spec.RO = append(spec.RO, bin)
+		}
 	}
-	work := filepath.Join(m.cfg.SessionsDir(), "guard-"+core.NewID())
-	if err := os.MkdirAll(work, 0o700); err != nil {
-		return err
+	see(self)
+	tools := map[string]string{}
+	for _, t := range filetext.Tools {
+		if p, err := exec.LookPath(t); err == nil {
+			if p, err = filepath.Abs(evalSymlinks(p)); err == nil {
+				tools[t] = p
+				see(p)
+			}
+		}
 	}
-	defer os.RemoveAll(work)
-	spec := sandbox.Spec{Name: "guard", Argv: argv, Env: m.baseEnv(false), WorkDir: work, ReadOnly: true, RO: []string{file}, NoNetwork: true}
-	if !m.sb.Visible(bin) {
-		spec.RO = append(spec.RO, bin)
+	spec.WorkDir = filepath.Join(m.cfg.SessionsDir(), "guard-"+core.NewID())
+	if err := os.MkdirAll(spec.WorkDir, 0o700); err != nil {
+		return none, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
+	defer os.RemoveAll(spec.WorkDir)
+	spec.Argv = filetext.Command(self, tools, readTimeout, name, file)
+	// It ends by itself in time, but not in the middle of a picture.
+	ctx, cancel := context.WithTimeout(ctx, readTimeout+readGrace)
 	defer cancel()
 	p, err := m.sb.Start(spec)
 	if err != nil {
-		return err
+		return none, err
 	}
 	stop := context.AfterFunc(ctx, p.Kill)
 	defer stop()
@@ -122,22 +140,72 @@ func (m *Manager) fileTool(ctx context.Context, out io.Writer, name string, args
 		_, _ = io.Copy(io.Discard, p.Stderr())
 		said <- string(b)
 	}()
-	_, cerr := io.Copy(out, p.Stdout())
-	if cerr != nil {
+	got, derr := filetext.Decode(p.Stdout())
+	if derr != nil {
 		p.Kill()
 	}
+	_, _ = io.Copy(io.Discard, p.Stdout())
 	exit, err := p.Wait()
-	switch {
-	case ctx.Err() != nil:
-		return ctx.Err()
-	case cerr != nil:
-		return cerr
-	case err != nil:
-		return err
-	case exit.Code != 0:
-		return fmt.Errorf("%s: %s: %s", name, exit, oneLine(<-said, 300))
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return none, ctx.Err()
 	}
-	return nil
+	if err != nil {
+		return none, err
+	}
+	if derr != nil || exit.Code != 0 {
+		m.log.Warn("session: a file could not be checked and was refused", "file", name, "exit", exit, "err", derr, "output", oneLine(<-said, 300))
+		return none, fmt.Errorf("%w: the file was not accepted: checking it takes too much memory or time", core.ErrInvalid)
+	}
+	return got, nil
+}
+
+// readers lets few files be read at once, and one of a person.
+type readers struct {
+	mu   sync.Mutex
+	all  chan struct{}
+	each map[string]*oneReader
+}
+
+type oneReader struct {
+	turn chan struct{}
+	uses int
+}
+
+const readersMost = 2
+
+func (r *readers) enter(ctx context.Context, who string) (leave func(), err error) {
+	r.mu.Lock()
+	if r.all == nil {
+		r.all, r.each = make(chan struct{}, readersMost), map[string]*oneReader{}
+	}
+	mine := r.each[who]
+	if mine == nil {
+		mine = &oneReader{turn: make(chan struct{}, 1)}
+		r.each[who] = mine
+	}
+	mine.uses++
+	r.mu.Unlock()
+	forget := func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if mine.uses--; mine.uses == 0 {
+			delete(r.each, who)
+		}
+	}
+	select {
+	case mine.turn <- struct{}{}:
+	case <-ctx.Done():
+		forget()
+		return nil, ctx.Err()
+	}
+	select {
+	case r.all <- struct{}{}:
+	case <-ctx.Done():
+		<-mine.turn
+		forget()
+		return nil, ctx.Err()
+	}
+	return func() { <-r.all; <-mine.turn; forget() }, nil
 }
 
 // fileText is what the judge reads about a file.

@@ -273,6 +273,7 @@ type Manager struct {
 	disks      *storage.Disks
 	repoMu     sync.Mutex
 	repoScans  map[string]*repoScan // by project, under repoMu
+	reading    readers              // files being checked
 	own        ownAddrs
 	capacity   *capacity
 

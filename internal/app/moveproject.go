@@ -442,7 +442,7 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 		}
 		want += len(q.Images)
 	}
-	if h, err = t.Next(); err != nil || h.Name != bundleName || h.Typeflag != tar.TypeReg {
+	if h, err = t.Next(); err != nil || h.Name != bundleName || h.Typeflag != tar.TypeReg || holes(h) {
 		return m, badRead(cmp.Or(err, errors.New("the code is missing")))
 	}
 	if err := a.save(ctx, filepath.Join(dir, bundleName), t); err != nil {
@@ -450,7 +450,7 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 	}
 	for n := range want {
 		h, err := t.Next()
-		if err != nil || h.Name != "files/"+strconv.Itoa(n) || h.Typeflag != tar.TypeReg {
+		if err != nil || h.Name != "files/"+strconv.Itoa(n) || h.Typeflag != tar.TypeReg || holes(h) {
 			return m, badRead(cmp.Or(err, fmt.Errorf("attached file %d is missing", n)))
 		}
 		if h.Size > attach.DefaultLimits.Size {
@@ -466,6 +466,17 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 	return m, nil
 }
 
+// holes reports a file that is longer than what the archive has of it: a few
+// kilobytes could fill the disk. No export has one.
+func holes(h *tar.Header) bool {
+	for k := range h.PAXRecords {
+		if strings.HasPrefix(k, "GNU.sparse.") {
+			return true
+		}
+	}
+	return false
+}
+
 // badRead tells a file that is cut off from an upload that broke off.
 func badRead(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, tar.ErrHeader) {
@@ -476,6 +487,9 @@ func badRead(err error) error {
 
 // save writes one file, and stops before the disk is full.
 func (a *App) save(ctx context.Context, path string, src io.Reader) error {
+	if err := a.Disk.Refuse(ctx); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

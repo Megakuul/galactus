@@ -5,7 +5,8 @@
 //
 // The files are hostile until judged. Everything here is bounded in size,
 // depth, number and time, and what Go cannot parse itself is left to programs
-// that the caller runs in a sandbox (Tool).
+// (Tool). That bounds what a good file costs, not a bad one: galactusd has all
+// of it done by a process of its own (Command).
 package filetext
 
 import (
@@ -53,7 +54,7 @@ const (
 // variable so tests can shrink it.
 var MaxUnpacked int64 = 256 << 20
 
-// Tool runs a program on a file, somewhere it can do no harm, and writes what
+// Tool runs a program on a file and writes what
 // it prints to out. "{}" in args stands for the file.
 type Tool func(ctx context.Context, out io.Writer, name string, args []string, file string) error
 
@@ -449,13 +450,14 @@ func (w *walk) other(shown, name string, f *os.File, depth int) error {
 
 // limited keeps the first n bytes.
 type limited struct {
-	bytes.Buffer
-	n int
+	// Not embedded: io.Copy would find its ReadFrom, which knows no limit.
+	buf bytes.Buffer
+	n   int
 }
 
 func (l *limited) Write(p []byte) (int, error) {
-	if room := l.n - l.Len(); room > 0 {
-		l.Buffer.Write(p[:min(room, len(p))])
+	if room := l.n - l.buf.Len(); room > 0 {
+		l.buf.Write(p[:min(room, len(p))])
 	}
 	return len(p), nil
 }
@@ -476,14 +478,14 @@ func (w *walk) pdf(shown, name string, f *os.File) {
 		w.unread(what, why)
 		return
 	}
-	w.add(shown, strings.ReplaceAll(text.String(), "\f", "\n\n"), false)
-	pages := strings.Split(strings.TrimSuffix(text.String(), "\f"), "\f")
+	w.add(shown, strings.ReplaceAll(text.buf.String(), "\f", "\n\n"), false)
+	pages := strings.Split(strings.TrimSuffix(text.buf.String(), "\f"), "\f")
 
 	// Text can also be drawn: on pages with pictures, or without text.
 	list := limited{n: 1 << 20}
 	_ = w.Tool(w.ctx, &list, "pdfimages", []string{"-q", "-list", "-l", last, "{}"}, f.Name())
 	drawn := map[int]bool{}
-	for line := range strings.Lines(list.String()) {
+	for line := range strings.Lines(list.buf.String()) {
 		if fs := strings.Fields(line); len(fs) > 4 {
 			if n, err := strconv.Atoi(fs[0]); err == nil {
 				drawn[n] = true
@@ -511,7 +513,7 @@ func (w *walk) pdf(shown, name string, f *os.File) {
 			w.unread(what+", page "+no, "it cannot be drawn")
 			continue
 		}
-		w.look(firstOf(shown, name)+", page "+no, bytes.NewReader(page.Bytes()), int64(page.Len()))
+		w.look(firstOf(shown, name)+", page "+no, bytes.NewReader(page.buf.Bytes()), int64(page.buf.Len()))
 	}
 }
 

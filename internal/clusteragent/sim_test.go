@@ -1,6 +1,7 @@
 package clusteragent
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -796,7 +797,20 @@ func TestCopy(t *testing.T) {
 	a.start()
 	b.start()
 	write("big", big[1:])
+	if runtime.GOOS == "linux" {
+		// Files whose names only differ in what is not UTF-8.
+		write("z\xff", bytes.Repeat([]byte("z"), copyBlock+5))
+		write("z\ufffd", []byte("another"))
+		_ = os.Symlink("to\xff", filepath.Join(dir, "link\xff"))
+	}
 	same("after a restart")
+	if runtime.GOOS == "linux" {
+		a.start()
+		_ = os.RemoveAll(filepath.Join(dir, "caf\xe9"))
+		write("z\xff", make([]byte, copyBlock+5))
+		write("z\ufffd", []byte("changed"))
+		same("such names after a restart")
+	}
 	// The answer gets lost.
 	s.cut["b>a"] = true
 	write("big", big[2:])

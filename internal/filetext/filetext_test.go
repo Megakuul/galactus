@@ -390,3 +390,33 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// io.Copy must not get past the limit of what a program prints.
+func TestLimited(t *testing.T) {
+	l := limited{n: 1000}
+	if n, err := io.Copy(&l, io.LimitReader(zeros{}, 1<<20)); n != 1<<20 || err != nil || l.buf.Len() != 1000 {
+		t.Errorf("kept %d of %d, %v", l.buf.Len(), n, err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func TestProgressive(t *testing.T) {
+	var b bytes.Buffer
+	_ = jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 50, 50)), nil)
+	if progressive(bytes.NewReader(b.Bytes())) {
+		t.Error("an ordinary JPEG")
+	}
+	p := bytes.Replace(b.Bytes(), []byte{0xff, 0xc0}, []byte{0xff, 0xc2}, 1)
+	// 60 million pixels: fine for an ordinary one only.
+	at := bytes.Index(p, []byte{0xff, 0xc2}) + 5
+	copy(p[at:], []byte{0x1e, 0x46, 0x1e, 0x46})
+	if !progressive(bytes.NewReader(p)) {
+		t.Error("a progressive JPEG")
+	}
+	if c := read(t, "large.jpg", p); len(c.Pictures) != 0 || len(c.Unread) != 1 || !strings.Contains(c.Unread[0], "too large") {
+		t.Errorf("%d pictures, %v", len(c.Pictures), c.Unread)
+	}
+}
