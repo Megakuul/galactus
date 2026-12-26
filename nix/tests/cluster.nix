@@ -238,6 +238,7 @@ pkgs.testers.runNixOSTest {
     ''
       import base64
       import json
+      import time
 
       DRV = "deploy-vmtest --data /var/lib/galactus"
       ADDR = {"m1": "${ip "m1"}", "m2": "${ip "m2"}", "m3": "${ip "m3"}"}
@@ -270,8 +271,12 @@ pkgs.testers.runNixOSTest {
           return base64.b64decode(control.succeed(ask(machine, "/key"))).decode()
 
       def wait_key(machine, want):
+          began = time.time()
           control.wait_until_succeeds(f"test \"$({ask(machine, '/key')})\" = '{base64.b64encode(want.encode()).decode()}'", timeout=90)
           assert key_at(machine) == want
+          if time.time() - began > 25:
+              for m in servers.values():
+                  print("SLOW", m.execute("journalctl --no-pager -o short-precise -n 80")[1])
 
       def unit_of(service):
           return "galactus-app-" + next(s["id"] for s in cluster()["services"] if s["name"] == service)

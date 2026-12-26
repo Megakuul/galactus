@@ -13,6 +13,28 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Secrets of a project (D158): what was run
+
+- **On three virtual servers** (`checks.cluster`, KVM, 2026-12-25): a deployment
+  that lacks `APP_KEY` is refused by name; a key of several lines with quotes, `$HOME`,
+  backticks, `%h`, `\n`, a tab and `ü` reaches the service exactly as entered. It is in no
+  unit, log or record of the control plane, another user of the server cannot
+  read it, and a server without the service has no file. The app prints it
+  on purpose: `[secret APP_KEY]` in what the service prints and in a failed deployment.
+  A new value restarts only the service that gets it; deleting it takes the file
+  away; the key is there after a reboot and on the server a service moves to
+  when its own dies.
+- `internal/deploy/secrets_test.go`: limits, reserved names, lists in
+  `galactus.json`, masking, rollbacks, deleting the project or the cluster. API,
+  rights and passkey: `internal/api`. Dialog: `internal/web/test/secrets.test.mjs`.
+- The console in headless Chromium against the demo server, desktop and phone size.
+- The driver of the virtual servers hangs without a word when its directory has a
+  long path (a Unix socket allows 108 characters): use one directly under `/tmp`.
+- The same run found that no service with data could be moved since 2026-12-25: the
+  search for what an earlier move left behind (D151) found its own shell and gave up after
+  30 s. Fixed; `TestStopShell` fails without the fix.
+- **Not run:** the real cluster, a real key, a real agent that writes the list.
+
 ### Moving a session at a limit (D156): what was run
 
 With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race
