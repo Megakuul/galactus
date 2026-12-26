@@ -74,7 +74,7 @@ tried for real).
 | 46 | Questions, answered in the console | seen | 2026-12-25: a question with three answers and a recommendation, answered within minutes, reached the working session |
 | 47 | Discord | built | A stand-in only. [Checklist 8](#what-only-the-user-can-do) |
 | | **Less urgent** | | |
-| 61 | Trouble in the background: a service that keeps failing, a failed backup or update, the server's full disk (D163) | built | Nothing of it has gone wrong on this installation since |
+| 61 | Trouble in the background: a service that keeps failing, a failed backup or update, the server's full disk (D165) | built | Nothing of it has gone wrong on this installation since |
 | 48 | Pushing to GitHub, commits signed as the person who asked | seen | 2026-12-25: "Verified" on GitHub |
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |

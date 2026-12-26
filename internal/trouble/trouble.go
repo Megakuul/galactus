@@ -1,5 +1,5 @@
 // Package trouble watches what goes wrong in the background, so that the user
-// hears of it once and of nothing that is over by itself (D163).
+// hears of it once and of nothing that is over by itself (D165).
 package trouble
 
 import (

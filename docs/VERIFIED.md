@@ -1594,7 +1594,7 @@ the requests.
   job with a display through a helper installed on a machine, the memory session from
   the console of this installation.
 
-## Trouble in the background (D163)
+## Trouble in the background (D165)
 
 - Tests with a clock and made-up servers, backups and disks (`internal/trouble`): a
   service that dies again and again and looks well in between is told once, a restart for

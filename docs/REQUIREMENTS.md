@@ -566,7 +566,7 @@ project.
 - **Behaves:** Every disk in use is watched. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,
   or it is full, it reaches the phone and Discord and stands on Home. Only when the main
-  disk is full nothing new starts (D83, D91, D139, D163).
+  disk is full nothing new starts (D83, D91, D139, D165).
 - **Proof:** Fill the second disk: a warning names it, its caches are deleted,
   and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
@@ -980,7 +980,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   a restart), a failed or overdue backup, a failed update of a server or of Galactus
   and a full disk of the server reach administrators and maintainers on the phone and
   Discord once, stand on Home, and go when it is over. What comes and goes is told once
-  a day at most, unless it became worse or a new version fails too (D140, D163).
+  a day at most, unless it became worse or a new version fails too (D140, D165).
 - **Proof:** A server dies at night: one message that names it and what waits
   for you.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
