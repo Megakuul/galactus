@@ -132,6 +132,26 @@ func (s *Service) Bundle(ctx context.Context, projectID, file string) (branches 
 		}
 	}
 
+	if p.GitHubRepo != "" {
+		// Branches only this copy has, from before the project was linked. Most
+		// are those of the clone, which GitHub's contain.
+		refs, err := s.git(ctx, repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/")
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(refs) {
+			sha, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if known, err := s.reachable(ctx, all, sha, has); err != nil {
+				return nil, err
+			} else if known {
+				continue
+			}
+			if err := put(freeBranch(has, strings.TrimPrefix(ref, "refs/heads/"), "here"), sha); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	ids, err := s.sessionTrees(p)
 	if err != nil {
 		return nil, err
@@ -209,36 +229,45 @@ func (s *Service) bundleSession(ctx context.Context, p core.Project, id, all str
 		if _, err := s.git(ctx, all, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", snap, "+refs/heads/session:refs/galactus/session"); err != nil {
 			return err
 		}
-		known := slices.Contains(slices.Collect(maps.Values(has)), sha)
-		for _, there := range published {
-			if known {
-				break
-			}
-			if known, err = s.isAncestor(ctx, all, sha, there); err != nil {
-				return err
-			}
-		}
-		if known {
+		if slices.Contains(slices.Collect(maps.Values(has)), sha) {
 			continue
 		}
-		for i := 1; ; i++ {
-			free := branch
-			if i > 1 {
-				free = branch + "-" + short + "-" + strconv.Itoa(i)
-			}
-			// git keeps no branch a/b beside one named a.
-			if !slices.ContainsFunc(branchesOf(has), func(b string) bool {
-				return b == free || strings.HasPrefix(b, free+"/") || strings.HasPrefix(free, b+"/")
-			}) {
-				branch = free
-				break
-			}
+		if known, err := s.reachable(ctx, all, sha, published); err != nil {
+			return err
+		} else if known {
+			continue
 		}
-		if err := put(branch, sha); err != nil {
+		if err := put(freeBranch(has, branch, short), sha); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// reachable reports whether one of the branches has the commit.
+func (s *Service) reachable(ctx context.Context, repo, sha string, branches map[string]string) (bool, error) {
+	for _, tip := range branches {
+		if in, err := s.isAncestor(ctx, repo, sha, tip); in || err != nil {
+			return in, err
+		}
+	}
+	return false, nil
+}
+
+// freeBranch is the name, or one like it that is free.
+func freeBranch(has map[string]string, name, suffix string) string {
+	for i := 1; ; i++ {
+		free := name
+		if i > 1 {
+			free = name + "-" + suffix + "-" + strconv.Itoa(i)
+		}
+		// git keeps no branch a/b beside one named a.
+		if !slices.ContainsFunc(branchesOf(has), func(b string) bool {
+			return b == free || strings.HasPrefix(b, free+"/") || strings.HasPrefix(free, b+"/")
+		}) {
+			return free
+		}
+	}
 }
 
 func branchesOf(has map[string]string) []string {

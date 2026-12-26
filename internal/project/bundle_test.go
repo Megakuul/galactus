@@ -111,3 +111,42 @@ func testBundle(t *testing.T) {
 }
 
 func sorted(s []string) []string { slices.Sort(s); return s }
+
+// Linked again to the repository it had, an imported project still has what
+// was delivered nowhere: a session finds it, and so does the next export.
+func TestImportedAndLinked(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.remote("me/app", "main", map[string]string{"a.txt": "1\n"})
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "App", GitHubRepo: "me/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, branch, err := e.svc.Checkout(ctx, p.ID, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := commitIn(t, dir, "feat: mine", map[string]string{"mine.txt": "1\n"})
+	file := filepath.Join(t.TempDir(), "code")
+	if _, err := e.svc.Bundle(ctx, p.ID, file); err != nil {
+		t.Fatal(err)
+	}
+	q, err := e.svc.CreateFromBundle(ctx, core.CreateProject{Name: "Moved"}, file, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q, err = e.svc.SetRepository(ctx, q.ID, "me/app"); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err = e.svc.Checkout(ctx, q.ID, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on, err := gitTErr(dir, "branch", "-a", "--contains", mine); err != nil || !strings.Contains(on, branch) {
+		t.Errorf("a session finds the commit on %q, %v", on, err)
+	}
+	branches, err := e.svc.Bundle(ctx, q.ID, file+"2")
+	if err != nil || !slices.Contains(branches, branch) {
+		t.Errorf("exported again: %q %v", branches, err)
+	}
+}
