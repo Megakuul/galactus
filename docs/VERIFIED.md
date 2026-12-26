@@ -1458,7 +1458,9 @@ The second review read what the first had not. How its fixes were tried:
   account's session across the hour after which its access is renewed.
 - **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
-  the finished code of `internal/deploy` and `internal/clusteragent`. The first takes about 26 minutes there.
+  the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
+  commit ac397b1e. The first takes about 26 minutes there and longer on the laptop, so it does not fit
+  into a check of a session, which ends after 30.
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
   got the file's name and "Permission denied", and its own port only. The same
