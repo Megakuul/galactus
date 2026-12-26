@@ -82,6 +82,35 @@ func TestGoBack(t *testing.T) {
 	}
 }
 
+func TestMoveProject(t *testing.T) {
+	e := newEnv(t).login()
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/export/look", ""), 200); !strings.Contains(got, `"ideas":2`) {
+		t.Errorf("answer: %s", got)
+	}
+	r := e.do("GET", "/api/v1/projects/p1/export", "")
+	if d := r.Header.Get("Content-Disposition"); !strings.Contains(d, "p.galactus.tar") {
+		t.Errorf("disposition %q", d)
+	}
+	if got := wantStatus(t, r, 200); got != "content" {
+		t.Errorf("file: %q", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects/import", `{}`), 415) // what a form could send
+	big := strings.Repeat("x", 2<<20)                                 // more than other requests may have
+	got := wantStatus(t, e.do("POST", "/api/v1/projects/import?name=n&link=1&start=1", big, func(r *http.Request) { r.Header.Set("Content-Type", "application/octet-stream") }), 200)
+	if !strings.Contains(got, `"id":"p-imported"`) || !strings.Contains(got, `"ideas":2`) {
+		t.Errorf("answer: %s", got)
+	}
+	for _, c := range []string{"ExportLook p1 true", "exported p1", "ImportProject {Name:n Link:true Start:true Accounts:[]} xx"} {
+		if !strings.Contains(e.rec.all(), c) {
+			t.Errorf("%s is missing", c)
+		}
+	}
+	e.srv.deps.ExportLook, e.srv.deps.ExportProject, e.srv.deps.ImportProject = nil, nil, nil
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1/export/look", ""), 501)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1/export", ""), 501)
+	wantStatus(t, e.do("POST", "/api/v1/projects/import", "x"), 501)
+}
+
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries, s.deps.DeleteProject = nil, nil, nil, nil, nil, nil, nil, nil

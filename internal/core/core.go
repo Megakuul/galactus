@@ -262,6 +262,51 @@ type CreateProject struct {
 	Accounts     []string  `json:"accounts"` // of an isolated project
 }
 
+// ProjectExport is what the file of an exported project has, and what it
+// cannot have.
+type ProjectExport struct {
+	Ideas     int `json:"ideas"`     // those that are done included
+	Questions int `json:"questions"` // unanswered ones
+	// Sessions is how many there were. Their conversations stay behind.
+	Sessions int `json:"sessions"`
+	// Unsaved are open sessions with files nobody committed: these are not in
+	// the file.
+	Unsaved []UnsavedSession `json:"unsaved"`
+	// Secrets are the names of those the user has to enter again, and Clusters
+	// where the project runs. Neither moves.
+	Secrets  []string `json:"secrets"`
+	Clusters []string `json:"clusters"`
+}
+
+type UnsavedSession struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	Files     int    `json:"files"`
+}
+
+// ImportProject says what a file cannot say about the new project.
+type ImportProject struct {
+	// Name replaces the one in the file.
+	Name string
+	// Link connects it to the GitHub repository it had.
+	Link bool
+	// Start lets the ideas start by themselves that could before. Otherwise
+	// all are kept for later: the old Galactus may still work on them.
+	Start bool
+	// Accounts for a project only some may work on; those it had are unknown
+	// here.
+	Accounts []string
+}
+
+// ProjectImported is a project that was made from a file.
+type ProjectImported struct {
+	Project   Project `json:"project"`
+	Ideas     int     `json:"ideas"`
+	Questions int     `json:"questions"`
+	// Notes are sentences about what is different here or left to do.
+	Notes []string `json:"notes"`
+}
+
 // ProjectDeletion is what remains to be done after a project was deleted.
 type ProjectDeletion struct {
 	// OfflineNodes delete their copies when they connect again.

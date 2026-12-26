@@ -701,6 +701,9 @@ own, and the default branch is the repository's.
 | Method | Path | Body -> Response |
 |---|---|---|
 | PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
+| GET | `/projects/{id}/export/look` | What the file of the project would have and what stays behind: `{"ideas", "questions", "sessions", "unsaved": [{"session_id", "title", "files"}], "secrets": [names], "clusters": [names]}`; the last two only for who runs the installation. Manage |
+| GET | `/projects/{id}/export` | The project as a tar archive: `project.json`, `code.bundle` (a git bundle), `files/<n>`. Manage |
+| POST | `/projects/import?name=&link=1&start=1&accounts=a,b` | Such a file as the body, `application/octet-stream`, at most 8 GiB -> `{"project", "ideas", "questions", "notes": [sentences]}`. `name` replaces its own; `link` links the repository it had (administrators and maintainers); `start` lets ideas start by themselves; `accounts` are needed for an isolated project. Right to create projects |
 | GET | `/projects/{id}/states?before=&limit=` | -> `[{"commit", "subject", "author", "at"}]`, the states the default branch was in, newest first. `before` continues after that commit |
 | GET | `/projects/{id}/states/{commit}` | what going back to it would do: `{"to", "tip", "undone": [state], "count", "files", "pull_request"}` (`core.GoingBack`) |
 | POST | `/projects/{id}/go-back` | `{"commit", "tip"}` -> `Delivery`. The files of `commit` as a new commit, or a pull request. `tip` is that of the look; 409 if the branch moved since |

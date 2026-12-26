@@ -496,7 +496,7 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes, confirmed by the
   owner.
 
-### R4.6 Back to an earlier state
+### R4.9 Back to an earlier state
 
 - **Wants:** "Go back to an earlier state of a project's code from the console, as
   a new commit and never by rewriting history. Say clearly that data is not rolled
@@ -509,6 +509,22 @@ project.
   have seen it (D171).
 - **Proof:** Three bad commits are undone with one, and the three are still in the
   history.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R4.10 Moving to another Galactus
+
+- **Wants:** "Export and import of projects with settings, ideas and open questions,
+  for moving to another Galactus."
+- **Behaves:** The menu of a project saves it as one file: code with history and all
+  branches, also what sessions committed and nobody delivered, settings, ideas and
+  open questions with what is attached. The other Galactus shows what is in the file
+  before it is sent, and makes a new project of it. Both say what stays behind:
+  conversations, uncommitted files, secrets, accounts, the running application and its
+  data. Ideas do not start by themselves there unless you say so, because the old
+  Galactus may still work on them. An answer to a question that moved becomes an idea,
+  as its session is gone (D172).
+- **Proof:** A project with a file on an idea, an open question and a commit in an open
+  session goes to a second Galactus, and all three are there.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ## R5 Your rules for all projects

@@ -1780,3 +1780,14 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   an open session with a commit and an uncommitted file, linked to an empty repository, one
   Galactus creates and an older copy. Nothing is lost and the session delivers to GitHub.
 - **Not tried:** both with the real GitHub.
+
+## Moving a project to another Galactus (D172)
+
+- `internal/app/moveproject_test.go`: between two running copies of galactusd: code, a session's
+  undelivered commit, ideas with a file, an open question with a picture. What was imported can be
+  exported again. 17 broken or hostile files are refused and leave nothing. An import that a restart
+  cut off is deleted.
+- `internal/project/bundle_test.go`: the code, in both object formats.
+- Export, import and the project after it in headless Chromium against the demo server, wide and
+  phone-sized.
+- **Not tried:** two real servers, a file of several gigabytes, a file through a proxy.

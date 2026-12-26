@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -74,6 +75,28 @@ func TestWaitAfterAnswer(t *testing.T) {
 	}
 	if ib.waiterCount() != 0 {
 		t.Fatal("waiter registered for answered question")
+	}
+}
+
+// A question that came with an imported project has no session that waits.
+func TestAnswerWithoutASession(t *testing.T) {
+	ib, st, _ := newInbox()
+	ctx := context.Background()
+	q := core.Question{ID: "q-moved", ProjectID: "p", Text: "Red or blue?"}
+	if err := st.PutQuestion(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	if err := ib.Answer(ctx, q.ID, "Blue"); err != nil {
+		t.Fatal(err)
+	}
+	i, err := ib.GetIdea(ctx, q.ID)
+	if err != nil || i.ProjectID != "p" || i.SessionID != "" || !strings.Contains(i.Text, "Question: Red or blue?") || !strings.Contains(i.Text, "Answer: Blue") {
+		t.Fatalf("idea %+v, %v", i, err)
+	}
+	if ordinary := ask(t, ib); ib.Answer(ctx, ordinary.ID, "a") != nil {
+		t.Fatal("answer failed")
+	} else if _, err := ib.GetIdea(ctx, ordinary.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("an ordinary answer became an idea: %v", err)
 	}
 }
 

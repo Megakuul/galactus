@@ -13,6 +13,7 @@ import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
 import { openGoBack } from './go-back.js';
+import { openExport } from './move-project.js';
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
@@ -331,6 +332,7 @@ export function mount(root, params, ctx) {
       work ? { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') } : null,
       withSettings ? { icon: 'settings', label: 'Project settings', run: () => tabsEl.select('settings') } : null,
       manage ? { icon: 'history', label: 'Go back to an earlier state…', run: () => openGoBack(project) } : null,
+      manage ? { icon: 'download', label: 'Export…', run: () => openExport(project) } : null,
       manage ? 'sep' : null,
       manage ? { icon: 'archive', label: 'Archive project', danger: true, run: archive } : null,
     ], { title: project.name }) });

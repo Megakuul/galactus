@@ -10,6 +10,7 @@ import { patchBody } from '../lib/project.js';
 import { agentLabel, atWork, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
 import { audienceField, tracesField, deliveryField, isolationField, deleteProject, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { openImport } from './move-project.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, gate, skeleton, empty, errMsg, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
 
@@ -46,6 +47,7 @@ export function openCreateProject(ctx) {
     let isolation = '';
     const isolationEl = isolationField({ value: isolation, onchange: (v) => { isolation = v; } });
     const form = h('form', null,
+      h('div', { class: 'hstack gap-1 small muted form-box' }, 'Is it in another Galactus?', button('Import it', { size: 'sm', kind: 'ghost', icon: 'upload', onclick: () => { close(); openImport(ctx); } })),
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
       seesAll() ? field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; an empty one gets the project\'s first files. How finished work gets there is chosen below.')
@@ -165,7 +167,7 @@ export function mount(root, params, ctx) {
 
   let grid = null;
   const archived = button('', { size: 'sm', kind: 'ghost', icon: 'archive', onclick: openArchived });
-  page.firstChild.append(archived);
+  page.firstChild.append(h('div', { class: 'hstack gap-1' }, can('projects.create') ? button('Import a project', { size: 'sm', kind: 'ghost', icon: 'upload', onclick: () => openImport(ctx) }) : null, archived));
   const paint = () => {
     if (!grid) return;
     const old = data.projects.value.filter((p) => p.archived).length;
@@ -177,7 +179,7 @@ export function mount(root, params, ctx) {
         render(host, empty('projects', 'Nothing is shared with you yet', 'Projects appear here as soon as their owner or an administrator shares them with you.'));
         return;
       }
-      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
+      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it. One that is in another Galactus can be imported, below.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
       return;
     }
     if (!grid.isConnected) render(host, grid);

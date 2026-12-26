@@ -111,6 +111,9 @@ func (s *Server) routes() {
 	// It may create a repository, so it takes the right to create projects as
 	// well. An existing one: see errExistingRepo.
 	h("PUT /projects/{id}/repository", ruleAll(ruleOn(access.Project, access.Manage), ruleCan(access.CreateProjects)), s.setRepository)
+	h("GET /projects/{id}/export/look", ruleOn(access.Project, access.Manage), s.exportLook)
+	h("GET /projects/{id}/export", ruleOn(access.Project, access.Manage), s.exportProject)
+	once("POST /projects/import", ruleCan(access.CreateProjects), s.importProject)
 	h("GET /projects/{id}/states", ruleOn(access.Project, access.Read), s.codeStates)
 	h("GET /projects/{id}/states/{commit}", ruleOn(access.Project, access.Read), s.lookBack)
 	once("POST /projects/{id}/go-back", ruleOn(access.Project, access.Manage), s.goBack)

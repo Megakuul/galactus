@@ -877,7 +877,7 @@ Close the remaining gaps around projects and the server that are in the requirem
 **Audit:** [b] Heavy work and the number of sessions (D170). [ ] Shared pipelines: the
 example was shown as a question, which waits for an answer. [b] Linking a local project
 worked already; now tested with delivered commits, a session's own commits and uncommitted
-files (`TestLinkLocalProjectWithWork`). [ ] Export and import. [b] Going back (D171).
+files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D171).
 
 ### Written down as an idea, started 2026-12-26 (only what needs me)
 Show only what really needs the user under "Needs you" on the home page, and let finished work close by itself. [...] The user: "they dont need me they should auto close". "Needs you" contains only open questions and failures that Galactus cannot fix by itself, each with what the user has to do. Not there: finished turns, sessions at work or being checked, those that continue after a restart, and limits that lift. The counter, the badge, the filter and the texts follow the same rule. What was finished stays findable in a quiet place, without a counter and without having to be clicked away. A session whose work is delivered and whose check says that everything is done closes by itself soon after. Never one with an open question, undelivered work or a running job. If the user writes to a closed session, it simply continues. A session that ends its turn with something the user must decide has to file a real question. Clean up the sessions that are finished and still open now.

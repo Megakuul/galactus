@@ -65,6 +65,7 @@ const ShutdownTimeout = 30 * time.Second
 // App is a constructed galactusd. The exported service fields are set by New
 // and are never nil on an App that New returned without error.
 type App struct {
+	boot        string // names this start of galactusd
 	Store       *store.Store
 	Access      *access.Service
 	Guard       *guard.Service
@@ -181,6 +182,8 @@ func (a *App) build() error {
 		return fmt.Errorf("store: %w", err)
 	}
 	a.Bus = bus.New()
+	a.boot = core.NewID()
+	a.clearMoving()
 	a.Disk = disk.New(a.Store, a.Bus, cfg.DataDir, log)
 
 	if a.Projects, err = project.New(cfg, a.Store, a.Bus); err != nil {
@@ -430,6 +433,9 @@ func (a *App) build() error {
 		},
 		UpdateProject:        a.Projects.Update,
 		DeleteProject:        a.DeleteProject,
+		ExportLook:           a.ExportLook,
+		ExportProject:        a.ExportProject,
+		ImportProject:        a.ImportProject,
 		CodeStates:           a.Projects.CodeStates,
 		LookBack:             a.Projects.LookBack,
 		GoBack:               a.Projects.GoBack,

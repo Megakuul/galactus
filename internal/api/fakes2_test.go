@@ -538,6 +538,19 @@ func fakeAdapters(rec *recorder, d *Deps) {
 	d.CodeStates = func(_ context.Context, id, before string, limit int) ([]core.CodeState, error) {
 		return []core.CodeState{{Commit: "abcdef0", Subject: "feat: one"}}, rec.call("Projects.CodeStates %s %q %d", id, before, limit)
 	}
+	d.ExportLook = func(_ context.Context, id string, infra bool) (core.ProjectExport, error) {
+		return core.ProjectExport{Ideas: 2}, rec.call("ExportLook %s %v", id, infra)
+	}
+	d.ExportProject = func(_ context.Context, id string, infra bool) (string, func(io.Writer) error, func(), error) {
+		return "p.galactus.tar", func(w io.Writer) error { _, err := io.WriteString(w, "content"); return err }, func() { rec.call("exported %s", id) }, rec.call("ExportProject %s %v", id, infra)
+	}
+	d.ImportProject = func(_ context.Context, src io.Reader, in core.ImportProject) (core.ProjectImported, error) {
+		b, err := io.ReadAll(src)
+		if err != nil {
+			return core.ProjectImported{}, err
+		}
+		return core.ProjectImported{Project: core.Project{ID: "p-imported", Name: in.Name}, Ideas: 2, Notes: []string{}}, rec.call("ImportProject %+v %s", in, b)
+	}
 	d.LookBack = func(_ context.Context, id, commit string) (core.GoingBack, error) {
 		return core.GoingBack{To: core.CodeState{Commit: commit}, Count: 3}, rec.call("Projects.LookBack %s %s", id, commit)
 	}

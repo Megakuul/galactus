@@ -1360,6 +1360,22 @@ as they are, and older code may not understand them. The dialog therefore shows 
 last backup of each place the project runs, with a button to take one more. The
 older code is then deployed there by itself.
 
+### Moving a project to another Galactus
+
+In the menu of a project, **Export…** says what its file will have and what stays behind,
+then saves it. In the other Galactus, **Import a project** below the list of projects (or
+in **New project**) shows what is in the file and makes a new project of it.
+
+The file has the code with its history and all branches, the settings, the ideas and the
+open questions with what is attached. What sessions committed but did not deliver is on
+branches named after them. Not in it are conversations, uncommitted files, the values of
+secrets, accounts, and the application with its data. The file is not encrypted.
+
+Two things are off until you switch them on, because the old Galactus may still work on
+the project: the link to the GitHub repository, and ideas that start by themselves. Archive
+the project in the old one once it runs in the new one. When you answer a question that
+came along, the answer becomes an idea, since the session that asked did not move.
+
 ## 12. Deployments
 
 Projects are deployed to clusters: a few NixOS servers that share the services

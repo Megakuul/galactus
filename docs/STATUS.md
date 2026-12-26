@@ -79,7 +79,7 @@ What nobody asked for in these words, in this order:
 
 1. Run the tests that need bubblewrap, and `vm-galactus` with the real binary, on
    every change.
-2. Export and import of projects; bulk import of repositories.
+2. Bulk import of repositories.
 3. Self-update from a binary cache, so that the server only downloads.
 5. A project's default model; removing work branches from GitHub once they are in
    `main`; the lint findings in `.golangci.yml`'s report.

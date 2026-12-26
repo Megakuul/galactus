@@ -143,6 +143,18 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 		return fmt.Errorf("%w: question %s is already answered", core.ErrConflict, questionID)
 	}
 	q.Answer, q.Answered, q.AnsweredAt = answer, true, b.now()
+	if q.SessionID == "" && q.ProjectID != "" {
+		// It came with an imported project, whose sessions did not. The answer
+		// waits as an idea for the session that does what follows from it.
+		// Before the question is closed, so that a crash does not lose it.
+		idea := core.Idea{ID: q.ID, ProjectID: q.ProjectID, UserID: core.Actor(ctx), Source: "web", CreatedAt: b.now(),
+			Text: fmt.Sprintf("Do what follows from this answer.\n\nQuestion: %s\n\nAnswer: %s", q.Text, answer)}
+		if err := b.store.PutIdea(ctx, idea); err != nil {
+			b.mu.Unlock()
+			return fmt.Errorf("store answer: %w", err)
+		}
+		defer b.bus.Publish(core.TopicIdea, idea)
+	}
 	if err := b.store.PutQuestion(ctx, q); err != nil {
 		b.mu.Unlock()
 		return fmt.Errorf("store answer: %w", err)

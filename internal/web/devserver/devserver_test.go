@@ -183,6 +183,8 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/projects/birdsong/states?limit=3", nil, 200, true, []string{"commit", "subject", "author", "at"}},
 		{"GET", "/projects/birdsong/states/nope", nil, 400, false, nil},
 		{"POST", "/projects/birdsong/go-back", obj{"commit": "nope", "tip": "x"}, 400, false, nil},
+		{"GET", "/projects/birdsong/export/look", nil, 200, false, []string{"ideas", "questions", "sessions", "unsaved", "secrets", "clusters"}},
+		{"POST", "/projects/import?name=x", obj{}, 400, false, nil},
 		{"GET", "/projects/birdsong/audience", nil, 200, false, []string{"profile", "instructions"}},
 		{"GET", "/audiences/agents", nil, 200, false, []string{"profile", "instructions"}},
 		{"GET", "/projects/orbit-notes", nil, 200, false, []string{"id", "name"}},

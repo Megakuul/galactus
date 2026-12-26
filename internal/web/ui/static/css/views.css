@@ -152,3 +152,6 @@ form > .note { margin-top: var(--s-4); }
 .go-back .section-title { margin-bottom: var(--s-2); }
 .go-back-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); }
 .sheet-foot:has(> .go-back-foot:empty) { display: none; }
+
+/* What is in an exported project (views/move-project.js) */
+.move-list { display: grid; gap: var(--s-1); margin: 0; padding-left: 1.2em; list-style: disc; }
