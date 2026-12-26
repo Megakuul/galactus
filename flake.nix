@@ -291,6 +291,11 @@
             inherit pkgs modules;
             inherit (p) galactus-node;
           };
+          # A closed lid while the helper restarts.
+          vm-lid = import ./nix/tests/lid.nix {
+            inherit pkgs modules;
+            inherit (p) galactus-node;
+          };
           # The same level where podman cannot work, with what the helper
           # for download brings along.
           vm-bubblewrap = import ./nix/tests/bubblewrap.nix {

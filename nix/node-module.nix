@@ -307,6 +307,21 @@ in
       })
     );
 
+    # The helper asks logind not to sleep (`galactus-node config --keep-awake`).
+    # logind grants that to who is logged in; the helper starts at boot, when
+    # nobody is, and a laptop with a closed lid would be asleep again before.
+    security.polkit.extraConfig = ''
+      polkit.addRule(function(action, subject) {
+        if (subject.user == "${userName}" && [
+          "org.freedesktop.login1.inhibit-handle-lid-switch",
+          "org.freedesktop.login1.inhibit-block-sleep",
+          "org.freedesktop.login1.inhibit-block-idle"
+        ].indexOf(action.id) >= 0) {
+          return polkit.Result.YES;
+        }
+      });
+    '';
+
     environment.etc."xdg/autostart/galactus-node-tray.desktop" = mkIf cfg.tray {
       # Ends at once for users who have no node.
       text = ''

@@ -204,6 +204,11 @@ It runs as you and calls `sudo` for one step only. In order:
 2. **Installs the background service**, as `service install` above.
 3. **Keeps the machine awake.** While the helper runs it holds a request not
    to sleep (`systemd-inhibit`, `caffeinate`), which needs no administrator.
+   The request ends two minutes after the helper, so that a laptop with a closed
+   lid does not go to sleep while the helper restarts or updates itself; after
+   **Quit** or `service stop` the machine may sleep that much later.
+   `galactus-node config --keep-awake=false` ends it at once, or, in the first two
+   minutes after a restart, when the request from before has run out as well.
    What happens when the lid closes does, so setup shows the command and runs
    it with `sudo`:
    - Linux: two files, `/etc/systemd/logind.conf.d/50-galactus-node.conf`
@@ -213,7 +218,8 @@ It runs as you and calls `sudo` for one step only. In order:
    - A MacBook: `pmset -a disablesleep 1`, a switch Apple does not document.
      A Mac without a lid needs no `sudo`.
    - NixOS: setup prints the options; with the module it is
-     `services.galactus-node.keepAwake = true`.
+     `services.galactus-node.keepAwake = true`. Without that option the module
+     still lets the helper make its request before anyone has logged in.
 4. **Shows the tray icon**, now and at every login: whether the node is
    connected, how many jobs run, a link to the console, and **Quit until the
    next start**, which stops the helper and its jobs (`service stop`;

@@ -587,7 +587,11 @@ project.
 - **Wants:** Your computers help without care.
 - **Behaves:** One program for Linux, macOS and Windows that starts with the
   machine, keeps it awake, shows an icon and connects outwards only (D48, D50).
-- **Proof:** A laptop with a closed lid takes a job.
+  It stays awake while the helper restarts, too (D171): "while they are restarting
+  they dont keep the lid open lock so devices with closed lids go to sleep exactly
+  when you restart them".
+- **Proof:** A laptop with a closed lid takes a job, also right after its helper
+  was restarted.
 - **Built:** yes. **Stand-ins:** yes. **For real:** Windows yes; five machines
   are online; lid and reboot not tried.
 
