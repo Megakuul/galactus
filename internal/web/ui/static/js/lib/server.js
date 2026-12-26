@@ -1,6 +1,6 @@
 // The machine Galactus itself runs on (GET /server), as text and numbers.
 
-import { isZeroTime, plural } from './format.js';
+import { fmtBytes, isZeroTime, plural } from './format.js';
 
 /** What stands for a disk: its device, else where it is mounted. */
 export const diskName = (d) => [d.device || d.mount || 'Disk', d.model].filter(Boolean).join(' · ');
@@ -31,7 +31,20 @@ export const memoryPercent = (st) => (st.memory_bytes ? (st.memory_used_bytes / 
 
 export function sessionsText(st) {
   if (!st.sessions_open) return 'no sessions';
-  return `${plural(st.sessions_open, 'session')}${st.sessions_working ? `, ${st.sessions_working} working` : ''}`;
+  const l = st.session_load;
+  return [plural(st.sessions_open, 'session'), l ? l.working && `${l.working} working` : st.sessions_working && `${st.sessions_working} working`, l && l.waiting && `${l.waiting} waiting for room`].filter(Boolean).join(', ');
+}
+
+/** What the server carries, and what agents ran on it that belongs on a machine, as sentences. */
+export function loadTexts(l) {
+  const times = (n) => (n === 1 ? 'once' : `${n} times`);
+  const carries = `${plural(l.carries, 'session')} can work at once right now`;
+  const need = l.measured ? `one takes ${fmtBytes(l.session_bytes)}, as measured` : `one is assumed to take ${fmtBytes(l.session_bytes)} until a few turns have been measured`;
+  const heavy = l.heavy
+    ? `In the last ${l.days} days agents ran heavy work here ${times(l.heavy)} instead of on a machine, and ${plural(l.jobs, 'job')} on machines.`
+    : `In the last ${l.days} days no heavy work ran here, and ${plural(l.jobs, 'job')} on machines.`;
+  const stopped = l.stopped ? ` ${l.stopped === 1 ? 'One command was' : `${l.stopped} commands were`} stopped before the server ran out of memory.` : '';
+  return { carries, need, most: l.most, heavy: heavy + stopped, programs: (l.programs || []).map((p) => `${p.name} ×${p.count}`) };
 }
 
 /** "3 days" since a time, '' if it is not known. */

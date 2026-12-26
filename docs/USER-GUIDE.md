@@ -776,6 +776,19 @@ answers. A session that was handed over goes on in the one that took it over. Th
 conversation as you see it, the branch and the artifacts stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.
 
+### When the server is busy
+
+Galactus measures how much memory a session needs while it works, and starts only as
+many at once as the server has room for. A session that has to wait says "Waits for
+room" and starts by itself, yours before ideas that Galactus starts. You
+wait five minutes at most, unless the server has no memory left. **Send now** does not
+wait, **Stop** takes the session out of the line. There is no number to set.
+
+Builds and tests belong on your machines. **Fleet > This server** shows how many
+sessions the server carries, and how often a session did heavy work on it instead. When
+its memory runs out, the largest such command is stopped, and the session is told to
+run it on a machine. The session itself goes on.
+
 ### When the server's disk gets full
 
 Every disk that holds sessions, projects or logs is watched. With less than 6 GB
@@ -1347,6 +1360,36 @@ project's settings) Galactus also pushes the session's own branch to GitHub
 after each turn that left new commits, so that work is visible and safe there
 before it is shipped. While a pull request of the branch is open it does not:
 then only `galactus ship` moves what you are reviewing.
+
+### Going back to an earlier state
+
+In the menu of a project (the three dots beside its buttons), **Go back to an earlier
+state…** lists the states its code was in. Those marked **delivered** were on the
+default branch exactly like that; others can be steps in between. Pick one to see what that undoes, then
+**Go back**. Galactus adds a new commit with the files as they were; nothing is
+deleted from the history, and you can go forward again the same way. In a project
+with pull requests it opens one. Open sessions keep their work.
+
+Only the code goes back. The database and the files of the running application stay
+as they are, and older code may not understand them. The dialog therefore shows the
+last backup of each place the project runs, with a button to take one more. The
+older code is then deployed there by itself.
+
+### Moving a project to another Galactus
+
+In the menu of a project, **Export…** says what its file will have and what stays behind,
+then saves it. In the other Galactus, **Import a project** below the list of projects (or
+in **New project**) shows what is in the file and makes a new project of it.
+
+The file has the code with its history and all branches, the settings, the ideas and the
+open questions with what is attached. What sessions committed but did not deliver is on
+branches named after them. Not in it are conversations, uncommitted files, the values of
+secrets, accounts, and the application with its data. The file is not encrypted.
+
+Two things are off until you switch them on, because the old Galactus may still work on
+the project: the link to the GitHub repository, and ideas that start by themselves. Archive
+the project in the old one once it runs in the new one. When you answer a question that
+came along, the answer becomes an idea, since the session that asked did not move.
 
 ## 12. Deployments
 

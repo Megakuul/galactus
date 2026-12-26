@@ -1819,3 +1819,40 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Not run:** `galactus imagine --agent codex` in this installation, whose server is the
   released version; a Codex account at its limit for pictures (its wording was never seen); an
   Antigravity conversation on another Google account.
+
+## What the server carries (D170)
+
+- `internal/session/capacity_test.go`, with a server whose memory the test sets: users before
+  ideas, a waiting session that says so and starts when there is room, one session that
+  never waits, "Send now", and what a turn needs from the measured ones. A command that
+  takes 400 MB is counted, and stopped when the server has 60 MB left; its agent reads why
+  and goes on.
+- `internal/sandbox/usage_linux_test.go`, in bubblewrap and without: memory and processor
+  time of a command, its name, and stopping it with a line on its standard error.
+- A restart while sessions wait for room, orderly and as a crash: each goes on with what waited
+  and does nothing again (`TestRestartWhileWaitingForRoom`).
+- **Not tried:** the real server at its limit. How often heavy work ran on it before
+  was never recorded; counting begins with this version.
+
+## Going back to an earlier state (D174), linking a local project with work
+
+- `internal/project/goback_test.go`: with a stand-in for GitHub, in both object formats, for a
+  local project and one with pull requests: the files are those of the old state, the history
+  has everything, open sessions keep their work, a push in between stops it, forward again.
+- The dialog in headless Chromium against the demo server, wide and phone-sized.
+- `TestLinkLocalProjectWithWork`: a project that was only here, with four delivered commits and
+  an open session with a commit and an uncommitted file, linked to an empty repository, one
+  Galactus creates and an older copy. Nothing is lost and the session delivers to GitHub.
+- **Not tried:** both with the real GitHub.
+
+## Moving a project to another Galactus (D172)
+
+- `internal/app/moveproject_test.go`: between two running copies of galactusd: code, a session's
+  undelivered commit, ideas with a file, an open question with a picture. What was imported can be
+  exported again. 17 broken or hostile files are refused and leave nothing. An import that a restart
+  cut off is deleted.
+- An answer to a question that moved becomes an idea with the question's pictures.
+- `internal/project/bundle_test.go`: the code, in both object formats.
+- Export, import and the project after it in headless Chromium against the demo server, wide and
+  phone-sized.
+- **Not tried:** two real servers, a file of several gigabytes, a file through a proxy.

@@ -6,7 +6,7 @@ import * as data from '../core/data.js';
 import { isMissing } from '../core/api.js';
 import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
 import { fmtBytes, fmtBytesOf, fmtPercent } from '../lib/format.js';
-import { diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since } from '../lib/server.js';
+import { diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, loadTexts, serverState, sessionsText, since } from '../lib/server.js';
 import { commitURL, runningText, shortRev, updateState } from '../lib/server-update.js';
 import { diskUsage } from './diskusage.js';
 
@@ -144,6 +144,22 @@ export function serverDetail(s, host, spark, focus) {
   const load = section('The last hour');
   load.append(h('div', { class: 'load-grid' }, cpu.el, mem.el));
 
+  const work = section('Sessions at work');
+  const workText = h('div', { class: 'card server-update' });
+  work.append(workText);
+  let workSig = '';
+  const paintWork = (l) => {
+    work.hidden = !l;
+    const sig = JSON.stringify(l);
+    if (!l || sig === workSig) return;
+    workSig = sig;
+    const t = loadTexts(l);
+    fill(workText, h('p', null, h('b', null, t.carries), `, ${l.working} do${l.waiting ? `, ${l.waiting} wait` : ''}.`),
+      h('p', { class: 'small muted' }, `Galactus works this out from the free memory: ${t.need}. Further sessions wait and start by themselves, those you write to first.${t.most ? ` At most ${t.most} worked at once in the last ${l.days} days.` : ''}`),
+      h('p', { class: 'small muted' }, t.heavy),
+      t.programs.length ? h('div', { class: 'node-tags' }, t.programs.map((x) => tag(x))) : null);
+  };
+
   const updates = updatePart();
 
   const disks = section('Disks');
@@ -157,7 +173,7 @@ export function serverDetail(s, host, spark, focus) {
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
       h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
-    load, updates, h('div', { class: 'detail-cols' }, disks, usage));
+    load, work, updates, h('div', { class: 'detail-cols' }, disks, usage));
 
   let metaSig = '';
   const paint = () => {
@@ -174,6 +190,7 @@ export function serverDetail(s, host, spark, focus) {
       metaSig = JSON.stringify(facts);
       fill(meta, facts.map(([k, v]) => h('div', null, h('dt', { class: 'label' }, k), h('dd', null, v))));
     }
+    paintWork(st.session_load);
     updates.update(st);
     cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
     mem.set(fmtPercent(memoryPercent(st)), fmtBytesOf(st.memory_used_bytes, st.memory_bytes, { sep: ' of ' }) + (st.swap_bytes ? ` · swap ${fmtBytesOf(st.swap_used_bytes, st.swap_bytes, { sep: ' of ' })}` : ''));

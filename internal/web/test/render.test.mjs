@@ -174,3 +174,11 @@ test('closed sessions come last in a search, however well they match', () => {
   const list = [{ t: 'scaffold', closed: true }, { t: 'a new scaffold' }, { t: 'other' }];
   assert.deepEqual(rank('scaffold', list, (x) => [x.t], 50, (x) => x.closed).map((r) => r.item.t), ['a new scaffold', 'scaffold']);
 });
+
+test('a session that waits for room on the server is not at work', () => {
+  const at = new Date().toISOString();
+  const base = { project_id: 'p', state: 'running', created_at: at, updated_at: at };
+  const o = buildOverview({ sessions: [{ ...base, id: 'a' }, { ...base, id: 'b', waits_for_room: true }] }, { since: 0 });
+  assert.equal(digestSummary(o.digest[0]), '1 working now · 1 waiting for room');
+  assert.equal(o.running ?? o.stats?.running, 1);
+});

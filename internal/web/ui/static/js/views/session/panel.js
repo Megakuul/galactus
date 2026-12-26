@@ -73,7 +73,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   const paintStatus = () => {
     const sess = model.session.value;
     if (!sess) return;
-    const act = activity(tl, sess.state);
+    const act = activity(tl, sess.state, sess.waits_for_room);
     const acct = data.accounts.get(sess.account_id);
     const rows = h('dl', { class: 'kv' });
     const add = (k, v) => { if (v != null && v !== '') rows.append(h('dt', null, k), h('dd', null, v)); };
@@ -294,7 +294,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   // activity line would read differently.
   let lastAct = '';
   s.on(model.streamed, () => {
-    const act = activity(tl, model.session.value ? model.session.value.state : '').text;
+    const act = activity(tl, model.session.value ? model.session.value.state : '', model.session.value?.waits_for_room).text;
     if (act !== lastAct) { lastAct = act; paintStatus(); }
   });
   s.on(shares, () => { paintStatus(); paintBranch(); paintPreviews(); });

@@ -65,6 +65,7 @@ const ShutdownTimeout = 30 * time.Second
 // App is a constructed galactusd. The exported service fields are set by New
 // and are never nil on an App that New returned without error.
 type App struct {
+	boot        string // names this start of galactusd
 	Store       *store.Store
 	Access      *access.Service
 	Guard       *guard.Service
@@ -181,6 +182,8 @@ func (a *App) build() error {
 		return fmt.Errorf("store: %w", err)
 	}
 	a.Bus = bus.New()
+	a.boot = core.NewID()
+	a.clearMoving()
 	a.Disk = disk.New(a.Store, a.Bus, cfg.DataDir, log)
 
 	if a.Projects, err = project.New(cfg, a.Store, a.Bus); err != nil {
@@ -210,6 +213,7 @@ func (a *App) build() error {
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
+	a.Inbox.KeepImages = a.keepImages
 
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
@@ -267,6 +271,12 @@ func (a *App) build() error {
 		Attachments: a.Attachments,
 		Models3D:    a.models3D,
 		Session:     a.Store.GetSession,
+		ServerLoad: func(ctx context.Context) *core.ServerLoad {
+			if a.Sessions == nil {
+				return nil // still starting
+			}
+			return a.Sessions.ServerLoad(ctx)
+		},
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
 		SocketDir:    filepath.Join(cfg.DataDir, "sock"),
@@ -373,18 +383,19 @@ func (a *App) build() error {
 		MayDrive: a.mayDrive,
 		Files:    ideaFiles{discord: a.Discord, store: a.Attachments, ideas: a.Inbox, sessions: a.Sessions, log: log},
 		DiskFull: a.Disk.Refuse,
+		Room:     a.Sessions.Room,
 		Log:      log,
 	})
 
 	a.Host = hoststat.New(hoststat.Options{
-		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log,
+		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log, Load: a.Sessions.ServerLoad,
 		Sessions: func(ctx context.Context) (open, working int, err error) {
-			all, err := a.Store.ListSessions(ctx, "")
+			all, err := a.Sessions.List(ctx, "")
 			for _, s := range all {
 				if s.State != core.SessionClosed {
 					open++
 				}
-				if s.State == core.SessionRunning {
+				if s.AtWork() {
 					working++
 				}
 			}
@@ -423,6 +434,12 @@ func (a *App) build() error {
 		},
 		UpdateProject:        a.Projects.Update,
 		DeleteProject:        a.DeleteProject,
+		ExportLook:           a.ExportLook,
+		ExportProject:        a.ExportProject,
+		ImportProject:        a.ImportProject,
+		CodeStates:           a.Projects.CodeStates,
+		LookBack:             a.Projects.LookBack,
+		GoBack:               a.Projects.GoBack,
 		SetRepository:        a.Projects.SetRepository,
 		CreateRepository:     a.Projects.CreateRepository,
 		Audiences:            a.Projects.Audiences,

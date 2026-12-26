@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 	limitPoll = 100 * time.Millisecond
 	backgroundSettle = 200 * time.Millisecond
 	followPoll = 0
+	serverPoll = 0  // what the machine of the tests has left is no matter
 	cleanupPoll = 0 // the tests of the cleanup sweep themselves
 	// The fake CLIs do not answer the account checks; the tests of the
 	// checks replace the CLIs' answers and call them directly.
@@ -128,6 +129,18 @@ func (s *memStore) ListJobs(_ context.Context, sessionID string, _ int) ([]core.
 		}
 	}
 	return out, nil
+}
+
+func (s *memStore) CountJobs(_ context.Context, since time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, j := range s.jobs {
+		if !j.CreatedAt.Before(since) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *memStore) ListQuestions(context.Context, string, bool) ([]core.Question, error) {
@@ -405,7 +418,7 @@ func (p *fakeProjects) Checkout(_ context.Context, projectID, sessionID string) 
 				cmd := exec.Command("git", args...)
 				cmd.Dir = dir
 				cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t",
-					"GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+					"GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_CONFIG_COUNT=0")
 				if out, err := cmd.CombinedOutput(); err != nil {
 					return "", "", fmt.Errorf("git %v: %v: %s", args, err, out)
 				}
@@ -1055,7 +1068,7 @@ func requireGit(t *testing.T) {
 
 func execGit(args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_CONFIG_COUNT=0")
 	return cmd.CombinedOutput()
 }
 

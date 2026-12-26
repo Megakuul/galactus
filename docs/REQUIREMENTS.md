@@ -436,7 +436,8 @@ project.
   if both sides have something new Galactus says so and changes nothing (D61,
   D139).
 - **Proof:** A local project with five commits is linked to a repository that
-  has three: afterwards both have five.
+  has three: afterwards both have five. A session that was open meanwhile still
+  has its commits and its uncommitted files, and delivers to GitHub.
 - **Built:** yes. **Stand-ins:** yes. **For real:** cloning and pushing yes,
   linking no.
 
@@ -495,6 +496,38 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes, confirmed by the
   owner.
 
+### R4.9 Back to an earlier state
+
+- **Wants:** "Go back to an earlier state of a project's code from the console, as
+  a new commit and never by rewriting history. Say clearly that data is not rolled
+  back, and offer the backup."
+- **Behaves:** The menu of a project lists the states its code was in and
+  marks those that were delivered. Picking one
+  shows what that undoes, says that data stays as it is, and has a button for a
+  backup of each place the project runs. The files come back as a new commit, or
+  as a pull request where the project takes changes that way. Forward works the
+  same way. If something new was delivered meanwhile, nothing happens until you
+  have seen it (D174).
+- **Proof:** Three bad commits are undone with one, and the three are still in the
+  history.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R4.10 Moving to another Galactus
+
+- **Wants:** "Export and import of projects with settings, ideas and open questions,
+  for moving to another Galactus."
+- **Behaves:** The menu of a project saves it as one file: code with history and all
+  branches, also what sessions committed and nobody delivered, settings, ideas and
+  open questions with what is attached. The other Galactus shows what is in the file
+  before it is sent, and makes a new project of it. Both say what stays behind:
+  conversations, uncommitted files, secrets, accounts, the running application and its
+  data. Ideas do not start by themselves there unless you say so, because the old
+  Galactus may still work on them. An answer to a question that moved becomes an idea,
+  as its session is gone (D172).
+- **Proof:** A project with a file on an idea, an open question and a commit in an open
+  session goes to a second Galactus, and all three are there.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
 ## R5 Your rules for all projects
 
 ### R5.1 Write it once
@@ -521,11 +554,16 @@ project.
 ### R6.1 Small and cheap
 
 - **Wants:** One small server carries several sessions.
-- **Behaves:** It only thinks; the heavy work goes to the machines.
-- **Proof:** Five sessions on 4 processors and 8 GB, and the console answers
-  within a second.
-- **Built:** yes. **Stand-ins:** no. **For real:** partly: the real server has
-  2 processors and 3.8 GB and carries daily work; nobody measured its limit.
+- **Behaves:** It only thinks; the heavy work goes to the machines. "Measure how
+  many sessions the server really carries, and let Galactus keep to that by
+  itself": it measures what a turn needs and starts only as many as there is
+  memory for. Yours go before ideas started by Galactus; one that waits says so
+  and starts by itself; one always works; "Send now" does not wait (D170).
+- **Proof:** Eight sessions on 2 processors and 3.8 GB: some wait, all finish, and
+  the console answers within a second.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly, 2026-12-26: the real
+  server works out room for four, and a fifth waited; the room for each is still
+  assumed (REAL.md, row 60).
 
 ### R6.2 No session can do harm
 
@@ -544,9 +582,15 @@ project.
 
 - **Wants:** The server stays free.
 - **Behaves:** Agents run builds and tests with `galactus run`; what one
-  session can take from the server is limited.
-- **Proof:** A full test run leaves the load of the server where it was.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+  session can take from the server is limited. "Measure how often it is ignored,
+  and prevent it where it endangers the server": a command that takes a minute of
+  processor time or 1 GiB on the server is counted with the name of its program.
+  When the server runs out of memory the largest one is stopped, and its agent is
+  told to use `galactus run` (D170). Short commands are left alone.
+- **Proof:** A full test run leaves the load of the server where it was. A build
+  that fills its memory is stopped, and the console stays usable.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the use of machines yes, counting
+  and stopping no.
 
 ### R6.4 Only you get in
 

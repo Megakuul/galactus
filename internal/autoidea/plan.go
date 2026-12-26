@@ -185,7 +185,11 @@ func lapsing(can []core.Account, picked int, n func(core.Account) int, now time.
 // machine works on the control plane alone. Machines on battery do not count:
 // their owner is on the road with them.
 func (s *Service) room(ctx context.Context, nodes []core.Node, user string, working int) string {
-	if free, ok := s.hostMemory(); ok && free < hostPerSession {
+	if s.deps.Room != nil {
+		if why := s.deps.Room(); why != "" {
+			return why
+		}
+	} else if free, ok := s.hostMemory(); ok && free < hostPerSession {
 		return "the control plane is short of memory"
 	}
 	usable, places := false, 0

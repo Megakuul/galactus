@@ -95,7 +95,7 @@ function waiting(n) {
   const s = n.session;
   const about = s ? data.sessionTitle(s) : n.projectID ? data.projectName(n.projectID) : '';
   switch (n.kind) {
-    case 'question': return { kind: 'question', tone: 'attention', title: 'Question from an agent', body: n.question.text, url: `/sessions/${n.question.session_id}`, time: n.question.asked_at };
+    case 'question': return { kind: 'question', tone: 'attention', title: 'Question from an agent', body: n.question.text, url: n.question.session_id ? `/sessions/${n.question.session_id}` : `/projects/${n.question.project_id}`, time: n.question.asked_at };
     case 'login': return { kind: 'account', tone: 'danger', title: 'Account needs a login', body: n.account.label, url: loginPath(n.account.id) };
     case 'server': return { kind: 'deployment', tone: 'danger', title: `Server ${n.machine.name} is gone`, body: lostText(n.services, data.projectName), url: clusterPath(n.cluster.id), time: n.machine.last_seen };
     case 'trouble': return { kind: 'deployment', tone: 'danger', title: n.trouble.title, body: n.trouble.text, url: n.trouble.url, time: n.trouble.since };

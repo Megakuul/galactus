@@ -205,6 +205,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.chatRoutes(api, raw)
 	s.resyncRoutes(api)
 	s.attachmentRoutes(api, raw)
+	s.moveProjectRoutes(api, raw)
 	s.accessRoutes(api)
 
 	api("GET /meta", func(r *http.Request) (any, error) {
@@ -355,6 +356,11 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		q.Answered, q.Answer, q.AnsweredAt = true, in.Answer, time.Now().UTC()
 		s.publish(core.TopicQuestion, q)
+		if q.SessionID == "" { // imported
+			s.ideas[q.ID] = &core.Idea{ID: q.ID, ProjectID: q.ProjectID, Source: "web", CreatedAt: time.Now().UTC(), Text: "Do what follows from this answer.\n\nQuestion: " + q.Text + "\n\nAnswer: " + q.Answer}
+			s.publish(core.TopicIdea, s.ideas[q.ID])
+			return empty{}, nil
+		}
 		s.questionAnswered(q)
 		return empty{}, nil
 	})

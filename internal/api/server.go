@@ -42,6 +42,9 @@ const (
 	maxJSONBody = 1 << 20
 	// maxUploadBody bounds POST /sessions/{id}/files and /attachments.
 	maxUploadBody = 64 << 20
+	// maxImportBody bounds a project somebody imports, with all its code.
+	maxImportBody = 8 << 30
+	importPath    = apiPrefix + "/projects/import"
 )
 
 // Deps are the collaborators of the server. Store, Projects, Sessions,
@@ -101,9 +104,19 @@ type Deps struct {
 	// A nil one answers 501, and /meta lists no audiences.
 	UpdateProject func(ctx context.Context, id string, in core.UpdateProject) (core.Project, error)
 	// DeleteProject backs POST /projects/{id}/delete. Nil: 501.
-	DeleteProject        func(ctx context.Context, id string) (core.ProjectDeletion, error)
-	SetRepository        func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
-	CreateRepository     func(ctx context.Context, id, repo string) (core.Project, error) // the same with "create"
+	DeleteProject    func(ctx context.Context, id string) (core.ProjectDeletion, error)
+	SetRepository    func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
+	CreateRepository func(ctx context.Context, id, repo string) (core.Project, error) // the same with "create"
+	// A project as a file for another Galactus (internal/app/moveproject.go).
+	// infra: with the names of clusters and secrets. Nil: 501.
+	ExportLook    func(ctx context.Context, id string, infra bool) (core.ProjectExport, error)
+	ExportProject func(ctx context.Context, id string, infra bool) (name string, write func(io.Writer) error, done func(), err error)
+	ImportProject func(ctx context.Context, src io.Reader, in core.ImportProject) (core.ProjectImported, error)
+	// The states of the default branch, what going back to one would do, and
+	// doing it (*project.Service). Nil: 501.
+	CodeStates           func(ctx context.Context, projectID, before string, limit int) ([]core.CodeState, error)
+	LookBack             func(ctx context.Context, projectID, commit string) (core.GoingBack, error)
+	GoBack               func(ctx context.Context, projectID, commit, tip string) (core.Delivery, error)
 	Audiences            func(ctx context.Context) ([]core.AudienceProfile, error)
 	AudienceInstructions func(ctx context.Context, projectID string) (core.AudienceProfile, string, error)
 	Audience             func(ctx context.Context, id string) (core.AudienceProfile, string, error)
@@ -424,6 +437,8 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	limit := int64(maxJSONBody)
 	if r.Method == http.MethodPost && uploadPathRe.MatchString(r.URL.Path) {
 		limit = maxUploadBody
+	} else if r.Method == http.MethodPost && r.URL.Path == importPath {
+		limit = maxImportBody
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 

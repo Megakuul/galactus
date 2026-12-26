@@ -271,7 +271,8 @@ var roundTrips = []roundTrip{
 		func(s *Store, id string) (any, error) { return s.GetAccount(ctx, id) }},
 	{"session", reflect.TypeOf(core.Session{}), func(v reflect.Value, id string) {
 		v.FieldByName("ID").SetString(id)
-		v.FieldByName("Quiet").SetBool(false) // only on the bus
+		v.FieldByName("Quiet").SetBool(false)        // only on the bus
+		v.FieldByName("WaitsForRoom").SetBool(false) // filled in by the manager, not stored
 	},
 		func(s *Store, v any) error { return s.PutSession(ctx, v.(core.Session)) },
 		func(s *Store, id string) (any, error) { return s.GetSession(ctx, id) }},

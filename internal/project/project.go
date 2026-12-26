@@ -253,6 +253,12 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 }
 
 func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Project, error) {
+	return s.create(ctx, in, nil)
+}
+
+// create makes a project. fill, when set, puts its repo.git there and names the
+// default branch; otherwise that begins empty or as a clone from GitHub.
+func (s *Service) create(ctx context.Context, in core.CreateProject, fill func(*core.Project) error) (core.Project, error) {
 	id := core.RequestID(ctx, "project")
 	if id != "" {
 		if p, err := s.store.GetProject(ctx, id); err == nil {
@@ -363,7 +369,11 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	}()
 	// The slug's directory is new, whatever an earlier one of that name held.
 	s.forgetFormat(p)
-	if repo != "" {
+	if fill != nil {
+		if err := fill(&p); err != nil {
+			return core.Project{}, err
+		}
+	} else if repo != "" {
 		// The object format is whatever GitHub's repository has.
 		var empty bool
 		err := throughOutage(ctx, func() (err error) {

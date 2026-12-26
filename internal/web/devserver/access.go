@@ -328,7 +328,7 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		path == "/shares", path == "/shares/{kind}/{id}", path == "/audiences/{id}", strings.HasPrefix(path, "/push/"),
 		path == "/sessions", path == "/questions", path == "/ideas", path == "/ideas/auto", path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
 		return nil
-	case path == "/projects":
+	case path == "/projects", path == "/projects/import":
 		return permitted("projects.create")
 	case path == "/accounts/at-limit":
 		return permitted("settings.manage")
@@ -338,6 +338,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return permitted("nodes.enrol")
 	case strings.HasPrefix(path, "/projects/{id}/chat"):
 		return atLeast(s.projectLevel(u, id), levelUse)
+	case strings.HasPrefix(path, "/projects/{id}/export"):
+		return atLeast(s.projectLevel(u, id), levelManage)
 	case path == "/projects/{id}/repository":
 		if err := atLeast(s.projectLevel(u, id), levelManage); err != nil {
 			return err

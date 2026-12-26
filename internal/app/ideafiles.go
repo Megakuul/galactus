@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/attach"
@@ -72,6 +73,9 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 		if err != nil || idea.SessionID == "" {
 			return true, err
 		}
+		if strings.HasPrefix(idea.SessionID, importedSession) {
+			return idea.Done == "", nil // it can be started again
+		}
 		return a.sessionNeedsFiles(ctx, idea.SessionID)
 	}, func(ctx context.Context, questionID string) (bool, error) {
 		q, err := a.Store.GetQuestion(ctx, questionID)
@@ -80,6 +84,9 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 		}
 		if err != nil {
 			return true, err
+		}
+		if q.SessionID == "" { // imported
+			return !q.Answered, nil
 		}
 		return a.sessionNeedsFiles(ctx, q.SessionID)
 	})
