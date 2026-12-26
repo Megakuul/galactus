@@ -1674,5 +1674,10 @@ the requests.
   isolated projects, "nobody", no account left) and the demo server.
 - The table on Accounts, the project setting, the side window with a picture: headless
   Chromium against the demo server, wide and as on a phone.
+- Stopped Antigravity sessions: tests with stand-in CLIs (done, left over, a question,
+  no verdict, limited project, no allowance, a message in between), and
+  `TestRealStandIn` on 2026-12-26: a real Codex account looked at a session that had
+  promised a file and not written it, found just that, took it over and wrote it,
+  14 seconds in all. The Antigravity side was a stand-in CLI and the sandbox was off.
 - **Not run:** an idea of an Antigravity project started by a real stand-in; the side
   window in the console of this installation with Codex or Antigravity.

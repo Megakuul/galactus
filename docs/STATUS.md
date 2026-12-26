@@ -31,8 +31,8 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    expect the same use per session on every plan (R2.6).
 4. **Antigravity sessions share their account's settings folder (R4.1).**
 5. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
-   of such a project, looks at its sessions that stopped and finishes them (D167); that was
-   not seen with real accounts yet.
+   of such a project, looks at its sessions that stopped and finishes them (D167); tried with a
+   real Codex account in a test, not yet on this installation.
    [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.
 
 ## What was seen working for real
