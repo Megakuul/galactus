@@ -249,7 +249,7 @@ func environment(pid int) []byte {
 }
 
 // endLeftovers ends what jobs of an earlier helper left running. Those jobs
-// are over: they end with their helper.
+// are over: they end with their helper. See EndLeftovers for who may call it.
 func endLeftovers(workRoot string, logf func(string, ...any)) {
 	root, err := filepath.Abs(workRoot)
 	if err != nil {
@@ -275,7 +275,7 @@ func endLeftovers(workRoot string, logf func(string, ...any)) {
 func ofAJob(env []byte, root string) bool {
 	for _, kv := range bytes.Split(env, []byte{0}) {
 		for _, name := range []string{jobDirVar, "TMPDIR"} {
-			dir, ok := bytes.CutPrefix(kv, []byte(name+"="+root+"/ws-"))
+			dir, ok := bytes.CutPrefix(kv, []byte(name+"="+root+"/"))
 			if ok && bytes.Contains(dir, []byte("/run/")) {
 				return true
 			}

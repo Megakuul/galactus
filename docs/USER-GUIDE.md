@@ -1205,6 +1205,15 @@ Without isolation an agent's job can do anything you can on that
 machine, and read the key with which the helper identifies itself. Vulkan and
 OpenGL work in containers on AMD cards; NVIDIA and Intel were not tried.
 
+**OpenCL on AMD and Intel cards** needs a driver, which most systems do not
+install. A project brings Mesa's in its flake's devShell and asks for a card with
+`--gpu` (not `--gpu-api opencl`, which looks for a driver on the machine):
+
+```nix
+OCL_ICD_VENDORS = "${pkgs.mesa.opencl}/etc/OpenCL/vendors";
+RUSTICL_ENABLE = "radeonsi,iris";
+```
+
 **Windows toolchains.** A project that should build on Windows commits a
 `scoopfile.json` (the output of `scoop export`) and, for MSVC, a
 `.vsconfig`; the helper installs the listed Scoop buckets and apps (pinned

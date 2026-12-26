@@ -318,11 +318,15 @@ func New(cfg Config) (*Runner, error) {
 			r.notes = append(r.notes, n)
 		}
 	}
-	endLeftovers(cfg.WorkRoot, cfg.Logf)
 	r.wg.Add(1)
 	go r.sampler()
 	return r, nil
 }
+
+// EndLeftovers ends what jobs of an earlier helper left running under workRoot.
+// Only for the helper that is about to serve it, while it holds the lock on its
+// state: for anybody else those are the running jobs of the helper.
+func EndLeftovers(workRoot string, logf func(string, ...any)) { endLeftovers(workRoot, logf) }
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 

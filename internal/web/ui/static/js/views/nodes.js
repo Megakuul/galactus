@@ -1181,7 +1181,7 @@ export function openEnrol() {
       const line = (then) => `${[res.enrol, ...(res.permission_flags || []), isolationFlag()].filter(Boolean).join(' ')} && ${then}`;
       const variant = (title, hint) => {
         const cmd = h('div');
-        const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, h('span', { class: 'field-hint' }, hint));
+        const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, hint ? h('span', { class: 'field-hint' }, hint) : null);
         el.show = (text) => fill(cmd, copyField(text, { wrap: true, label: `Copy command: ${title}` }));
         return el;
       };
@@ -1221,6 +1221,9 @@ export function openEnrol() {
       ], strictCard);
       way('windows', 'Windows', [
         [() => res.setup && words(res.setup, res.permission_flags), 'In PowerShell, next to the downloaded program', ['Download ', h('a', { href: 'https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.exe', rel: 'noreferrer' }, 'galactus-node-windows-amd64.exe'), '. It installs a service that starts at boot and a tray icon, and switches off sleep, hibernation and the action on closing the lid. Windows asks for administrator rights.']],
+        [() => res.msi, 'Or with an installer package (.msi)', ['Download ', h('a', { href: 'https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.msi', rel: 'noreferrer' }, 'galactus-node-windows-amd64.msi'), ' and run this next to it, or open it and enter the two values below. It does the same as the program above.']],
+        [() => res.msi && res.node_url, 'Node URL'],
+        [() => res.msi && res.token, 'Token'],
       ]);
       way('machine', 'Whole machine', [
         [() => res.machine, 'From any computer with Nix', 'Erases the machine at ADDRESS and installs a minimal NixOS that is only a node: jobs in containers, no sleep, and it updates itself with every new version of Galactus. It must be reachable as root over SSH, for example in a rescue system. The key is the one that logs in, now and afterwards. It asks before it erases anything.'],

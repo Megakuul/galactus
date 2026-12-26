@@ -659,6 +659,7 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	var r *runner.Runner
 	screens := newScreens(c.stateDir, owner.get, func() proto.Isolation { return r.Level() }, func() string { return r.Nix() }, log.Printf)
 	cfg.VirtualDisplay = screens.jobDisplay
+	runner.EndLeftovers(cfg.WorkRoot, log.Printf) // after lockState
 	r, err = runner.New(cfg)
 	if err != nil {
 		return err

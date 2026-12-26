@@ -1874,7 +1874,11 @@ func (s *Server) enrolToken(w http.ResponseWriter, r *http.Request) {
 	// The command in one piece (enrol, then run in the foreground) and its
 	// parts, from which the dialog offers "run until I close the terminal"
 	// and "install as a background service".
-	writeJSON(w, http.StatusOK, core.NewEnrolCommand(s.cfg.NodeHelperFlake, s.cfg.NodeURL, token))
+	cmd := core.NewEnrolCommand(s.cfg.NodeHelperFlake, s.cfg.NodeURL, token)
+	if !s.msi.published(r.Context()) {
+		cmd.MSI = ""
+	}
+	writeJSON(w, http.StatusOK, cmd)
 }
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")

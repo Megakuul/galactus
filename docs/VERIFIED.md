@@ -1694,14 +1694,17 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   0.14 ms. `TestLoweredLimitSparesJob`, `TestNothingStaysBehind` and
   `TestCancelKillsWholeTree` passed too. The limits were small ones, so that the
   machine was never short; a job that takes all of its memory was not tried.
+  `status`, `probe` and a second `run` beside the helper leave its jobs alone
+  (`TestEnrolRunShutdown`; the first version ended them).
 - **Windows laptop:** 900 MB under a limit of 512 MB ended with the reason
   (`TestJobObjectMemory`); limits of 3, 1 and 2 cores, changed while it ran, gave
   2.61, 0.94 and 1.77 (`TestJobObjectCoresLive`). `TestRealScoop`: jq 1.7.1 as pinned.
   `TestRealVSConfig`: Visual Studio missing, and the message has the command for it.
   **Not run:** the same with Visual Studio there.
 - **Graphics:** a Radeon 860M in a podman container is what `vulkaninfo` (RADV) and
-  `eglinfo` (radeonsi) name. `clinfo` listed nothing; the machine does not offer
-  OpenCL either. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
+  `eglinfo` (radeonsi) name. OpenCL 3.1 on the same card with Mesa's driver
+  from Nix (USER-GUIDE, "How jobs run per OS"); without it no driver is there, and the
+  machine does not offer OpenCL. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
 - **Windows installer:** its dialogs, canceling and a missing token under Wine.
   Installing, repairing, replacing and removing runs in `node-release.yml`
   (`TestMSI`) on Windows Server; its first run follows the delivery. The laptop's jobs have no administrator rights.

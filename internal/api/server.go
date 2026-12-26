@@ -197,6 +197,7 @@ type Server struct {
 	auth *auth
 	tls  tlsBudget
 	push *pusher
+	msi  msiRelease
 	// integ is the state of /settings/integrations (integrations.go).
 	integ integState
 	// access answers who may do what (access.go).

@@ -84,5 +84,6 @@ What nobody asked for in these words, in this order:
 6. A signed Windows program and MSI. What it takes is a question to the owner since
    2026-12-26; unsigned, Windows warns before the first start. The MSI is built and
    tried on a throwaway Windows by every release of the helper (`node-release.yml`,
-   `TestMSI`); the console offers it once a release has carried one.
+   `TestMSI`); the console offers it as soon as a release
+   carries one (`internal/api/msi.go`).
 7. Several copies of a service; building deployments on a machine.
