@@ -1689,9 +1689,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   address to come back to, and refuses the device flow; its MCP server answers a
   request without a login with 401. The way before it, with an API key, came as far as
   "Insufficient balance".
-- **No real login and no real model yet.** Tripo publishes neither the names of its tools'
-  arguments nor the form of their answers. They are read from what the server says after a login;
-  `galactus make3d --tools` prints it.
+- Real, 2026-12-26: the owner logged in, and one tank was ordered from three generated views (front,
+  left, back) at standard quality: 45 credits, as expected. The tools' arguments are named as assumed.
+  The export was refused at first (`texture_packaging` is for FBX and OBJ only); after
+  the fix the paid model was fetched without a second order.
 - Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
   callers at once that renew it once; a token refused early; a full disk while
   renewing; a login that ends, told once; orders with several views and with one into
@@ -1708,9 +1709,14 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
   close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
   anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
-- **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
-  side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
-  heavy 150000 triangles come out.
+- Tripo's GLB: 142,100 triangles of 150000 allowed, 6.8 MB, one mesh, one material, three textures of 2048,
+  packed with meshopt, which Blender 5.2.2 opens. Not mirrored, so "left" is the side `imagine --views`
+  draws. The front points along +X in Blender; the length is 1.
+- Both tanks rendered from the picture's camera in the same light: **Opus's is closer to the picture.** Tripo's
+  has the right shape and all large parts, but pale camouflage (in its texture and its own
+  preview too), soft edges, thick antennas, about 13 % too much width for its length against Opus's, and a turret
+  that cannot turn. It took minutes instead of hours. Opus had only the one picture.
+- **Not run:** `--quality high` and `max`, an organic object, one picture alone, the limit against real orders.
 
 ### Key poses for things that move (D155): what was run
 
