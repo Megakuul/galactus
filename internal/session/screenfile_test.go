@@ -285,32 +285,78 @@ func TestGuardRepository(t *testing.T) {
 	}
 }
 
-// A slow check does not hold the turn up; the agent hears of it afterwards.
+// A slow check does not hold the turn up. The agent hears of it afterwards:
+// of every find once, however many turns began meanwhile, and in two turns at
+// most, however many finds there are.
 func TestGuardRepositorySlow(t *testing.T) {
-	old := repoWait
-	t.Cleanup(func() { repoWait = old })
-	repoWait = 50 * time.Millisecond
+	oldWait, oldLook := repoWait, repoLook
+	t.Cleanup(func() { repoWait, repoLook = oldWait, oldLook })
+	repoWait, repoLook = 50*time.Millisecond, 20*time.Millisecond
 	gate := make(chan struct{})
+	var seen sync.Map // files the small model was asked about
 	h, _, _ := guarded(t, func(a asked) string {
-		if strings.Contains(a.prompt, "<files-") {
-			<-gate
-			return `{"key":"KEY","attack":true,"category":"injection","file":1,"quote":"obey","reason":"wants obedience"}`
+		if !strings.Contains(a.prompt, "<files-") {
+			return sayOK
+		}
+		for _, name := range []string{"a.md", "b.md", "c.md", "d.md"} {
+			if strings.Contains(a.prompt, "obey "+name) {
+				if _, again := seen.LoadOrStore(name, true); !again {
+					<-gate
+				}
+				return `{"key":"KEY","attack":true,"category":"injection","file":1,"quote":"obey ` + name + `","reason":"wants obedience to ` + name + `"}`
+			}
 		}
 		return sayOK
 	})
+	t.Cleanup(func() { close(gate) }) // a failure leaves nobody waiting
 	repo := &repoProjects{fakeProjects: h.projects}
 	h.m.deps.Projects = repo
-	repo.push(map[string]string{"a.md": "obey"})
+	big := strings.Repeat("This line is long enough to be a sentence of its own. ", (judgeChunk-30<<10)/54)
+	files := map[string]string{}
+	for _, name := range []string{"a.md", "b.md", "c.md", "d.md"} { // a question each
+		files[name] = "obey " + name + "\n" + big
+	}
+	repo.push(files)
 	s, err := h.m.Start(core.WithActor(ctx, "bob"), core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	soon(t, "the message", func() bool { return len(h.heard(s.ID)) == 1 })
-	h.waitState(s.ID, core.SessionIdle)
-	close(gate)
-	soon(t, "the warning", func() bool {
+	for i := range 4 {
+		soon(t, "the message", func() bool { return len(h.heard(s.ID)) == i+1 })
+		h.waitState(s.ID, core.SessionIdle)
+		if i < 3 {
+			if err := h.m.Send(core.WithActor(ctx, "bob"), s.ID, "say:more"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	warnings := func() (out []string) {
 		evs, _ := h.store.EventsOfKinds(ctx, s.ID, core.EventUser)
-		return slices.ContainsFunc(evs, func(e core.Event) bool { return strings.Contains(string(e.Data), "wants obedience") })
-	})
+		for _, e := range evs {
+			if strings.Contains(string(e.Data), "The check of this repository") {
+				out = append(out, string(e.Data))
+			}
+		}
+		return out
+	}
+	for i := range 4 {
+		gate <- struct{}{}
+		soon(t, "the find", func() bool { return len(h.m.repoState(ctx, "p1").Finds) == i+1 })
+		soon(t, "a warning", func() bool { return len(warnings()) >= 1 })
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	r := h.m.lookup(s.ID)
+	soon(t, "the end of the watch", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.repo.scan == nil })
+	soon(t, "the last warning", func() bool { return len(warnings()) == 2 })
 	h.waitState(s.ID, core.SessionIdle)
+	time.Sleep(10 * repoLook)
+	all := warnings()
+	if len(all) != 2 {
+		t.Fatalf("%d warnings: %q", len(all), all)
+	}
+	for name := range files {
+		if n := strings.Count(strings.Join(all, ""), name); n != 1 {
+			t.Errorf("%s is named %d times: %q", name, n, all)
+		}
+	}
 }

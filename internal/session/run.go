@@ -61,6 +61,9 @@ type message struct {
 	// what the user answered (followup.go).
 	FollowUp bool `json:"follow_up,omitempty"`
 	Answer   bool `json:"answer,omitempty"`
+	// Repo marks the warning of what the check of the repository found while
+	// the agent was at work (repotext.go).
+	Repo bool `json:"repo,omitempty"`
 	// Now: the user wants it delivered whatever else the server is doing.
 	Now bool `json:"now,omitempty"`
 	// Noted: the conversation says that it is in the queue.
@@ -120,6 +123,8 @@ type run struct {
 	leave core.Picked
 	// left are the accounts it tried to leave, and when; under mu.
 	left map[string]time.Time
+	// repo is what the agent was told of the repository's check; under mu.
+	repo repoWatch
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string

@@ -1829,7 +1829,8 @@ What to know:
   4 MB of text is read in full. Of a larger one the check reads the sentences and
   leaves out code and data, which takes a few minutes once, and up to about a
   million tokens of the small model; suspicious files come first. A turn waits 25 seconds at
-  most, and the agent is told of what is found later. This is done for every project, also when an administrator works
+  most. What is found later the agent is told once, in two short turns at most however
+  much there is. This is done for every project, also when an administrator works
   in it: it is about the repository, and what administrators write or attach is
   still never checked. Files over 1 MB, other branches, packages
   that are installed and web pages are not read.
