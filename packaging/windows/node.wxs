@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The base of the Windows installer package; msi.py builds it and adds what it
+  does and shows. The program in Program Files is not a file of this package,
+  because the helper replaces it when it updates itself.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Galactus node" Language="1033" Version="$(var.Version)" Manufacturer="Galactus" UpgradeCode="8E2B7C1D-5B0A-4B53-9C55-3E1C6A7F0D42">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="Lends this computer's compute to a Galactus control plane" Comments="Commit $(var.Commit)" />
+    <Media Id="1" Cabinet="node.cab" EmbedCab="yes" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the Galactus node installer was used on this computer. The helper updates itself; nothing has to be installed." />
+
+    <Property Id="URL" Secure="yes" />
+    <Property Id="TOKEN" Secure="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/megakuul/galactus" />
+    <!-- Set when the helper is installed already, whoever installed it. -->
+    <Property Id="NODESERVICE">
+      <RegistrySearch Id="FindService" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\GalactusNode" Name="ImagePath" Type="raw" Win64="yes" />
+    </Property>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Component Id="Marker" Guid="5D3E8C52-0F0B-4C35-8F0E-6B1B0C8E9A17" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Galactus\Node" Name="Installer" Type="string" Value="$(var.Version)" KeyPath="yes" />
+      </Component>
+    </Directory>
+    <Feature Id="Node" Level="1"><ComponentRef Id="Marker" /></Feature>
+
+    <Binary Id="Helper" SourceFile="$(var.Exe)" />
+  </Product>
+</Wix>
