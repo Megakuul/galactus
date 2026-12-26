@@ -15,7 +15,7 @@ Until 2026-12-25 "done" also meant what only tests spoke for, and the texts belo
 were written then. What was tried for real, what a failure would cost and what only the
 owner can do is in [REAL.md](REAL.md); nothing here repeats that.
 [REQUIREMENTS.md](REQUIREMENTS.md) puts the wishes into plain words, and
-[VERIFIED.md](VERIFIED.md) says what was run. All entries were checked again on 2026-12-25.
+[VERIFIED.md](VERIFIED.md) says what was run. All entries were checked again on 2026-12-25, those under "Open" on 2026-12-26.
 
 ## Open
 
@@ -33,8 +33,9 @@ piece of work of its own.
    Automatic ideas expect the use that fits the plan (R2.6).
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
    server's configuration, and choose commands of a project, such as its tests, that must pass before delivery.
-5. [ ] **Updates for older cluster servers** (R10.11): one button instead of a command
-   on each, one server after the other, stopping at the first failure.
+5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
+   one server after the other, and stops when one took its version back; its card has a
+   button to try again (D152). Tried on virtual servers only.
 6. [ ] **Failover without a build** (R10.7): packages are ready on a second server.
 7. [~] **Side questions** for Codex and Antigravity, and with files (R1.11, R9.13).
 8. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real

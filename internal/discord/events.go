@@ -172,7 +172,7 @@ func (b *Bot) onTrouble(ctx context.Context, open []core.Trouble) {
 		var rec troublePost
 		was := told[t.ID] != nil && json.Unmarshal(told[t.ID], &rec) == nil
 		delete(told, t.ID)
-		if was && (!t.Severe || rec.Severe) {
+		if t.Quiet || was && (!t.Severe || rec.Severe) {
 			continue
 		}
 		msg := b.postInbox(ctx, fmt.Sprintf("%s ⚠️ **%s**\n%s", b.userMention(), t.Title, truncate(t.Text, 1000)), "trouble "+t.ID)

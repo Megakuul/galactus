@@ -535,10 +535,10 @@ export function takeClusters(list) {
   }
 }
 sse.on('clusters', takeClusters);
-/** Takes in what is wrong; each is told once, and again when it became worse. */
+/** Takes in what is wrong; each is told once, and again when it became worse. Quiet ones were told within a day. */
 export function takeTrouble(list) {
   const known = new Map(trouble.value.map((t) => [t.id, t]));
-  const fresh = loaded('trouble') ? list.filter((t) => !known.has(t.id) || (t.severe && !known.get(t.id).severe)) : [];
+  const fresh = loaded('trouble') ? list.filter((t) => { const k = known.get(t.id); return !t.quiet && (!k || k.quiet || (t.severe && !k.severe)); }) : [];
   trouble.replace(list);
   for (const t of fresh) notify({ id: `trouble:${t.id}`, kind: 'deployment', title: t.title, body: t.text, url: t.url, tone: 'danger' });
 }

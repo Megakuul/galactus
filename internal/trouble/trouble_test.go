@@ -204,3 +204,77 @@ func TestFullDisk(t *testing.T) {
 	}
 	h.after(5, "disk/sdb")
 }
+
+// told lets a trouble come and go and counts how often the user hears of it.
+func (h *world) told(rounds, bad, good int, set func(wrong bool)) (n int) {
+	loud := map[string]core.Trouble{}
+	for range rounds {
+		for i := range bad + good {
+			set(i < bad)
+			h.now = h.now.Add(time.Minute)
+			h.w.look(context.Background())
+			next := map[string]core.Trouble{}
+			for _, t := range h.w.Open() {
+				if t.Quiet {
+					continue
+				}
+				if was, ok := loud[t.ID]; !ok || t.Severe && !was.Severe {
+					n++
+				}
+				next[t.ID] = t
+			}
+			loud = next
+		}
+	}
+	return n
+}
+
+func TestHoveringIsToldOnceADay(t *testing.T) {
+	h := newWorld(t)
+	h.after(10)
+	disk := func(level core.DiskLevel) func(bool) {
+		return func(wrong bool) {
+			h.disk.Level = core.DiskOK
+			if wrong {
+				h.disk.Level = level
+			}
+		}
+	}
+	if n := h.told(20, 7, 7, disk(core.DiskLow)); n != 1 {
+		t.Errorf("a hovering disk was told %d times in five hours", n)
+	}
+	h.start() // a restart forgets nothing
+	if n := h.told(5, 7, 7, disk(core.DiskLow)); n != 0 {
+		t.Errorf("told %d times after a restart", n)
+	}
+	if n := h.told(20, 7, 7, disk(core.DiskFull)); n != 1 {
+		t.Errorf("that it got worse was told %d times", n)
+	}
+	disk(core.DiskLow)(true)
+	h.after(1)
+	h.after(6, "disk/main")
+	if !h.w.Open()[0].Quiet {
+		t.Error("it is told again")
+	}
+	h.after(24*60, "disk/main")
+	if h.w.Open()[0].Quiet {
+		t.Error("still short a day later, and nothing is said")
+	}
+	h.disk.Level = core.DiskOK
+	h.after(9)
+
+	service := func(wrong bool) {
+		h.service.State = core.ServiceRunning
+		if wrong {
+			h.service.State = core.ServiceFailing
+		}
+	}
+	h.service.DeploymentID = "d1"
+	if n := h.told(5, 5, 7, service); n != 1 {
+		t.Errorf("a service was told %d times", n)
+	}
+	h.service.DeploymentID = "d2" // a new version fails too
+	if n := h.told(5, 5, 7, service); n != 1 {
+		t.Errorf("a new version was told %d times", n)
+	}
+}

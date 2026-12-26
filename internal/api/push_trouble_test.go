@@ -45,5 +45,6 @@ func TestPushTrouble(t *testing.T) {
 	step("told before the restart", 0, 0, full, backup)
 	step("room again", 0, 1, backup)
 	step("over", 0, 1)
+	step("again within a day", 0, 0, core.Trouble{ID: backup.ID, Title: "backup failed", Quiet: true})
 	step("again", 1, 0, backup)
 }

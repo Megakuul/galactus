@@ -31,7 +31,7 @@ func (p *pusher) forTrouble(open []core.Trouble) []*pushPayload {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, t := range open {
-		if rec, told := p.news[troubleTag+t.ID]; told && (!t.Severe || rec.State == troubleSevere) {
+		if rec, told := p.news[troubleTag+t.ID]; t.Quiet || told && (!t.Severe || rec.State == troubleSevere) {
 			continue
 		}
 		n := &pushPayload{Title: t.Title, Body: truncate(t.Text, maxPushBody), URL: t.URL, Tag: troubleTag + t.ID, Kind: "deployment", urgency: webpush.UrgencyNormal}

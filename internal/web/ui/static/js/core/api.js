@@ -495,7 +495,7 @@ export const attachments = {
   discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
 };
 
-/** What is wrong in the background: [{id, kind: 'service'|'backup'|'update'|'disk', severe, title, text, url, since}]; administrators and maintainers only. */
+/** What is wrong in the background: [{id, kind: 'service'|'backup'|'update'|'disk', severe, quiet, title, text, url, since}]; administrators and maintainers only. */
 export const trouble = (o) => optional(list('/trouble', o), []);
 
 export const disk = {

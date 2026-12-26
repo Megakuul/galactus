@@ -901,6 +901,11 @@ func TestTroubleNotice(t *testing.T) {
 	if msgs = tell(); len(msgs) != 2 || !strings.Contains(msgs[1].Content, "It is over") {
 		t.Fatalf("over: %+v", msgs)
 	}
+	quiet := low
+	quiet.Quiet = true
+	if msgs = tell(quiet); len(msgs) != 2 {
+		t.Fatalf("back within a day: %+v", msgs)
+	}
 	if msgs = tell(low); len(msgs) != 3 {
 		t.Fatalf("again: %+v", msgs)
 	}

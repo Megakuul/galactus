@@ -1600,7 +1600,8 @@ the requests.
   service that dies again and again and looks well in between is told once, a restart for
   a deployment is not; what cannot be seen (server silent, source fails, Galactus just
   started) neither ends nor starts anything, except that a backup is not called failed
-  because its server is gone; a disk that deleting caches relieves is not told.
+  because its server is gone; a disk that deleting caches relieves is not told. A disk that hovers around its limits for hours is told
+  once, and once more when it is worse, over a restart too.
 - Push and Discord: told once, over a restart too, again when it became worse, and taken
   back or crossed out when it is over. The push service and Discord were stand-ins.
 - Home and the bell: tests, and the demo server in headless Chromium, wide and as on a

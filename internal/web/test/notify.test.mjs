@@ -136,4 +136,9 @@ test('trouble in the background is told once, again when it gets worse, and goes
   data.takeTrouble([]);
   await settled();
   assert.deepEqual(ids(), []);
+  const n = told.length;
+  data.takeTrouble([{ ...low, quiet: true }]);
+  assert.equal(told.length, n, 'back within a day');
+  await settled();
+  assert.ok(data.needs.value.some((x) => x.key === 't:disk/main'), 'but Home shows it');
 });

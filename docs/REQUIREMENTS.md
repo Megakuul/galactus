@@ -979,7 +979,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Behaves:** A lost server, a service that keeps failing (for three minutes, so not
   a restart), a failed or overdue backup, a failed update of a server or of Galactus
   and a full disk of the server reach administrators and maintainers on the phone and
-  Discord once, stand on Home, and go when it is over (D140, D163).
+  Discord once, stand on Home, and go when it is over. What comes and goes is told once
+  a day at most, unless it became worse or a new version fails too (D140, D163).
 - **Proof:** A server dies at night: one message that names it and what waits
   for you.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.

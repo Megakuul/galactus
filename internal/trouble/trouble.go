@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/url"
 	"reflect"
 	"slices"
@@ -21,6 +22,7 @@ import (
 const (
 	kvNamespace = "trouble"
 	kvOpen      = "open" // []core.Trouble
+	kvTold      = "told" // map[core.Trouble.ID]telling
 
 	interval = time.Minute
 	// A service that ends and is started again looks well in between, so it
@@ -36,6 +38,9 @@ const (
 	// lowFor is how long the disk may be short before it is told: caches are
 	// deleted first.
 	lowFor = 5 * time.Minute
+	// tellAgain is how long the same trouble is not told again when it comes and
+	// goes, unless it became worse.
+	tellAgain = 24 * time.Hour
 	// After a start not everything has been looked at yet, which says nothing
 	// about what was wrong before.
 	settling = 5 * time.Minute
@@ -72,6 +77,7 @@ type Watch struct {
 	backups   []core.BackupSetting
 	backupsAt time.Time
 	seen      map[string]*episode // by core.Trouble.ID; only look uses it
+	told      map[string]telling  // of the last day, likewise
 
 	mu   sync.Mutex
 	open []core.Trouble
@@ -86,11 +92,19 @@ type episode struct {
 	told  bool
 }
 
+// telling is when the user last heard of a trouble.
+type telling struct {
+	At     time.Time `json:"at"`
+	Severe bool      `json:"severe,omitempty"`
+	About  string    `json:"about,omitempty"` // finding.about
+}
+
 // finding is a trouble as one look sees it.
 type finding struct {
 	core.Trouble
 	after time.Duration // how long it must last
 	seen  int           // and how often it must be seen
+	about string        // what it is about, if the same ID can be about something new
 }
 
 func New(src Sources, st store, bus publisher, log *slog.Logger) *Watch {
@@ -127,6 +141,12 @@ func (w *Watch) Run(ctx context.Context) {
 // load brings back what was wrong before a restart.
 func (w *Watch) load(ctx context.Context) bool {
 	w.began, w.seen = w.now(), map[string]*episode{}
+	w.told = map[string]telling{}
+	if b, err := w.store.KVGet(ctx, kvNamespace, kvTold); err == nil {
+		if err := json.Unmarshal(b, &w.told); err != nil {
+			w.log.Warn("trouble: what was told cannot be read", "err", err)
+		}
+	}
 	var open []core.Trouble
 	if b, err := w.store.KVGet(ctx, kvNamespace, kvOpen); err == nil {
 		if err := json.Unmarshal(b, &open); err != nil {
@@ -158,8 +178,17 @@ func (w *Watch) look(ctx context.Context) {
 		e.bad, still[f.ID] = now, true
 		e.n++
 		f.Since = e.first
+		was := *e
 		e.t = f.Trouble
 		e.told = e.told || e.n >= max(1, f.seen) && now.Sub(e.first) >= f.after
+		if e.told && (!was.told || was.t.Quiet || f.Severe && !was.t.Severe) {
+			last, before := w.told[f.ID]
+			e.t.Quiet = before && last.About == f.about && now.Sub(last.At) < tellAgain && (!f.Severe || last.Severe)
+			if !e.t.Quiet {
+				w.told[f.ID] = telling{At: now, Severe: f.Severe, About: f.about}
+				w.saveTold(ctx, now)
+			}
+		}
 	}
 	for id, e := range w.seen {
 		if still[id] {
@@ -199,6 +228,14 @@ func (w *Watch) look(ctx context.Context) {
 	// tell it.
 	if changed || len(open) > 0 {
 		w.bus.Publish(core.TopicTrouble, slices.Clone(open))
+	}
+}
+
+func (w *Watch) saveTold(ctx context.Context, now time.Time) {
+	maps.DeleteFunc(w.told, func(_ string, t telling) bool { return now.Sub(t.At) >= tellAgain })
+	b, _ := json.Marshal(w.told)
+	if err := w.store.KVPut(ctx, kvNamespace, kvTold, b); err != nil {
+		w.log.Warn("trouble: storing what was told", "err", err)
 	}
 }
 
@@ -247,7 +284,7 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 				case down[v.MachineID] || busy || v.State == "" || v.State == core.ServiceDown:
 					blind[id] = true
 				case v.State == core.ServiceFailing:
-					out = append(out, finding{after: failing, seen: failingSeen, Trouble: core.Trouble{ID: id, Kind: core.TroubleService,
+					out = append(out, finding{after: failing, seen: failingSeen, about: v.DeploymentID, Trouble: core.Trouble{ID: id, Kind: core.TroubleService,
 						Title: w.name(ctx, v.ProjectID) + ": " + v.Name + " keeps failing", URL: page,
 						Text: "It ends or does not start, and is started again and again (cluster " + c.Name + "). Its log says why."}})
 				}

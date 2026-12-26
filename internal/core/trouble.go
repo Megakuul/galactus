@@ -19,9 +19,12 @@ type Trouble struct {
 	ID   string      `json:"id"`
 	Kind TroubleKind `json:"kind"`
 	// Severe: it has become worse than when it was first told, and is told again.
-	Severe bool   `json:"severe,omitempty"`
-	Title  string `json:"title"`
-	Text   string `json:"text"`
+	Severe bool `json:"severe,omitempty"`
+	// Quiet: it was told within the last day and is back. It is shown, but no
+	// message is sent.
+	Quiet bool   `json:"quiet,omitempty"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
 	// URL is where in the console something can be done about it.
 	URL   string    `json:"url"`
 	Since time.Time `json:"since"`
