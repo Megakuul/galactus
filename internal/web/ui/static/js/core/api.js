@@ -322,6 +322,8 @@ export const projects = {
   get: (id, o) => get(`/projects/${e(id)}`, o),
   create: (body) => once('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
+  /** What has to pass before a delivery: {checks: [{name, run, if, os, from, off, applies}]}. */
+  checks: (id, o) => get(`/projects/${e(id)}/checks`, o),
   /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
   remove: (id, slug) => once(`/projects/${e(id)}/delete`, { confirm: slug }),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
@@ -378,6 +380,12 @@ export const audiences = {
  * {github: {token_set, token_source, login, owner, checked_at, error, accounts}, git: {name, email}}.
  * Tokens and keys are only ever sent, never returned.
  */
+/** Checks before a delivery, for all projects: {checks, in_force, repository, problem}. */
+export const checks = {
+  get: (o) => get('/settings/checks', o),
+  set: (list) => put('/settings/checks', { checks: list }),
+};
+
 export const integrations = {
   get: (o) => get('/settings/integrations', o),
   /** {token?, owner?}; token '' removes it. Asks for a passkey confirmation. */

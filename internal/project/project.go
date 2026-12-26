@@ -92,6 +92,9 @@ type Service struct {
 	// AssistedByTrailer. Like the identity it is that of the moment a
 	// checkout is made; projects that hide AI traces never get the line.
 	AssistedBy func() bool
+	// ConsoleChecks, when set, are the checks for all projects written in the
+	// console (checks.go).
+	ConsoleChecks func() []core.DeliveryCheck
 	// RefreshInterval bounds how often read paths (Memory, global config)
 	// fetch from GitHub. Checkout, SyncCheckout and Push always fetch.
 	RefreshInterval time.Duration

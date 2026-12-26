@@ -73,7 +73,7 @@ the attacks below say, not a proof.
   says how each fix was tried, and what was only read.
 - **A third look**, by somebody who had not written the fixes, tried them again and read what
   arrived since. It found that a small attached file could take all memory of the server,
-  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D179).
+  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D180).
 - **The fixes reach** the servers of a cluster with the next look at them, once Galactus
   itself runs this version; every service restarts once for it. Machines need the new helper.
 
@@ -92,7 +92,7 @@ Still true, and accepted:
   with Claude as the judge (`VERIFIED.md`); not yet seen on the real server.
 - The internet is open to sessions, private networks are not (D24): the owner decided on
   2026-12-26 to leave it so.
-- What somebody writes into a session bounds it until the next person writes (D179). A process the
+- What somebody writes into a session bounds it until the next person writes (D180). A process the
   agent left running in the background, or an order it keeps in mind, can still act then.
   Who may ship to a project's default branch still updates its deployment by that (D159).
 

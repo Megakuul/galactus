@@ -642,3 +642,61 @@ echo qid=$(galactus ask --no-wait --recommend Forest --option Desert --image des
 	}
 	t.Fatalf("the pick did not reach the agent:%s", describeEvents(evs))
 }
+
+// Checks for all projects, written in the console, stand between a session
+// and the default branch; they run on a machine and the project changes them.
+func TestChecksBeforeDelivery(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	s.startHelper(c, "box")
+	c.call("PUT", "/settings/checks", map[string]any{"checks": []core.DeliveryCheck{
+		{Name: "count", Run: "echo counting on a machine; test $(wc -l < list.txt) = 3", If: "list.txt"},
+		{Name: "other", Run: "false", If: "not-there.txt"},
+	}}, nil)
+	p := c.createProject(core.CreateProject{Name: "Strict", CreateRemote: true})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+	out := c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
+git rm -q --ignore-unmatch flake.nix flake.lock .envrc
+seq 2 > list.txt; git add -A; git commit -q -m "feat: a list"
+touch left.txt; galactus ship > ../o 2>&1; echo dirty=$?; rm left.txt
+galactus ship > ../o 2>&1; echo short=$?; echo "short_msg=$(tr '\n' ' ' < ../o)"
+seq 3 > list.txt; git commit -q -am "fix: the list"
+galactus ship > ../o 2>&1; echo right=$?; echo "right_msg=$(tr '\n' ' ' < ../o)"
+echo head=$(git rev-parse HEAD)
+echo '{"checks": {"count": false, "mine": {"run": "test -f list.txt"}}}' > galactus.json
+seq 9 > list.txt; git add -A; git commit -q -m "feat: a longer list"
+galactus ship > ../o 2>&1; echo own=$?; echo "own_msg=$(tr '\n' ' ' < ../o)"
+echo last=$(git rev-parse HEAD)
+`)
+	for key, want := range map[string]string{"dirty": "2", "short": "2", "right": "0", "own": "0"} {
+		if field(out, key) != want {
+			t.Errorf("%s exits %s, want %s", key, field(out, key), want)
+		}
+	}
+	for key, want := range map[string]string{"short_msg": "counting on a machine", "right_msg": "check passed: count (box", "own_msg": "count is switched off; mine is new"} {
+		if !strings.Contains(field(out, key), want) {
+			t.Errorf("%s: %q lacks %q", key, field(out, key), want)
+		}
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+	if got := s.gh.rev(p.GitHubRepo, "main"); got != field(out, "last") {
+		t.Errorf("main is at %s", got)
+	}
+	var have struct{ Checks []core.ProjectCheck }
+	c.call("GET", "/projects/"+p.ID+"/checks", nil, &have)
+	if len(have.Checks) != 3 || !have.Checks[0].Off || !have.Checks[1].Applies || have.Checks[2].Applies {
+		t.Errorf("%+v", have.Checks)
+	}
+	told := false
+	for _, e := range c.events(se.ID, 0) {
+		told = told || strings.Contains(string(e.Data), "changed the project's checks: count is switched off")
+	}
+	if !told {
+		t.Error("the conversation does not say that a check was switched off")
+	}
+}

@@ -158,7 +158,9 @@ A commit, never your working tree: by default the commit you are on (HEAD).
 With uncommitted changes galactus stops and lists the files that would not
 be deployed; commit them, or pass --allow-dirty to deploy HEAD without them.
 --ref deploys another commit or branch of this checkout. Work that was not
-shipped needs a brief and a passed check first, as with galactus ship.
+shipped needs a brief and a passed check first, as with galactus ship, and the
+user's own checks ("checks" in galactus.json) have to pass on a machine: while
+they run, deploy returns after 9 minutes with exit code 3. Run it again.
 
 WHEN
 What runs in a cluster has real data and real users, unless its name or the
@@ -245,8 +247,10 @@ EXIT CODES
   14  a machine presented another SSH host key than the one it was added
       with; nothing was done. Report it with galactus ask --no-wait and do
       not retry
+  3   nothing was started: the project's checks still run; deploy again
   1   no such cluster    2 rejected at once (bad ref, invalid galactus.json,
-      no room, a missing secret, uncommitted changes); nothing was started    125 galactus failed
+      no room, a missing secret, uncommitted changes, a failed check); nothing
+      was started    125 galactus failed
   130 you interrupted; the deployment itself continues
 
 Examples:
@@ -269,7 +273,7 @@ func (a *app) cmdDeploy(args []string) int {
 	if len(pos) != 1 {
 		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
-	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref, Address: *address, Despite: *despite}
+	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref, Address: *address, Despite: *despite, Unprepared: a.unprepared()}
 	if req.Ref == "" {
 		commit, code, ok := a.headCommit(*allowDirty)
 		if !ok {
@@ -291,6 +295,7 @@ func (a *app) cmdDeploy(args []string) int {
 		return a.fail(err)
 	}
 	fmt.Fprintf(a.stderr, "galactus: deployment %s: commit %s to %s\n", d.ID, shortCommit(d.Commit), d.ClusterName)
+	a.sayChanged(d.ChangedChecks)
 	if *noWait {
 		fmt.Fprintln(a.stdout, d.ID)
 		fmt.Fprintf(a.stderr, "galactus: it continues in the background; follow it with: galactus deploy-logs %s -f\n", d.ID)

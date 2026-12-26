@@ -537,15 +537,20 @@ project.
 
 ### R5.1 Write it once
 
-- **Wants:** Style, conventions and templates apply everywhere.
+- **Wants:** Style, conventions, templates, and what must pass before a
+  delivery apply everywhere.
 - **Behaves:** A repository with global instructions and templates reaches
-  every session.
-- **Proof:** Write "British spelling" once: two projects follow it.
-- **Built:** partly. **Stand-ins:** yes. **For real:** no: not set up on the
-  real server.
-- **Note:** It can only be set in the server's NixOS configuration, and the
-  console does not show it. Another agent checks work before
-  delivery (D134); a command of yours that must pass cannot be set. Open.
+  every session. "Build and test pipelines for all projects [...] a simple form
+  that a project can override": checks are written once, in the console or in
+  that repository, run on a machine before `galactus ship` delivers, and a
+  project names only what is different for it (D179).
+- **Proof:** Write "British spelling" once: two projects follow it. Write
+  `go test ./...` once: no Go project delivers with a failing test, and a
+  project with `"go-test": false` does.
+- **Built:** checks yes; instructions partly. **Stand-ins:** yes. **For real:**
+  no: neither is set up on the real server.
+- **Note:** The repository can only be set in the server's NixOS configuration, and the
+  console does not show it. The checks need no repository.
 
 ### R5.2 Projects may differ
 
@@ -568,7 +573,7 @@ project.
   the console answers within a second.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly, 2026-12-26: the real
   server works out room for four, and a fifth waited; the room for each is still
-  assumed (REAL.md, row 60).
+  assumed (REAL.md, row 64).
 
 ### R6.2 No session can do harm
 
@@ -940,7 +945,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Results are live without waiting for you.
 - **Behaves:** Without approval, with a backup first that no agent can skip,
   and only for users who may deploy: administrators and maintainers (D15, D22,
-  D135), also when they only write into somebody else's session (D179).
+  D135), also when they only write into somebody else's session (D180).
 - **Proof:** A session of a member that tries to deploy is told to ask a
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
@@ -1181,5 +1186,5 @@ Code in `internal/access`.
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
 - Virtual machines with Windows or macOS as nodes; signing the Windows installer
-  (D178).
+  (D179).
 - Deployment scripts per project.

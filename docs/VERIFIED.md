@@ -1549,7 +1549,7 @@ The second review read what the first had not. How its fixes were tried:
   Four gaps, all closed: an old answer or an idea of somebody else could lift what bounds a session, a
   session taken over from a removed user stayed locked, and an archive that is cut off or too long was
   delivered with what it held unjudged (`TestArchiveThatBreaksOff`).
-- **Who wrote bounds the session** (D179): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
+- **Who wrote bounds the session** (D180): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
   `TestJobOfWhatSomebodyElseWrote`. Not tried with two real people.
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at

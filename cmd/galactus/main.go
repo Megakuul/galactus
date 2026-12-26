@@ -402,6 +402,8 @@ func exitCode(err error) int {
 		switch we.Code {
 		case wire.CodeNoCapacity:
 			return wire.ExitNoCapacity
+		case wire.CodeRunning:
+			return wire.ExitNotAnswered
 		case wire.CodeNotFound:
 			return wire.ExitNotFound
 		case wire.CodeBadRequest:

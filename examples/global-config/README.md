@@ -43,13 +43,28 @@ commands, conventions, the reasons that prevent a mistake.
 |---|---|
 | `DEFAULTS.md` | cross-project rules: toolchain, builds, checks before a PR, commits, memory files, when to ask, deployments, secrets, dependencies |
 | `guides/*.md` | one per language: layout, the exact lint/test/build commands, the flake's devShell and package |
-| `galactus.json` | `{"include": [...]}`: which guides are read |
+| `galactus.json` | `{"include": [...], "checks": {...}}`: which guides are read, and commands that must pass on a machine before any project delivers |
 | `agents/*.md` | notes for one agent CLI |
 | `templates/` | copied into every new project |
 
 All guides are included for every project, whatever its language; each says
 which language it covers, so an agent applies the one that fits. Remove the
 guides for languages you do not use.
+
+## Checks
+
+```json
+"checks": {
+  "go-test": { "if": "go.mod",    "run": "go test ./..." },
+  "build":   { "if": "flake.nix", "run": "nix build" }
+}
+```
+
+in `galactus.json`: each runs on one of your machines before a project that has the
+file under `if` delivers. A project changes them by name in its own
+`galactus.json` (`false` switches one off). There are none in this example: once
+they are there, every project has to pass them. More in Galactus'
+`docs/USER-GUIDE.md`, section 11.
 
 ## Templates
 
