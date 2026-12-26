@@ -962,8 +962,10 @@ func TestSandboxedSession(t *testing.T) {
 	if target, err := os.Readlink(filepath.Join(h.cfg.SessionsDir(), a.ID, "home", ".gemini")); err != nil || target != filepath.Join(agy.ConfigDir, ".gemini") {
 		t.Errorf("home link: %q %v", target, err)
 	}
-	if len(h.invocations("agy-a")) != 1 {
-		t.Error("the fake agy did not find its files through the link")
+	// What it writes there stays in the session's own copy.
+	own, _ := filepath.Glob(filepath.Join(h.cfg.SessionsDir(), a.ID, "private", "settings", "antigravity-cli", "*"))
+	if len(own) == 0 || len(h.invocations("agy-a")) != 0 {
+		t.Errorf("the fake agy left %q in the session and %d calls in the account", own, len(h.invocations("agy-a")))
 	}
 }
 
@@ -1161,7 +1163,7 @@ func TestConfigIsolation(t *testing.T) {
 	}
 	for _, k := range kinds {
 		if k.kind == core.AgentAntigravity {
-			continue // still on the shared account directory, see docs/spikes/sandbox.md
+			continue // a copy mounted over the account's, see TestAntigravitySettings
 		}
 		t.Run(string(k.kind), func(t *testing.T) {
 			h := newHarness(t, sb)
