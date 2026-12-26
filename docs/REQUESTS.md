@@ -56,7 +56,7 @@ What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
    first; a switch per session; each next window of a Claude or Codex account
    starts by itself, spread over the accounts (D157), with a switch to turn it off;
    a forecast of when a window is used up. Tested with stand-ins; on 2026-12-25
-   Galactus started a real Claude window by itself; the start after a reset was not yet watched.
+   Galactus started a real Claude window by itself; and the next one 13 seconds after its reset.
 2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
    Seen 2026-12-25: GitHub has the branches of all sessions, with such commits.
    **Done** (D58, `internal/project/autopush.go`): the rules ask every agent for

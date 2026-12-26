@@ -1377,7 +1377,8 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
 - **Claude, real Pro account, on the installation, 2026-12-25.** The account had
   no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
   the account's usage showed it with the reset at 02:00:00, so Anthropic counts from the
-  full hour. 0 % used afterwards. Anthropic: "The period starts when you send your first message, and your limit
+  full hour. 0 % used afterwards. That window ended at 02:00:00 on 2026-12-26; Galactus
+  started the next one at 02:00:13, reset 07:00:00. Anthropic: "The period starts when you send your first message, and your limit
   resets in full five hours later" (support.claude.com, article 11647753).
 - **To watch on the installation:** the account's card, or `galactus brief --json`
   (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
