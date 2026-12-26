@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,14 @@ const (
 	// kept in memory per node, stored and published on the bus, so a node
 	// must not be able to make them large. A real report is a few KiB.
 	maxReportBytes = 1 << 20
+	// maxHelloBytes bounds the first message of a connection: the payload
+	// above and its envelope. The large limit is for nodes that have
+	// introduced themselves and hold their one connection.
+	maxHelloBytes = maxReportBytes + 4<<10
+	// maxHandshakes is how many connections of one node may owe their hello.
+	// A helper has one at a time; those before it can be leftovers of a
+	// network that went away.
+	maxHandshakes = 4
 	// maxHelloJobs bounds the jobs a hello may list; far more than a node
 	// can run.
 	maxHelloJobs = 4096
@@ -157,14 +166,44 @@ func (s *Service) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return // Accept has written the error response
 	}
-	ws.SetReadLimit(maxMessageBytes)
+	ws.SetReadLimit(maxHelloBytes)
 	s.serveNode(nodeID, ws)
 }
+
+// awaitHello counts a connection that has not said hello yet and ends the
+// node's oldest one when there are too many. The newest is never the one to
+// go: it is the one a helper that lost its network is waiting for. The
+// returned function ends the count.
+func (s *Service) awaitHello(nodeID string, cancel context.CancelFunc) func() {
+	h := &handshake{cancel}
+	s.hsmu.Lock()
+	defer s.hsmu.Unlock()
+	list := append(s.handshakes[nodeID], h)
+	if len(list) > maxHandshakes {
+		list[0].cancel()
+		list = slices.Delete(list, 0, 1)
+	}
+	s.handshakes[nodeID] = list
+	return func() {
+		s.hsmu.Lock()
+		defer s.hsmu.Unlock()
+		left := slices.DeleteFunc(s.handshakes[nodeID], func(o *handshake) bool { return o == h })
+		if len(left) == 0 {
+			delete(s.handshakes, nodeID)
+		} else {
+			s.handshakes[nodeID] = left
+		}
+	}
+}
+
+type handshake struct{ cancel context.CancelFunc }
 
 // serveNode runs one authenticated node connection until it ends.
 func (s *Service) serveNode(nodeID string, ws socket) {
 	hctx, hcancel := context.WithTimeout(s.bg, s.helloTimeout)
+	greeted := s.awaitHello(nodeID, hcancel)
 	env, err := readEnvelope(hctx, ws)
+	greeted()
 	hcancel()
 	if err != nil {
 		_ = ws.Close(websocket.StatusPolicyViolation, "expected hello")
@@ -183,6 +222,9 @@ func (s *Service) serveNode(nodeID string, ws socket) {
 		_ = ws.Close(websocket.StatusPolicyViolation,
 			fmt.Sprintf("protocol version %d not supported, control plane speaks %d", hello.Protocol, proto.Version))
 		return
+	}
+	if l, ok := ws.(interface{ SetReadLimit(int64) }); ok {
+		l.SetReadLimit(maxMessageBytes)
 	}
 
 	ctx, cancel := context.WithCancel(s.bg)

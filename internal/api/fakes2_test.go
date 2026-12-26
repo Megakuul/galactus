@@ -481,6 +481,7 @@ func (f *fakePreviews) RevokeLogin(login string) {
 	f.revoked = append(f.revoked, login)
 	f.mu.Unlock()
 }
+func (f *fakePreviews) Withdraw(func(string, core.Preview) bool) {}
 func (f *fakePreviews) HostAllowed(host string) bool {
 	return strings.ToLower(host) == fakePreviewID+".preview.test"
 }

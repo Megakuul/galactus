@@ -33,7 +33,9 @@ const (
 	keyServers = "lost-servers" // JSON list of machine IDs, see pusher.lostServers
 	keyTaken   = "taken-over"   // JSON, see pusher.taken
 
-	maxPushSubscriptions = 64
+	// maxPushSubscriptions is for each user, so that nobody can take the
+	// notifications from the others.
+	maxPushSubscriptions = 10
 	pushSendTimeout      = 15 * time.Second
 	pushTTL              = 24 * 60 * 60 // seconds a push service keeps an undelivered message
 	// Push services accept about 4 KiB of ciphertext; the texts are cut so
@@ -67,6 +69,9 @@ type pushSubscription struct {
 	// see. Empty for a subscription from before there were users, which was
 	// the owner's.
 	User string `json:"user,omitempty"`
+	// Login is the login session that sent it last, hashed: which browser
+	// this is (dropOthers).
+	Login string `json:"login,omitempty"`
 	// Close says that the service worker there knows pushPayload.Close. An
 	// older one would show such a push as an empty notification.
 	Close bool `json:"close,omitempty"`
@@ -101,6 +106,9 @@ type pusher struct {
 	client     webpush.HTTPClient
 	// allowInsecureEndpoint lets tests use an httptest server.
 	allowInsecureEndpoint bool
+
+	// subMu makes counting the subscriptions and adding one a single step.
+	subMu sync.Mutex
 
 	mu        sync.Mutex
 	lastState map[string]core.SessionState
@@ -209,8 +217,7 @@ func newPushClient() *http.Client {
 			if err != nil {
 				return err
 			}
-			a := ap.Addr().Unmap()
-			if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
+			if a := ap.Addr(); !publicAddr(a) {
 				return fmt.Errorf("push endpoint resolves to non-public address %s", a)
 			}
 			return nil
@@ -231,6 +238,37 @@ func newPushClient() *http.Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+var (
+	// nat64 addresses stand for the IPv4 address in their last four bytes.
+	nat64 = netip.MustParsePrefix("64:ff9b::/96")
+	// notPublic is what netip counts as ordinary addresses.
+	notPublic = []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.0/10"),  // carriers' NAT, and the machines of a Tailscale network
+		netip.MustParsePrefix("0.0.0.0/8"),      // this machine, on some systems
+		netip.MustParsePrefix("192.0.0.0/24"),   // protocol assignments
+		netip.MustParsePrefix("198.18.0.0/15"),  // test networks
+		netip.MustParsePrefix("240.0.0.0/4"),    // reserved
+		netip.MustParsePrefix("64:ff9b:1::/48"), // a network's own NAT64
+		netip.MustParsePrefix("2002::/16"),      // 6to4, which holds any IPv4 address
+		netip.MustParsePrefix("2001::/32"),      // Teredo, the same
+		netip.MustParsePrefix("fec0::/10"),      // site-local, from before fc00::/7
+	}
+)
+
+func publicAddr(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	if nat64.Contains(a) {
+		// Not refused as such: on a network with IPv6 only, the push services
+		// themselves are reached like this.
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
+		return false
+	}
+	return !slices.ContainsFunc(notPublic, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // ----------------------------------------------------------------- handlers
@@ -286,22 +324,40 @@ func (p *pusher) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := subKey(sub.Endpoint)
+	sess := loginSession(r)
+	p.subMu.Lock()
+	defer p.subMu.Unlock()
+	// Under the lock that dropOthers takes after ending the logins, so that a
+	// request that was let in before cannot put the subscription back.
+	if !p.s.auth.lives(r.Context(), sess) {
+		httpError(w, http.StatusUnauthorized, "login required")
+		return
+	}
 	all, err := p.s.deps.Store.KVList(r.Context(), nsPushSubs)
 	if err != nil {
 		p.s.writeErr(w, r, err)
 		return
 	}
-	old, exists := all[key]
-	if !exists && len(all) >= maxPushSubscriptions {
+	sub.CreatedAt = p.s.now()
+	sub.User, sub.Login = sess.user.ID, sess.hash
+	mine, known := 0, false
+	for k, raw := range all {
+		var old pushSubscription
+		if json.Unmarshal(raw, &old) != nil || old.User != sub.User {
+			continue
+		}
+		mine++
+		// The console repeats its subscription at every start.
+		if k == key {
+			known = true
+			if !old.CreatedAt.IsZero() {
+				sub.CreatedAt = old.CreatedAt
+			}
+		}
+	}
+	if !known && mine >= maxPushSubscriptions {
 		httpError(w, http.StatusConflict, "too many push subscriptions; unsubscribe a device first")
 		return
-	}
-	sub.CreatedAt = p.s.now()
-	sub.User = currentUser(r).ID
-	// The console repeats its subscription at every start.
-	var before pushSubscription
-	if exists && json.Unmarshal(old, &before) == nil && before.User == sub.User && !before.CreatedAt.IsZero() {
-		sub.CreatedAt = before.CreatedAt
 	}
 	b, _ := json.Marshal(sub)
 	if err := p.s.deps.Store.KVPut(r.Context(), nsPushSubs, key, b); err != nil {
@@ -327,6 +383,29 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, empty)
+}
+
+// dropOthers ends the notifications to a user's browsers, except the one with
+// the login session keep. One whose record is older than its login is dropped
+// too, and is back as soon as its console says so again.
+func (p *pusher) dropOthers(ctx context.Context, userID, keep string) error {
+	p.subMu.Lock()
+	defer p.subMu.Unlock()
+	all, err := p.s.deps.Store.KVList(ctx, nsPushSubs)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for key, raw := range all {
+		var sub pushSubscription
+		if json.Unmarshal(raw, &sub) != nil || sub.User != userID || sub.Login == keep {
+			continue
+		}
+		if err := p.s.deps.Store.KVDelete(ctx, nsPushSubs, key); err != nil && !errors.Is(err, core.ErrNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ----------------------------------------------------------------- notifier

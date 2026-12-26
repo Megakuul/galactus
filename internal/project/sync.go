@@ -24,6 +24,7 @@ package project
 // an agent that deletes object files by hand only damages its own checkout.
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/megakuul/galactus/internal/agentfile"
 )
 
 // SyncResult is what SyncCheckout did, for the agent.
@@ -120,7 +123,9 @@ func (s *Service) SyncCheckout(ctx context.Context, projectID, sessionID string)
 	if sessionTip != "" {
 		haves = append(haves, sessionTip)
 	}
-	if old := readRef(root, trackRef, format); old != "" {
+	if old, err := readRef(root, trackRef, format); err != nil {
+		return res, err
+	} else if old != "" {
 		if known, _ := s.revParse(ctx, repo, old); known != "" {
 			haves = append(haves, known)
 		}
@@ -168,7 +173,10 @@ func checkLooseRefs(root *os.Root) error {
 	if _, err := root.Lstat(".git/reftable"); err == nil {
 		return errors.New("the session checkout uses reftable ref storage, which sync does not support")
 	}
-	cfg, _ := readRootFile(root, ".git/config")
+	cfg, err := readRootFile(root, ".git/config", maxGitConfig)
+	if agentfile.Planted(err) {
+		return err
+	}
 	if strings.Contains(strings.ToLower(cfg), "refstorage") {
 		return errors.New("the session checkout sets extensions.refStorage, which sync does not support")
 	}
@@ -177,25 +185,53 @@ func checkLooseRefs(root *os.Root) error {
 
 // readRef reads a ref from the checkout's files: the loose ref, else
 // packed-refs. It returns "" when absent or not a plain object ID of the
-// project's format.
-func readRef(root *os.Root, name string, format objectFormat) string {
-	isHex := format.isOID
-	if c, err := readRootFile(root, ".git/"+name); err == nil && c != "" {
-		if sha := strings.TrimSpace(c); isHex(sha) {
-			return sha
-		}
-		return ""
+// project's format. A file that is there and cannot be a ref is an error: a
+// session whose branch seems to be missing would count as one without work,
+// and its checkout would be deleted.
+func readRef(root *os.Root, name string, format objectFormat) (string, error) {
+	c, err := readRootFile(root, ".git/"+name, maxRefFile)
+	if agentfile.Planted(err) {
+		return "", err
 	}
-	packed, err := readRootFile(root, ".git/packed-refs")
+	if err == nil && c != "" {
+		if sha := strings.TrimSpace(c); format.isOID(sha) {
+			return sha, nil
+		}
+		return "", nil
+	}
+	found := ""
+	err = eachPackedRef(root, format, func(ref, sha string) bool {
+		if ref == name {
+			found = sha
+		}
+		return found == ""
+	})
+	return found, err
+}
+
+// eachPackedRef calls yield for the refs in packed-refs until it returns
+// false. The file can be large, so it is never in memory as a whole.
+func eachPackedRef(root *os.Root, format objectFormat, yield func(name, sha string) bool) error {
+	f, err := agentfile.OpenMax(root, ".git/packed-refs", maxPackedRefs)
 	if err != nil {
-		return ""
+		if agentfile.Planted(err) {
+			return err
+		}
+		return nil // none, or a link out of the checkout
 	}
-	for _, line := range strings.Split(packed, "\n") {
-		if sha, ref, ok := strings.Cut(strings.TrimSpace(line), " "); ok && ref == name && isHex(sha) {
-			return sha
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, maxRefFile)
+	for sc.Scan() {
+		sha, name, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
+		if ok && format.isOID(sha) && !yield(name, sha) {
+			return nil
 		}
 	}
-	return ""
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("the checkout's packed-refs cannot be read: %w", err)
+	}
+	return nil
 }
 
 // writeLooseRef points name at sha in the checkout. The loose file wins over
@@ -206,7 +242,7 @@ func writeLooseRef(root *os.Root, name, sha string) error {
 		return err
 	}
 	tmp := path.Join(path.Dir(p), ".galactus-"+path.Base(p)+".tmp")
-	if err := root.WriteFile(tmp, []byte(sha+"\n"), 0o644); err != nil {
+	if err := agentfile.Write(root, tmp, []byte(sha+"\n"), 0o644); err != nil {
 		return err
 	}
 	if fi, err := root.Lstat(p); err == nil && fi.IsDir() {
@@ -269,10 +305,10 @@ func (s *Service) sendObjects(ctx context.Context, repo string, format objectFor
 		return nil // the same pack is already there
 	}
 	// The pack first: git only looks at packs that have an index.
-	if err := copyIntoRoot(root, packPath, dst+".pack"); err != nil {
+	if err := copyIntoRoot(root, packPath, dst+".pack", 0o444); err != nil {
 		return err
 	}
-	return copyIntoRoot(root, idxPath, dst+".idx")
+	return copyIntoRoot(root, idxPath, dst+".idx", 0o444)
 }
 
 // packObjectCount reads the object count from a pack header.
@@ -294,7 +330,7 @@ func packObjectCount(p string) (uint32, error) {
 
 // copyIntoRoot writes src to dst inside root under a temporary name and
 // renames it into place.
-func copyIntoRoot(root *os.Root, src, dst string) error {
+func copyIntoRoot(root *os.Root, src, dst string, perm os.FileMode) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -302,7 +338,7 @@ func copyIntoRoot(root *os.Root, src, dst string) error {
 	defer in.Close()
 	tmp := path.Join(path.Dir(dst), ".galactus-"+path.Base(dst)+".tmp")
 	root.Remove(tmp)
-	out, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444)
+	out, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}

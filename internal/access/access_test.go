@@ -326,3 +326,47 @@ func TestInviteAskedAgain(t *testing.T) {
 		t.Error("the lost link still works")
 	}
 }
+
+func TestRoleBelow(t *testing.T) {
+	order := []Role{RoleAdmin, RoleMaintainer, RoleMember, RoleGuest}
+	for i, a := range order {
+		for j, b := range order {
+			if got := a.Below(b); got != (i > j) {
+				t.Errorf("%s below %s: %v", a, b, got)
+			}
+		}
+	}
+}
+
+// Whoever holds connections open has to hear of every change, and to find it
+// made already.
+func TestOnShares(t *testing.T) {
+	ctx := context.Background()
+	s := New(&memKV{})
+	ada, bob := mustUser(t, s, "Ada", RoleAdmin), mustUser(t, s, "Bob", RoleMember)
+	calls := 0
+	var seen Level
+	s.OnShares(func() {
+		calls++
+		seen = s.Level(ctx, bob, Project, "p1")
+	})
+	step := func(name string, want Level, err error) {
+		t.Helper()
+		if err != nil || calls != 1 || seen != want {
+			t.Errorf("%s: %d calls, level %v, want %v (%v)", name, calls, seen, want, err)
+		}
+		calls = 0
+	}
+	step("owner", Manage, s.SetOwner(ctx, Project, "p1", bob.ID))
+	step("another owner", None, s.SetOwner(ctx, Project, "p1", ada.ID))
+	step("shared", Use, s.SetGrants(ctx, Project, "p1", map[string]Level{bob.ID: Use}))
+	step("not shared", None, s.SetGrants(ctx, Project, "p1", nil))
+	// Nobody hears of the state in between.
+	step("owner again", Manage, s.SetOwner(ctx, Project, "p1", bob.ID))
+	step("handed over for a share", Read, s.SetShare(ctx, Project, "p1", &ada.ID, map[string]Level{bob.ID: Read}))
+	step("forgotten", None, s.Forget(ctx, Project, "p1"))
+	step("owner", Manage, s.SetOwner(ctx, Project, "p1", bob.ID))
+	if err := s.RemoveUser(ctx, bob.ID, ada.ID); err != nil || calls != 1 {
+		t.Errorf("removal of a user: %d calls, %v", calls, err)
+	}
+}

@@ -54,15 +54,18 @@ type ticket struct {
 	// another one, which the ticket does not open.
 	project string
 	login   string
+	// user is whose login it is, for Withdraw.
+	user    string
 	expires time.Time
 }
 
 type liveConn struct {
 	preview string
-	// project and an empty login are those of a request to a public project.
 	project string
-	login   string
-	cancel  context.CancelFunc
+	// login and user are empty for a request to a public project.
+	login  string
+	user   string
+	cancel context.CancelFunc
 }
 
 func randomSecret() (string, error) {
@@ -103,10 +106,11 @@ func put(m map[string]ticket, key string, t ticket, max int, now time.Time) {
 
 // OpenURL returns the address that logs the browser of the given login
 // session in to one preview. login identifies the login session on the UI
-// origin (an opaque, non-empty string; RevokeLogin takes the same value).
+// origin (an opaque, non-empty string; RevokeLogin takes the same value),
+// and ctx acts for its user (core.WithActor), whom Withdraw asks about.
 // The caller must have authenticated that session; the URL must only be
 // handed to its browser, as a redirect.
-func (s *Service) OpenURL(_ context.Context, previewID, login string) (string, error) {
+func (s *Service) OpenURL(ctx context.Context, previewID, login string) (string, error) {
 	if login == "" {
 		return "", invalid("a login session is required")
 	}
@@ -120,7 +124,7 @@ func (s *Service) OpenURL(_ context.Context, previewID, login string) (string, e
 	}
 	now := s.now()
 	s.mu.Lock()
-	put(s.tokens, hashSecret(tok), ticket{preview: previewID, project: p.ProjectID, login: login, expires: now.Add(tokenTTL)}, maxTokens, now)
+	put(s.tokens, hashSecret(tok), ticket{preview: previewID, project: p.ProjectID, login: login, user: core.Actor(ctx), expires: now.Add(tokenTTL)}, maxTokens, now)
 	s.mu.Unlock()
 	return p.URL + authPath + "?t=" + tok, nil
 }
@@ -146,6 +150,53 @@ func (s *Service) RevokeLogin(login string) {
 	var cancels []context.CancelFunc
 	for k, c := range s.live {
 		if c.login == login {
+			cancels = append(cancels, c.cancel)
+			delete(s.live, k)
+		}
+	}
+	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+// Withdraw ends what was handed to users who may not see a preview any more:
+// pending tokens, cookies and open connections. internal/api calls it when
+// access may have shrunk, and may answers for the state after that. Everybody
+// else keeps theirs.
+func (s *Service) Withdraw(may func(userID string, p core.Preview) bool) {
+	type holding struct{ user, preview, project string }
+	held := map[holding]bool{} // whether it is lost
+	s.mu.RLock()
+	for _, m := range []map[string]ticket{s.tokens, s.grants} {
+		for _, t := range m {
+			held[holding{t.user, t.preview, t.project}] = false
+		}
+	}
+	for _, c := range s.live {
+		if c.login != "" {
+			held[holding{c.user, c.preview, c.project}] = false
+		}
+	}
+	s.mu.RUnlock()
+	// Asked without the lock: the answer may need the store.
+	for h := range held {
+		// A name that passed to another project opens nothing for h anyway.
+		if p, ok := s.lookup(h.preview); ok && p.ProjectID == h.project {
+			held[h] = !may(h.user, p)
+		}
+	}
+	s.mu.Lock()
+	for _, m := range []map[string]ticket{s.tokens, s.grants} {
+		for k, t := range m {
+			if held[holding{t.user, t.preview, t.project}] {
+				delete(m, k)
+			}
+		}
+	}
+	var cancels []context.CancelFunc
+	for k, c := range s.live {
+		if c.login != "" && held[holding{c.user, c.preview, c.project}] {
 			cancels = append(cancels, c.cancel)
 			delete(s.live, k)
 		}
@@ -182,42 +233,35 @@ func (s *Service) sweep() {
 	}
 }
 
-// redeem takes a token out of circulation and reports whether it opens the
-// preview. Every token can be presented once, whether or not it fits.
-func (s *Service) redeem(tok string, p core.Preview) (ticket, bool) {
+// redeem exchanges a token for the cookie of the preview. Every token can be
+// presented once, whether or not it fits.
+//
+// Both happen under one lock: whoever withdraws access finds the token or the
+// grant, never neither.
+func (s *Service) redeem(w http.ResponseWriter, tok string, p core.Preview) bool {
 	if len(tok) != 43 {
-		return ticket{}, false
+		return false
 	}
+	value, err := randomSecret()
+	if err != nil {
+		return false
+	}
+	now := s.now()
+	_, app := s.appNamed(p.ID)
 	key := hashSecret(tok)
 	s.mu.Lock()
 	t, ok := s.tokens[key]
 	delete(s.tokens, key)
-	s.mu.Unlock()
-	if !ok || t.preview != p.ID || t.project != p.ProjectID || !s.now().Before(t.expires) {
-		return ticket{}, false
-	}
-	return t, true
-}
-
-// grant creates the cookie for a redeemed token.
-func (s *Service) grant(w http.ResponseWriter, t ticket) error {
-	value, err := randomSecret()
-	if err != nil {
-		return err
-	}
-	now := s.now()
-	g := ticket{preview: t.preview, project: t.project, login: t.login, expires: now.Add(grantTTL)}
-	_, app := s.appNamed(t.preview)
-	s.mu.Lock()
-	// The preview may have been deleted between redeem and here.
-	_, exists := s.previews[t.preview]
-	exists = exists || app
-	if exists {
-		put(s.grants, hashSecret(value), g, maxGrants, now)
+	// The preview may have been deleted since the request came in.
+	_, exists := s.previews[p.ID]
+	ok = ok && (exists || app) && t.preview == p.ID && t.project == p.ProjectID && now.Before(t.expires)
+	if ok {
+		t.expires = now.Add(grantTTL)
+		put(s.grants, hashSecret(value), t, maxGrants, now)
 	}
 	s.mu.Unlock()
-	if !exists {
-		return fmt.Errorf("preview %q: %w", t.preview, core.ErrNotFound)
+	if !ok {
+		return false
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:  s.cookieName,
@@ -231,7 +275,7 @@ func (s *Service) grant(w http.ResponseWriter, t ticket) error {
 		Secure:   s.secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-	return nil
+	return true
 }
 
 // authorize returns the grant a request carries for the preview, if any. The
@@ -275,7 +319,7 @@ func (s *Service) attach(ctx context.Context, key string, g ticket) (context.Con
 	ctx, cancel := context.WithDeadline(ctx, g.expires)
 	s.liveSeq++
 	id := s.liveSeq
-	s.live[id] = liveConn{preview: g.preview, login: g.login, cancel: cancel}
+	s.live[id] = liveConn{preview: g.preview, project: g.project, login: g.login, user: g.user, cancel: cancel}
 	s.mu.Unlock()
 	return ctx, func() {
 		s.mu.Lock()

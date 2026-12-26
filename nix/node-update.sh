@@ -4,6 +4,7 @@
 #
 #   FLAKE ATTRIBUTE INPUT REPOSITORY   the machine's configuration
 #   NODE_USER HELPER STATUS            the node, and its status file
+#   CHECK_USER                         who asks for the release: nobody else's user
 #   STATE CURRENT_SYSTEM POSTPONE_MINUTES HEALTH_SECONDS
 
 mkdir -p "$STATE"
@@ -19,7 +20,10 @@ connected() {
 
 # The installed helper is asked, because it holds the keys: it answers only
 # with a release whose signature is good. The revision is what is signed.
-release=$(runuser -u "$NODE_USER" -- "$HELPER" update --json --state-dir "$(dirname "$STATUS")")
+# Not as the node's user: jobs without isolation are that user too, and could
+# change what this process says. It needs nothing of the node, so it gets an
+# empty state directory.
+release=$(runuser -u "$CHECK_USER" -- "$HELPER" update --json --state-dir /var/empty)
 if [ "$(jq -r .newer <<<"$release")" != true ]; then exit 0; fi
 commit=$(jq -r .commit <<<"$release")
 version=$(jq -r .version <<<"$release")

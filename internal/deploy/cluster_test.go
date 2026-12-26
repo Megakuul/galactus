@@ -848,8 +848,11 @@ esac
 echo "$*" >> '`+calls+`'
 [ ! -e '`+dir+`/fail' ]
 `)
-	stub("nix", `while [ "$1" != --out-link ]; do shift; done; ln -sfn /nix/store/`+strings.Repeat("a", 32)+`-web "$2"`)
-	stub("readlink", `echo /nix/store/`+strings.Repeat("a", 32)+`-web`)
+	stub("nix", `echo "nix is run as root" >&2; exit 1`)
+	stub("systemd-run", `echo "$*" > '`+dir+`/build'; tar -t -f - > '`+dir+`/source'; cat '`+dir+`/built'`)
+	stub("readlink", `echo the same kernel`)
+	stub("nix-store", `ln -sfn "$2" "$4"`)
+	stub("sync", `echo "$*" >> '`+dir+`/synced'`)
 	stub("curl", "printf 404")
 	stub("journalctl", "echo it said this")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -937,12 +940,12 @@ echo "$*" >> '`+calls+`'
 		if got := took(); got != "daemon-reload\n" {
 			t.Errorf("late %v:\n%s", late, got)
 		}
-		if b, _ := os.ReadFile(dropin); strings.Contains(string(b), "ExecStartPre=+/bin/sh "+w.rem.cluster.base+"/wait.sh") != late {
+		if b, _ := os.ReadFile(dropin); strings.Contains(string(b), "\nExecStartPre=-/bin/sh -c \"") != late || strings.Contains(string(b), "=+") {
 			t.Errorf("late %v: %q", late, b)
 		}
 	}
 	os.Remove(filepath.Join(dir, "galactus-cluster-told"))
-	wait := exec.Command("sh", filepath.Join(w.rem.cluster.base, "wait.sh"))
+	wait := exec.Command("sh", "-c", lateWait(dir+toldFile))
 	if err := wait.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1078,8 +1081,32 @@ echo "$*" >> '`+calls+`'
 	}
 
 	commit := strings.Repeat("c", 40)
-	if p, err := w.rem.clusterBuild(ctx, tg, "one", commit, "/src", "web", io.Discard); err != nil || !strings.HasSuffix(p, "-web") {
+	src := filepath.Join(dir, "src")
+	os.Mkdir(src, 0o700)
+	os.WriteFile(filepath.Join(src, "flake.nix"), nil, 0o600)
+	built := func(s string) { os.WriteFile(filepath.Join(dir, "built"), []byte(s+"\n"), 0o600) }
+	built("/nix/store/" + strings.Repeat("a", 32) + "-web")
+	if p, err := w.rem.clusterBuild(withMark(ctx, "dep1"), tg, "one", commit, src, "web", io.Discard); err != nil || !strings.HasSuffix(p, "-web") {
 		t.Errorf("build: %q %v", p, err)
+	}
+	// Not as root, without a view of what is root's, and stoppable.
+	args, _ := os.ReadFile(filepath.Join(dir, "build"))
+	for _, want := range []string{"DynamicUser=yes", "InaccessiblePaths=-" + w.rem.cluster.base + " -" + w.rem.base + " ", "-E " + markVar + "=dep1 "} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("the build lacks %q:\n%s", want, args)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "synced")); err != nil {
+		t.Error("a power cut would leave the build broken")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "source")); !strings.Contains(string(b), "flake.nix") {
+		t.Errorf("the source did not arrive: %q", b)
+	}
+	for _, bad := range []string{"", "/tmp/out", "/nix/store/x; id"} {
+		built(bad)
+		if p, err := w.rem.clusterBuild(ctx, tg, "bad", commit, src, "web", io.Discard); err == nil {
+			t.Errorf("%q counts as a build: %q", bad, p)
+		}
 	}
 	root := filepath.Join(w.rem.cluster.base, "roots", "one", commit)
 	w.rem.clusterTidy(ctx, tg, "one", commit)

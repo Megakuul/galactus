@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/usageprobe"
 )
@@ -635,7 +636,7 @@ func readHandover(dir string) string {
 	if fi, err := root.Lstat(handoverFile); err != nil || !fi.Mode().IsRegular() {
 		return ""
 	}
-	f, err := root.Open(handoverFile)
+	f, _, err := agentfile.Open(root, handoverFile)
 	if err != nil {
 		return ""
 	}

@@ -694,7 +694,7 @@ func TestNixDevelop(t *testing.T) {
 			}
 			// How long the environment itself takes, without the job around it.
 			cache := filepath.Join(filepath.Dir(tree), "home", ".cache", "galactus-nix-env")
-			script, shell := nixEnvCached(cache, nixEnvKey(r.nix, tree, tree, files))
+			script, shell := nixEnvCached(cache, ".", nixEnvKey(r.nix, tree, tree, files))
 			if shell == "" {
 				t.Fatal("no cached environment after two runs")
 			}

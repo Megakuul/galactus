@@ -28,7 +28,7 @@ func eventually(t *testing.T, ok func() bool) {
 func (h *harness) credential(accountID string) string {
 	h.t.Helper()
 	a := h.account(accountID)
-	return filepath.Join(a.ConfigDir, mustAdapter(h.t, a.Provider).(agent.LoginFile).CredentialFile())
+	return filepath.Join(a.ConfigDir, mustAdapter(h.t, a.Provider).(agent.PrivateConfig).CredentialFile())
 }
 
 // expiring gives an account a login whose access token expires in d.

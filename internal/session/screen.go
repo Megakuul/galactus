@@ -507,9 +507,6 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 	defer os.RemoveAll(base)
 	r := &run{m: m, id: "guard", adapter: info.adapter, account: account, bin: info.bin,
 		dir: filepath.Join(base, "work"), base: base, configDir: filepath.Join(base, "config"), stopped: m.stop}
-	if _, private := r.adapter.(agent.PrivateConfig); !private {
-		r.configDir = account.ConfigDir
-	}
 	as := agent.Session{
 		Bin: r.bin, WorkDir: r.dir, ConfigDir: r.configDir,
 		InstallDir: filepath.Join(base, "ro"), StateDir: filepath.Join(base, "state"),
@@ -523,9 +520,6 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 		}
 	}
 	if err := agent.LinkHome(r.adapter, as, home); err != nil {
-		return answered{}, err
-	}
-	if err := r.bindPrivateDirs(""); err != nil {
 		return answered{}, err
 	}
 	if len(pics) > 0 {
@@ -560,7 +554,6 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 		Env:     append(append(m.baseEnv(false), cmd.Env...), testAgentEnv...),
 		WorkDir: r.dir, ReadOnly: true, ConfigDir: r.configDir, Home: home,
 		RW: []string{as.StateDir}, RO: []string{as.InstallDir},
-		Binds:  r.binds,
 		Egress: r.egress.spec(),
 	}
 	for _, cand := range []string{r.bin, evalSymlinks(r.bin)} {

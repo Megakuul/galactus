@@ -113,11 +113,8 @@ type run struct {
 	dir     string
 	base    string // <data>/sessions/<id>
 	// configDir is the CLI's config directory for this session: private to
-	// it where the adapter can work that way (config.go), else the account's.
-	configDir string // changes with the account, under mu
-	// binds are mounted over directories of the account (bindPrivateDirs);
-	// under mu like configDir.
-	binds []sandbox.Bind
+	// it (config.go).
+	configDir string
 	// leave is the account the next turn moves to, away from a long usage
 	// limit; under mu.
 	leave core.Picked
@@ -302,11 +299,8 @@ func (r *run) activate(ctx context.Context) error {
 	if err := m.disks.Mkdir(r.base); err != nil {
 		return err
 	}
-	if err := r.prepareConfig(); err != nil {
+	if err := r.prepareConfig(s.AgentRef); err != nil {
 		return fmt.Errorf("the session's %s config directory: %w", s.Agent, err)
-	}
-	if err := r.bindPrivateDirs(s.AgentRef); err != nil {
-		return err
 	}
 	r.syncCredentials()
 	if err := r.applyPolicy(ctx); err != nil {

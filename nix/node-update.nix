@@ -96,6 +96,12 @@ in
           message = "galactus.machine.autoUpdate already updates this machine as a whole; services.galactus-node.autoUpdate is for other machines.";
         }
       ];
+      users.users.galactus-node-update = {
+        isSystemUser = true;
+        group = "galactus-node-update";
+        description = "Looks for new versions of the Galactus node helper";
+      };
+      users.groups.galactus-node-update = { };
       systemd.services.galactus-node-update = {
         description = "Update the Galactus node helper";
         after = [ "network-online.target" ];
@@ -106,6 +112,7 @@ in
           INPUT = cfg.input;
           REPOSITORY = cfg.repository;
           NODE_USER = user;
+          CHECK_USER = "galactus-node-update";
           HELPER = lib.getExe node.package;
           STATUS = "${home}/.local/state/galactus-node/status.json";
           STATE = "/var/lib/galactus-node-update";

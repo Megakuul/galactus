@@ -128,7 +128,7 @@ dir = "/internal/accounts"
 require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
 [package."github.com/megakuul/galactus/internal/agent"]
 dir = "/internal/agent"
-require = ["github.com/megakuul/galactus/internal/core"]
+require = ["github.com/megakuul/galactus/internal/agentfile", "github.com/megakuul/galactus/internal/core"]
 [package."github.com/megakuul/galactus/internal/agent/fakecli"]
 dir = "/internal/agent/fakecli"
 require = []
@@ -141,6 +141,9 @@ require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/ga
 [package."github.com/megakuul/galactus/internal/agentapi/wire"]
 dir = "/internal/agentapi/wire"
 require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/agentfile"]
+dir = "/internal/agentfile"
+require = []
 [package."github.com/megakuul/galactus/internal/api"]
 dir = "/internal/api"
 require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploysetup", "github.com/megakuul/galactus/internal/guard", "github.com/megakuul/galactus/internal/proto"]
@@ -242,7 +245,7 @@ dir = "/internal/preview"
 require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/project"]
 dir = "/internal/project"
-require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/filetext", "github.com/megakuul/galactus/internal/storage"]
+require = ["github.com/megakuul/galactus/internal/agentfile", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/filetext", "github.com/megakuul/galactus/internal/storage"]
 [package."github.com/megakuul/galactus/internal/proto"]
 dir = "/internal/proto"
 require = []
@@ -257,7 +260,7 @@ dir = "/internal/screencast"
 require = []
 [package."github.com/megakuul/galactus/internal/session"]
 dir = "/internal/session"
-require = ["github.com/megakuul/galactus/internal/agent", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/filetext", "github.com/megakuul/galactus/internal/rmtree", "github.com/megakuul/galactus/internal/sandbox", "github.com/megakuul/galactus/internal/storage", "github.com/megakuul/galactus/internal/usageprobe"]
+require = ["github.com/megakuul/galactus/internal/agent", "github.com/megakuul/galactus/internal/agentfile", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/filetext", "github.com/megakuul/galactus/internal/rmtree", "github.com/megakuul/galactus/internal/sandbox", "github.com/megakuul/galactus/internal/storage", "github.com/megakuul/galactus/internal/usageprobe"]
 [package."github.com/megakuul/galactus/internal/settings"]
 dir = "/internal/settings"
 require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]

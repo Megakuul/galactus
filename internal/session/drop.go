@@ -68,8 +68,8 @@ func (m *Manager) DropProject(ctx context.Context, projectID, dir string) error 
 		if err != nil || a.ConfigDir == "" {
 			continue
 		}
-		if pd, ok := adapter.(agent.PrivateDirs); ok {
-			errs = append(errs, agent.ForgetConversations(pd, a.ConfigDir, refs, marks))
+		if oc, ok := adapter.(agent.OldConversations); ok {
+			errs = append(errs, agent.ForgetConversations(oc, a.ConfigDir, refs, marks))
 		}
 	}
 	return errors.Join(errs...)

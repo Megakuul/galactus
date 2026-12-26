@@ -42,14 +42,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -93,16 +94,13 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	} else if err != nil {
 		return "", err
 	}
-	src, err := root.OpenRoot(".git/objects")
-	if err != nil {
-		return "", fmt.Errorf("session objects: %w", err)
-	}
-	defer src.Close()
+	// Not through a Root of its own: opening one blocks on a FIFO.
+	const src = ".git/objects"
 	dst := filepath.Join(snap, "objects")
 
-	top, err := readDirNames(src, ".")
+	top, err := agentfile.Names(root, src, maxDirEntries)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("session objects: %w", err)
 	}
 	// Packs last: git in the session may be repacking, and an object that is
 	// gone as a file by then is in a pack.
@@ -110,7 +108,7 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	for _, d := range top {
 		switch {
 		case len(d) == 2 && isHexStr(d):
-			names, err := readDirNames(src, d)
+			names, err := agentfile.Names(root, src+"/"+d, maxDirEntries)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return "", err
 			}
@@ -118,14 +116,14 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 			for _, n := range names {
 				if len(n) == format.hexLen()-2 && isHexStr(n) {
 					keep[n] = true
-					if err := copyObjectFile(src, d+"/"+n, filepath.Join(dst, d, n), false); err != nil {
+					if err := copyObjectFile(ctx, root, src+"/"+d+"/"+n, filepath.Join(dst, d, n), false); err != nil {
 						return "", err
 					}
 				}
 			}
 			pruneExcept(filepath.Join(dst, d), keep)
 		case d == "pack":
-			names, err := readDirNames(src, "pack")
+			names, err := agentfile.Names(root, src+"/pack", maxDirEntries)
 			if err != nil {
 				return "", err
 			}
@@ -136,10 +134,10 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 					continue
 				}
 				// The pack before its index: git ignores a pack without one.
-				if err := copyObjectFile(src, "pack/"+base+".pack", filepath.Join(dst, "pack", base+".pack"), true); err != nil {
+				if err := copyObjectFile(ctx, root, src+"/pack/"+base+".pack", filepath.Join(dst, "pack", base+".pack"), true); err != nil {
 					return "", err
 				}
-				if err := copyObjectFile(src, "pack/"+base+".idx", filepath.Join(dst, "pack", base+".idx"), true); err != nil {
+				if err := copyObjectFile(ctx, root, src+"/pack/"+base+".idx", filepath.Join(dst, "pack", base+".idx"), true); err != nil {
 					return "", err
 				}
 				keep[base+".pack"], keep[base+".idx"] = true, true
@@ -150,20 +148,11 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	return snap, nil
 }
 
-func readDirNames(r *os.Root, name string) ([]string, error) {
-	f, err := r.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return f.Readdirnames(-1)
-}
-
 // copyObjectFile copies one regular file out of the checkout unless the
 // snapshot has it already (same size for packs, whose names are their
 // checksum; loose objects are named by their hash). A missing source (git
 // in the session repacked meanwhile) is skipped.
-func copyObjectFile(src *os.Root, name, dst string, sizeCheck bool) error {
+func copyObjectFile(ctx context.Context, src *os.Root, name, dst string, sizeCheck bool) error {
 	fi, err := src.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -177,7 +166,7 @@ func copyObjectFile(src *os.Root, name, dst string, sizeCheck bool) error {
 	if have, err := os.Lstat(dst); err == nil && (!sizeCheck || have.Size() == fi.Size()) {
 		return nil
 	}
-	in, err := src.Open(name)
+	in, fi, err := agentfile.Open(src, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -185,8 +174,8 @@ func copyObjectFile(src *os.Root, name, dst string, sizeCheck bool) error {
 		return err
 	}
 	defer in.Close()
-	if st, err := in.Stat(); err != nil || !st.Mode().IsRegular() {
-		return err
+	if agentfile.Hollow(in, fi) {
+		return fmt.Errorf("%s is not something git wrote: it is almost empty and claims to have %d MiB", name, fi.Size()>>20)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
@@ -196,7 +185,7 @@ func copyObjectFile(src *os.Root, name, dst string, sizeCheck bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
+	err = agentfile.Copy(ctx, out, in, fi.Size())
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -259,38 +248,96 @@ func (s *Service) sessionRefs(ctx context.Context, p core.Project, dir string) (
 		return nil, err
 	}
 	isHex := format.isOID
-	readRef := func(root *os.Root, name string) string { return readRef(root, name, format) }
 	refs := map[string]string{}
-	if packed, err := readRootFile(root, ".git/packed-refs"); err == nil {
-		for _, line := range strings.Split(packed, "\n") {
-			sha, name, ok := strings.Cut(strings.TrimSpace(line), " ")
-			if ok && isHex(sha) && (strings.HasPrefix(name, "refs/heads/") || name == "refs/stash") {
-				refs[name] = sha
-			}
+	err = eachPackedRef(root, format, func(name, sha string) bool {
+		if strings.HasPrefix(name, "refs/heads/") || name == "refs/stash" {
+			refs[name] = sha
 		}
-	}
-	_ = fs.WalkDir(root.FS(), ".git/refs/heads", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
-			return nil
-		}
-		if c, err := readRootFile(root, p); err == nil && isHex(strings.TrimSpace(c)) {
-			refs[strings.TrimPrefix(p, ".git/")] = strings.TrimSpace(c)
-		}
-		return nil
+		return len(refs) <= maxBranches
 	})
-	if sha := readRef(root, "refs/stash"); sha != "" {
+	if err != nil {
+		return nil, err
+	}
+	if err := looseRefs(ctx, root, format, "refs/heads", refs); err != nil {
+		return nil, err
+	}
+	if len(refs) > maxBranches {
+		return nil, errTooManyBranches
+	}
+	if sha, err := readRef(root, "refs/stash", format); err != nil {
+		return nil, err
+	} else if sha != "" {
 		refs["refs/stash"] = sha
 	}
-	head, _ := readRootFile(root, ".git/HEAD")
+	head, err := readRootFile(root, ".git/HEAD", maxRefFile)
+	if agentfile.Planted(err) {
+		return nil, err
+	}
 	head = strings.TrimSpace(head)
 	if target, ok := strings.CutPrefix(head, "ref: "); ok {
-		if sha := readRef(root, path.Clean(target)); sha != "" && strings.HasPrefix(target, "refs/") {
+		sha, err := readRef(root, path.Clean(target), format)
+		if err != nil {
+			return nil, err
+		}
+		if sha != "" && strings.HasPrefix(target, "refs/") {
 			refs["HEAD"] = sha
 		}
 	} else if isHex(head) {
 		refs["HEAD"] = head
 	}
 	return refs, nil
+}
+
+var errTooManyBranches = fmt.Errorf("the session checkout has more than %d branches: %w", maxBranches, agentfile.ErrTooLarge)
+
+// looseRefs adds the refs below dir that have a file of their own.
+func looseRefs(ctx context.Context, root *os.Root, format objectFormat, dir string, refs map[string]string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Git's own refs stay far below this; directories in directories without
+	// end do not.
+	if len(dir) > 4096 {
+		return fmt.Errorf("the session checkout has a branch with a name of more than 4096 bytes: %w", agentfile.ErrTooLarge)
+	}
+	fi, err := root.Lstat(".git/" + dir)
+	if err != nil || !fi.IsDir() {
+		if err == nil && fi.Mode()&fs.ModeSymlink == 0 {
+			return fmt.Errorf("%s should be a directory: %w", dir, agentfile.ErrNotRegular)
+		}
+		return nil
+	}
+	names, err := agentfile.Names(root, ".git/"+dir, maxBranches)
+	if err != nil {
+		if agentfile.Planted(err) {
+			return err
+		}
+		return nil // gone meanwhile
+	}
+	for _, n := range names {
+		name := dir + "/" + n
+		fi, err := root.Lstat(".git/" + name)
+		switch {
+		case err != nil || fi.Mode()&fs.ModeSymlink != 0:
+			continue
+		case fi.IsDir():
+			if err := looseRefs(ctx, root, format, name, refs); err != nil {
+				return err
+			}
+			continue
+		}
+		c, err := readRootFile(root, ".git/"+name, maxRefFile)
+		if agentfile.Planted(err) {
+			return err
+		}
+		if sha := strings.TrimSpace(c); err == nil && format.isOID(sha) {
+			refs[name] = sha
+			if len(refs) > maxBranches {
+				return errTooManyBranches
+			}
+		}
+	}
+	return nil
 }
 
 // sessionHasBranch reports whether the checkout has the branch.
@@ -307,7 +354,8 @@ func (s *Service) sessionHasBranch(ctx context.Context, p core.Project, dir, bra
 	if err := checkCloneFormat(root, format); err != nil {
 		return false, err
 	}
-	return readRef(root, "refs/heads/"+branch, format) != "", nil
+	sha, err := readRef(root, "refs/heads/"+branch, format)
+	return sha != "", err
 }
 
 // collect copies the session branch from the checkout into repo.git and
@@ -316,6 +364,8 @@ func (s *Service) sessionHasBranch(ctx context.Context, p core.Project, dir, bra
 // Every caller (Push, OpenPR, release, ResolveCommit, SyncCheckout) goes
 // through here.
 func (s *Service) collect(ctx context.Context, p core.Project, dir, branch string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, collectTimeout)
+	defer cancel()
 	format, err := s.objectFormat(ctx, p)
 	if err != nil {
 		return "", err
@@ -329,19 +379,21 @@ func (s *Service) collect(ctx context.Context, p core.Project, dir, branch strin
 		return "", err
 	}
 	ref := "refs/heads/" + branch
-	sha := readRef(root, ref, format)
-	if sha == "" {
-		return "", nil
+	sha, err := readRef(root, ref, format)
+	if err != nil || sha == "" {
+		return "", err
 	}
 	snap, err := s.snapshot(ctx, p, root, dir)
 	if err != nil {
 		return "", fmt.Errorf("collect %s from session: %w", branch, err)
 	}
-	if _, err := s.git(ctx, snap, "update-ref", "refs/heads/session", sha); err != nil {
+	// The objects are the agent's: a small one can unpack to any size.
+	opts := gitOpts{memory: viewMemory, waitDelay: 5 * time.Second}
+	if _, err := s.gitWith(ctx, snap, opts, "update-ref", "refs/heads/session", sha); err != nil {
 		return "", fmt.Errorf("collect %s from session: the branch points at %s, which the checkout's own objects do not contain", branch, shortSHA(sha))
 	}
 	repo := s.repoDir(p)
-	if _, err := s.git(ctx, repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", snap, "+refs/heads/session:"+ref); err != nil {
+	if _, err := s.gitWith(ctx, repo, opts, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", snap, "+refs/heads/session:"+ref); err != nil {
 		return "", fmt.Errorf("collect %s from session: %w", branch, err)
 	}
 	return s.revParse(ctx, repo, ref)

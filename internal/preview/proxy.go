@@ -219,12 +219,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, p core.Previe
 		fail(w, http.StatusForbidden, "the preview login must be opened as a page")
 		return
 	}
-	t, ok := s.redeem(r.URL.Query().Get("t"), p)
-	if !ok {
-		s.expired(w, p.ID)
-		return
-	}
-	if err := s.grant(w, t); err != nil {
+	if !s.redeem(w, r.URL.Query().Get("t"), p) {
 		s.expired(w, p.ID)
 		return
 	}

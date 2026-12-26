@@ -73,8 +73,9 @@ type Deps struct {
 	Server core.ServerMonitor
 	// Previews backs /previews. When the value also has the methods of
 	// *preview.Service that are not part of core.Previews (OpenURL,
-	// RevokeLogin, HostAllowed), /previews/{id}/open and /internal/tls-check
-	// work and a logout ends the user's preview logins. Pass the
+	// RevokeLogin, Withdraw, HostAllowed), /previews/{id}/open and
+	// /internal/tls-check work, and a logout or less access ends the user's
+	// preview logins. Pass the
 	// *preview.Service itself, not a wrapper.
 	Previews core.Previews
 
@@ -184,6 +185,7 @@ type Deps struct {
 type previewGate interface {
 	OpenURL(ctx context.Context, previewID, login string) (string, error)
 	RevokeLogin(login string)
+	Withdraw(may func(userID string, p core.Preview) bool)
 	HostAllowed(host string) bool
 }
 
@@ -216,6 +218,10 @@ type Server struct {
 	// access answers who may do what (access.go).
 	access *access.Service
 	guard  *guard.Service
+	// roles makes comparing a user's role before and after a change one step.
+	roles sync.Mutex
+	// reads are the GET requests being answered (withdraw.go).
+	reads openReads
 	// sessionProjects remembers the project of each session, see
 	// sessionProject.
 	sessionProjects sync.Map
@@ -284,7 +290,7 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 	s.deploySetup = &deploysetup.Setup{Deployments: deps.Deployments, Sessions: deps.Sessions}
 	s.gate, _ = deps.Previews.(previewGate)
 	if deps.Previews != nil && s.gate == nil {
-		log.Warn("api: Previews does not provide OpenURL, RevokeLogin and HostAllowed; previews can be listed but not opened")
+		log.Warn("api: Previews does not provide OpenURL, RevokeLogin, Withdraw and HostAllowed; previews can be listed but not opened")
 	}
 	s.uiCSP = s.buildUICSP()
 	if !s.secure && !isLoopbackHost(u.Hostname()) {
@@ -309,6 +315,7 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 	// somebody gets a token right, then one every half minute.
 	s.integ.limit = newIntegLimiter(s.now)
 	s.routes()
+	s.access.OnShares(s.withdraw)
 
 	s.auth.start()
 	s.push.start()

@@ -87,6 +87,11 @@ func (r *answerRecorder) Write(b []byte) (int, error) {
 // guarded lets through who a rule allows.
 func (s *Server) guarded(may rule, fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			var done func()
+			r, done = s.reads.add(r, may)
+			defer done()
+		}
 		if err := may(s, r, currentUser(r)); err != nil {
 			s.writeErr(w, r, err)
 			return

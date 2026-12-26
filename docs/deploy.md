@@ -189,6 +189,9 @@ nix eval .#nixosConfigurations.galactus.config.system.build.toplevel.drvPath
     private and link-local addresses are out of reach.
   - `allowlist`: as `open`, but only the hosts of the outbound allowlist
     plus `sandbox.egressAllow` are reachable, through a local proxy.
+  - In both, the addresses behind `publicUrl` and `nodeUrl` are closed too, and port 25
+    to every server. Behind a shared proxy such as Cloudflare's those addresses also
+    belong to other sites, which sessions then cannot reach.
   - `shared`: **insecure opt-out for development.** Sessions share the
     host's network and reach every loopback service on the control plane,
     including galactusd's listener, where they can forge

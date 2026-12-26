@@ -79,6 +79,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -336,7 +337,7 @@ func (s *Service) WriteInstructions(ctx context.Context, projectID, dir string, 
 	}
 	defer root.Close()
 
-	existing, err := readRootFile(root, name)
+	existing, err := readRootFile(root, name, maxInstructions)
 	if err != nil {
 		return err
 	}
@@ -364,7 +365,7 @@ func (s *Service) WriteInstructions(ctx context.Context, projectID, dir string, 
 		if other == name {
 			continue
 		}
-		if c, err := readRootFile(root, other); err == nil && strings.TrimSpace(stripGenerated(c)) != "" {
+		if c, err := readRootFile(root, other, maxInstructions); err == nil && strings.TrimSpace(stripGenerated(c)) != "" {
 			d.OtherFiles = append(d.OtherFiles, other)
 		}
 	}
@@ -381,7 +382,7 @@ func (s *Service) WriteInstructions(ctx context.Context, projectID, dir string, 
 	b.WriteString(markerEnd + "\n")
 	b.WriteString(projectPart)
 
-	if err := root.WriteFile(name, []byte(b.String()), 0o644); err != nil {
+	if err := agentfile.Write(root, name, []byte(b.String()), 0o644); err != nil {
 		return err
 	}
 	if view == nil {
@@ -399,9 +400,24 @@ func (s *Service) WriteInstructions(ctx context.Context, projectID, dir string, 
 	return view.refreshEntry(ctx, name, staged)
 }
 
+// The most that is read of each kind of file in a checkout. Real ones are far
+// smaller; a larger one fails the operation on that one session.
+const (
+	maxRefFile      = 64 << 10 // HEAD, or one loose ref
+	maxGitConfig    = 8 << 20  // some thousand branches with their upstreams
+	maxExclude      = 1 << 20
+	maxInstructions = 8 << 20
+	maxPackedRefs   = 512 << 20 // read line by line; some million refs
+	maxIndex        = 2 << 30   // copied, never in memory; over ten million files
+	// maxBranches bounds what is kept of the refs, and maxDirEntries what is
+	// kept of one directory.
+	maxBranches   = 100_000
+	maxDirEntries = 1 << 20
+)
+
 // readRootFile returns "" for a missing file.
-func readRootFile(root *os.Root, name string) (string, error) {
-	b, err := root.ReadFile(name)
+func readRootFile(root *os.Root, name string, limit int64) (string, error) {
+	b, err := agentfile.Read(root, name, limit)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -416,7 +432,7 @@ func isRealDir(root *os.Root, name string) bool {
 // readBranch reads the checked-out branch from .git/HEAD without running git
 // in the session's repository.
 func readBranch(root *os.Root) string {
-	head, err := readRootFile(root, ".git/HEAD")
+	head, err := readRootFile(root, ".git/HEAD", maxRefFile)
 	if err != nil {
 		return "(unknown)"
 	}
@@ -455,6 +471,27 @@ type viewOpts struct {
 	// exclude copies the checkout's .git/info/exclude (patterns only) and
 	// excludes generated-only instruction files.
 	exclude bool
+}
+
+// copyIndex copies the checkout's index, if it has one, to dst.
+func copyIndex(ctx context.Context, root *os.Root, dst string) error {
+	in, err := agentfile.OpenMax(root, ".git/index", maxIndex)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	err = agentfile.Copy(ctx, out, in, maxIndex)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func (s *Service) openIndexView(ctx context.Context, p core.Project, root *os.Root, dir string) (*indexView, error) {
@@ -501,12 +538,12 @@ func (s *Service) openView(ctx context.Context, p core.Project, root *os.Root, d
 		"[filter %q]\n\tclean = %q\n", filterName, s.filterClean)
 	var exclude strings.Builder
 	if o.exclude {
-		if b, err := readRootFile(root, ".git/info/exclude"); err == nil && len(b) < 1<<20 {
+		if b, err := readRootFile(root, ".git/info/exclude", maxExclude); err == nil {
 			exclude.WriteString(b)
 			exclude.WriteString("\n")
 		}
 		for _, f := range allInstructionFiles {
-			if c, err := readRootFile(root, f); err == nil && c != "" && strings.TrimSpace(stripGenerated(c)) == "" {
+			if c, err := readRootFile(root, f, maxInstructions); err == nil && c != "" && strings.TrimSpace(stripGenerated(c)) == "" {
 				exclude.WriteString("/" + f + "\n")
 			}
 		}
@@ -529,17 +566,10 @@ func (s *Service) openView(ctx context.Context, p core.Project, root *os.Root, d
 			return nil, err
 		}
 	}
-	idx, err := root.ReadFile(".git/index")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	index := filepath.Join(tmp, "index")
+	if err := copyIndex(ctx, root, index); err != nil {
 		os.RemoveAll(tmp)
 		return nil, err
-	}
-	index := filepath.Join(tmp, "index")
-	if idx != nil {
-		if err := os.WriteFile(index, idx, 0o600); err != nil {
-			os.RemoveAll(tmp)
-			return nil, err
-		}
 	}
 	env := []string{
 		"GIT_DIR=" + gitDir,
@@ -557,7 +587,12 @@ func (s *Service) openView(ctx context.Context, p core.Project, root *os.Root, d
 }
 
 func (v *indexView) git(ctx context.Context, args ...string) (string, error) {
-	return v.s.gitWith(ctx, v.dir, gitOpts{env: v.env}, args...)
+	return v.gitWith(ctx, nil, args...)
+}
+
+func (v *indexView) gitWith(ctx context.Context, stdin []byte, args ...string) (string, error) {
+	out, err := v.gitBytes(ctx, stdin, args...)
+	return strings.TrimRight(string(out), "\n"), err
 }
 
 func (v *indexView) close() { os.RemoveAll(v.tmp) }
@@ -568,14 +603,7 @@ func (v *indexView) commit() error {
 	if _, err := v.root.Lstat(".git/index.lock"); err == nil {
 		return nil
 	}
-	b, err := os.ReadFile(filepath.Join(v.tmp, "index"))
-	if err != nil {
-		return err
-	}
-	if err := v.root.WriteFile(".git/index.galactus", b, 0o644); err != nil {
-		return err
-	}
-	return v.root.Rename(".git/index.galactus", ".git/index")
+	return copyIntoRoot(v.root, filepath.Join(v.tmp, "index"), ".git/index", 0o644)
 }
 
 // indexEntry returns the blob ID of a tracked file, "" if untracked.
@@ -604,11 +632,11 @@ func (v *indexView) refreshEntry(ctx context.Context, name, staged string) error
 	}
 	// The content comes through os.Root, so a symlink swapped in after the
 	// Lstat cannot make git read a file outside the checkout.
-	content, err := v.root.ReadFile(name)
+	content, err := agentfile.Read(v.root, name, maxInstructions)
 	if err != nil {
 		return err
 	}
-	clean, err := v.s.gitWith(ctx, v.dir, gitOpts{env: v.env, stdin: content}, "hash-object", "--path="+name, "--stdin")
+	clean, err := v.gitWith(ctx, content, "hash-object", "--path="+name, "--stdin")
 	if err != nil {
 		return err
 	}
@@ -622,11 +650,11 @@ func (v *indexView) refreshEntry(ctx context.Context, name, staged string) error
 }
 
 func ensureLine(root *os.Root, name, line string) error {
-	cur, err := readRootFile(root, name)
+	cur, err := readRootFile(root, name, maxExclude)
 	if err != nil {
 		return err
 	}
-	for _, l := range strings.Split(cur, "\n") {
+	for l := range strings.SplitSeq(cur, "\n") {
 		if strings.TrimSpace(l) == line {
 			return nil
 		}
@@ -637,14 +665,14 @@ func ensureLine(root *os.Root, name, line string) error {
 	if cur != "" && !strings.HasSuffix(cur, "\n") {
 		cur += "\n"
 	}
-	return root.WriteFile(name, []byte(cur+line+"\n"), 0o644)
+	return agentfile.Write(root, name, []byte(cur+line+"\n"), 0o644)
 }
 
 // ensureFilter (re)defines the clean filter in the checkout's .git/config,
 // replacing an earlier definition so the command stays current. It edits
 // the file as text so that no git process runs in the session's repo.
 func ensureFilter(root *os.Root, clean string) error {
-	cur, err := readRootFile(root, ".git/config")
+	cur, err := readRootFile(root, ".git/config", maxGitConfig)
 	if err != nil {
 		return err
 	}
@@ -655,7 +683,7 @@ func ensureFilter(root *os.Root, clean string) error {
 	}
 	var b strings.Builder
 	skip := false
-	for _, line := range strings.SplitAfter(cur, "\n") {
+	for line := range strings.SplitAfterSeq(cur, "\n") {
 		t := strings.TrimSpace(line)
 		if strings.HasPrefix(t, "[") {
 			skip = t == header
@@ -668,7 +696,7 @@ func ensureFilter(root *os.Root, clean string) error {
 	if out != "" && !strings.HasSuffix(out, "\n") {
 		out += "\n"
 	}
-	return root.WriteFile(".git/config", []byte(out+section), 0o644)
+	return agentfile.Write(root, ".git/config", []byte(out+section), 0o644)
 }
 
 // ------------------------------------------------------------ global config

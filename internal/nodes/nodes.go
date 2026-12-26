@@ -111,6 +111,10 @@ type Service struct {
 	// of serveSeq; the scheduler's round-robin reads it.
 	served   map[string]uint64
 	serveSeq uint64
+
+	hsmu       sync.Mutex
+	handshakes map[string][]*handshake // by node, oldest first; see awaitHello
+
 	// treeSize is how many bytes the last manifest of a workspace listed.
 	treeSize map[string]int64
 	// detailDirty holds the jobs whose Detail changed without having been
@@ -211,6 +215,8 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 		jobs:    map[string]*job{},
 		recent:  map[string]*job{},
 		served:  map[string]uint64{},
+
+		handshakes: map[string][]*handshake{},
 
 		detailDirty: map[*job]struct{}{},
 	}

@@ -423,8 +423,8 @@ func (a *App) build() error {
 		Machines:    a.Deployments,
 		Clusters:    a.Deployments,
 		Server:      a.Host,
-		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
-		// HostAllowed on it, which a wrapper would hide.
+		// The *preview.Service itself: api asserts OpenURL, RevokeLogin,
+		// Withdraw and HostAllowed on it, which a wrapper would hide.
 		Previews: a.Previews,
 		CheckoutStatus: func(ctx context.Context, projectID, checkoutID string) (any, error) {
 			return a.Projects.CheckoutStatus(ctx, projectID, checkoutID)

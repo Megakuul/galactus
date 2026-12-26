@@ -171,7 +171,8 @@ only; storage keys without a right against a real S3 (the messages are tested).
   console tests, and the sandbox tests inside a session on the server, where
   bubblewrap works (built on a machine with `go test -c`, fetched, and run with
   `GIT_CONFIG_GLOBAL=/dev/null`). Skipped: a session's Nix store on a disk of its
-  own, the limits and the Nix daemon in the sandbox, which this place lacks.
+  own, the limits and the Nix daemon in the sandbox, which this place lacks
+  (the store and the daemon: `checks.vm-nix-store`, since 2026-12-26).
 - **Failover of services with data** (D142): against fake servers, and on 2026-12-26 with
   virtual servers (`checks.cluster`, all 15 parts): one service waited for the user, one
   started elsewhere from its backup. Not on the real cluster.
@@ -1380,7 +1381,7 @@ Finished and committed:
   overloaded provider was not seen.
   Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
   commit signing on the control plane): the sandboxed parts of `TestStartWithFiles`
-  and `TestProjectChatReadsSessions`, `TestAntigravityPrivateDirs`,
+  and `TestProjectChatReadsSessions`, `TestAntigravityOldSession`,
   `TestSharedNixStore`, `TestSharedGoCaches`, `TestRealSandbox`,
   `TestSandboxedSession`, `TestEgressAllowlist`, `TestSessionNetworkModes`,
   `TestConfigIsolation`, and `TestNixStoreOnDisk` (too little room). The judge's own
@@ -1390,8 +1391,7 @@ Finished and committed:
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
 Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
-repositories are not judged; the
-Antigravity judge uses the account's own settings directory; deployments a
+repositories are not judged; deployments a
 blocked user started go on and their nodes stay enrolled.
 
 Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
@@ -1432,8 +1432,62 @@ for a bare `go test`. `internal/agentapi`
 `internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 
-The review of 2026-12-21 is not published. Its critical and high findings are
-fixed and were looked at again on 2026-12-25.
+The review of 2026-12-21 is not published. Its findings were attacked again on
+2026-12-26: see "The security reviews: what was run".
+
+### The security reviews: what was run (2026-12-26)
+
+The attacks are tests that stay in the repository. Nothing was tried on the
+live server, on `hetzer` or on the owner's machines outside of a job.
+
+| Finding of 2026-12-21 | Attacked with | Result |
+|---|---|---|
+| C1 workspace sync of `galactus run` | a hostile repository (12 ways to have a program run), links, swapped parent directories, paths that lead out | nothing ran, nothing was read outside |
+| H1 services on the host | loopback, private and link-local addresses from inside a real bubblewrap session, by name and by number | refused |
+| H2 one account directory | a session that looks for the settings and conversations of other sessions, for Claude, Codex, Gemini and Antigravity (`TestConfigIsolation`) | refused. Antigravity's settings were shared until this review |
+| H3 pictures of any machine | screenshots without the consent of the machine's owner | refused |
+| M1 git in a checkout | hooks, filters, configuration and refs an agent planted | nothing ran in the control plane |
+| M2 the Nix store | another session's store, in real bubblewrap | not reachable |
+| M2 the Nix daemon | `checks.vm-nix-store`, a virtual machine with the real nix: sessions that write to their project's store, delete from it, switch off Nix's sandbox and look for the machine's daemon | refused; that daemon is seen only when switched on |
+
+The second review read what the first had not. How its fixes were tried:
+
+- **Antigravity's settings and login, one copy for each session:** `TestConfigIsolation`,
+  `TestAntigravityOldSession` (a session from before goes on with its conversation),
+  `TestAccountDirectoryLinks` (an account directory in which an agent replaced
+  directories by links: nothing is read, written or deleted behind them), and the real agy 1.6.2,
+  logged out. **Not run:** signing in to Antigravity in the console, and a real
+  account's session across the hour after which its access is renewed.
+- **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
+- **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
+  the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
+  commit ac397b11. The first takes about 26 minutes there and longer on the laptop, so it does not fit
+  into a check of a session, which ends after 30.
+- **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
+  tries to read a file of root through an input of its flake, and to listen on every port. It
+  got the file's name and "Permission denied", and its own port only. The same
+  test found that a server which loses power seconds after a deployment kept
+  empty files as a finished build; they are now on the disk before a build counts.
+- **Machines:** `vm-isolation` and `vm-bubblewrap` with real podman and bubblewrap; the
+  race for the flake's copy also against the code before, where it succeeded.
+- **Sessions:** FIFOs and files that claim a terabyte in place of everything the control
+  plane reads in a checkout or a session's settings, in real bubblewrap where it matters.
+  The same in place of what a machine's helper keeps in a synced tree, where the code before
+  waited for ever or ran out of memory.
+- **Logins and users:** a role or a share that is taken away while a stream, a terminal or a
+  push subscription is open.
+- **The list of allowed sites (R6.2)** was not switched on. Measured against it: 13 of 14
+  documentation sites and 30 of 38 sources of packages and tools would be refused.
+
+Only read, not attacked: passkeys, the GitHub App, Discord, backups, secrets in logs, live
+screens. Not run: the helper's own update on a real machine, Windows beyond
+building it, isolation with a GPU, and an old helper with the new control plane.
+In the sandbox of a session, where bubblewrap runs inside bubblewrap, `TestRestart`,
+`TestManySessions` and `TestFinishedSessionsClose` of `internal/e2e` fail and
+`TestSandboxInterrupt` hangs unless it runs alone, with and without these changes.
+Known to fail at times, before this too: `TestHostileNodeIsBounded` and
+`FuzzNodeMessages` ("job did not end with the service"), `TestStopWaitsForInstall`, `TestUpdate` of the helper on a
+busy machine, and the guard tests of `internal/deploy` when many run at once.
 
 ### Files attached to ideas, Ask and new sessions (D102): what was run
 
@@ -1471,7 +1525,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not tried:** real subscriptions, real Discord, a real machine whose helper
   is updated to know the message, the helper on Windows, the prompt history of
   agy's interactive mode, and how long rewriting a large database takes.
-- **Limit:** with the sandbox disabled, Antigravity still writes into the
+- **Limit:** Antigravity sessions from before 2026-12-24 wrote into the
   account's directory. Deletion removes the project's conversations and logs
   there, but not its entries in the index and the prompt history that all
   conversations of the account share.
@@ -1763,7 +1817,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   account; never by itself then.
 - `TestAntigravitySettings` in real bubblewrap: what a session writes into its settings
   reaches neither the account nor another session, and it keeps it over its turns. That a
-  new login of the account reaches the session is a test on files (`TestPrivateSettings`). The real Antigravity answered with such a copy (`TestRealAside`).
+  new login of the account reaches the session is a test on files (`TestAntigravityOwnLogin`). The real Antigravity answered with such a copy
+  (`TestRealAside`), then mounted over the account's directory; now it is the
+  session's config directory.
 - **Not run:** `galactus imagine --agent codex` in this installation, whose server is the
   released version; a Codex account at its limit for pictures (its wording was never seen); an
   Antigravity conversation on another Google account.

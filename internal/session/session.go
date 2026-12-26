@@ -271,6 +271,7 @@ type Manager struct {
 	disks      *storage.Disks
 	repoMu     sync.Mutex
 	repoScans  map[string]*repoScan // by project, under repoMu
+	own        ownAddrs
 	capacity   *capacity
 
 	stop chan struct{}
@@ -441,8 +442,10 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 				}
 				continue
 			}
-			if meta.Unpushed {
+			if meta.Unpushed && meta.PushStarts < maxPushStarts {
 				m.unpushed = append(m.unpushed, s.ID)
+			} else if meta.Unpushed {
+				m.giveUpPush(ctx, s, meta)
 			}
 		}
 		if s.State == core.SessionRunning || s.State == core.SessionWaiting {
@@ -1238,6 +1241,8 @@ type sessionMeta struct {
 	// Unpushed: an automatic push has not got through and is not given up
 	// (autopush.go).
 	Unpushed bool `json:"unpushed,omitempty"`
+	// PushStarts counts the automatic pushes begun since one last returned.
+	PushStarts int `json:"push_starts,omitempty"`
 	// Reopened: the session was closed and the user wrote to it. Whether its
 	// conversation can still be opened shows at the next turn (reopen.go).
 	Reopened bool `json:"reopened,omitempty"`

@@ -59,7 +59,7 @@ func nixEnvMain(args []string) int {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return fail(125, "lock the environment cache: %v", err)
 	}
-	script, shell := nixEnvCached(dir, key)
+	script, shell := nixEnvCached(dir, ".", key)
 	if shell == "" {
 		profile := filepath.Join(dir, "profile")
 		tmp := filepath.Join(dir, "env.sh.tmp")
@@ -132,17 +132,25 @@ func nixEnvMain(args []string) int {
 }
 
 // nixEnvCached returns the cached script and its shell when the cache holds
-// the environment for key and that environment still exists in the store.
-func nixEnvCached(dir, key string) (script, shell string) {
-	if b, err := os.ReadFile(filepath.Join(dir, "key")); err != nil || strings.TrimSpace(string(b)) != key {
+// the environment for key and that environment still exists in the store. The
+// cache is the directory rel below base; only base is out of the job's hands
+// when the helper asks from outside.
+func nixEnvCached(base, rel, key string) (script, shell string) {
+	root, err := os.OpenRoot(base)
+	if err != nil {
 		return "", ""
 	}
+	defer root.Close()
+	if b, err := readIn(root, filepath.Join(rel, "key"), maxNoteFile); err != nil || strings.TrimSpace(string(b)) != key {
+		return "", ""
+	}
+	dir := filepath.Join(base, rel)
 	// The profile is a GC root, but a store can be wiped behind it.
 	if _, err := os.Stat(filepath.Join(dir, "profile")); err != nil {
 		return "", ""
 	}
 	script = filepath.Join(dir, "env.sh")
-	b, err := os.ReadFile(script)
+	b, err := readIn(root, filepath.Join(rel, "env.sh"), maxEnvFile)
 	if err != nil {
 		return "", ""
 	}

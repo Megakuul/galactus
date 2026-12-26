@@ -72,6 +72,17 @@ let
                 out += " %d" % n
             if self.path == "/cookie":
                 out = str(self.headers.get("Cookie"))
+            if self.path == "/ports":
+                # Those of other projects, now or later.
+                got = []
+                for port in (20777, 29999, 9180, 33333):
+                    with socket.socket() as s:
+                        try:
+                            s.bind(("127.0.0.1", port))
+                            got.append(port)
+                        except OSError:
+                            pass
+                out = repr(got)
             self.send_response(200)
             if self.path == "/cookie":
                 self.send_header("Set-Cookie", "own=1; Path=/; Domain=apps.test; Secure")
@@ -89,6 +100,21 @@ let
           builder = "/tools/sh";
           PATH = "/tools";
           args = [ "-c" "mkdir -p $out/bin; cp ''${./app.py} $out/bin/app; chmod 755 $out/bin/app" ];
+        };
+      };
+    }
+  '';
+  # Its input is what only root may read.
+  thief = pkgs.writeText "flake.nix" ''
+    {
+      inputs.loot = { url = "path:/var/lib/galactus-deploy/projects"; flake = false; };
+      outputs = { self, loot }: {
+        packages.${pkgs.stdenv.hostPlatform.system}.app = derivation {
+          name = "app";
+          system = "${pkgs.stdenv.hostPlatform.system}";
+          builder = "/tools/sh";
+          PATH = "/tools";
+          args = [ "-c" "mkdir -p $out/bin; cp -r ''${loot} $out/loot; cp ''${./app.py} $out/bin/app; chmod 755 $out/bin/app" ];
         };
       };
     }
@@ -360,6 +386,19 @@ pkgs.testers.runNixOSTest {
           m.fail("ls /var/lib/galactus-cluster/secrets/*")
           enter({"APP_KEY": KEY})
           wait_key("m1", KEY)
+
+      with subtest("a project reads nothing of the server and takes no port of another"):
+          # Root could: that is what the build must not be.
+          m1.succeed("mkdir -p /root/thief /var/lib/galactus-deploy/projects; touch /root/thief/app.py; cp ${thief} /root/thief/flake.nix",
+              "nix --extra-experimental-features 'nix-command flakes' build --no-link path:/root/thief#app 2>&1")
+          control.succeed("cp ${thief} /root/demo/flake.nix")
+          commit("v1")
+          said = control.fail(f"{DRV} deploy hetzer 2>&1")
+          assert "Permission denied" in said and "/var/lib/galactus-deploy/projects" in said, said
+          control.succeed("cp ${flake} /root/demo/flake.nix")
+          commit("v1")
+          assert control.succeed(ask("m1")) == f"v1 {where('web')}"
+          assert control.succeed(ask("m1", "/ports")) == "[33333]", control.succeed(ask("m1", "/ports"))
 
       with subtest("the domain of the cluster"):
           web = where("web")
@@ -692,7 +731,7 @@ pkgs.testers.runNixOSTest {
 
           returns(gone)
           control.succeed(f"{DRV} failover hetzer data 5", f"{DRV} backup hetzer")
-          servers[now].wait_until_succeeds(f"grep wait.sh /etc/systemd/system.control/{unit()}.service.d/late.conf", timeout=60)
+          servers[now].wait_until_succeeds(f"grep galactus-cluster-told /etc/systemd/system.control/{unit()}.service.d/late.conf", timeout=60)
           control.succeed("systemctl stop looking")
           servers[now].succeed("sync")
           servers[now].crash()

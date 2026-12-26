@@ -522,6 +522,14 @@ func (a *auth) attach(ctx context.Context, sess *session) (context.Context, func
 	}
 }
 
+// lives reports whether a login session has not been ended since the request
+// was let in. What stays open asks once it is attached: from then on revoke
+// finds it.
+func (a *auth) lives(ctx context.Context, sess *session) bool {
+	_, err := a.s.deps.Store.KVGet(ctx, nsSessions, sess.hash)
+	return err == nil
+}
+
 // revoke ends everything that runs on a login session: streams and terminals
 // of this server, and the preview logins that were handed out to it.
 func (a *auth) revoke(hash string) {
@@ -1209,9 +1217,14 @@ func (a *auth) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	// A passkey is deleted because its device is gone or not trusted any
 	// more. Logins made with it must not outlive it, and since sessions do
 	// not record which passkey made them, every other session of the user
-	// ends.
+	// ends. So do the notifications to every browser but this one: they
+	// need no login, and show questions on a lost device.
 	if err := a.endUserSessions(r.Context(), sess.user.ID, sess.hash); err != nil {
 		a.fail(w, "ending other sessions", err)
+		return
+	}
+	if err := a.s.push.dropOthers(r.Context(), sess.user.ID, sess.hash); err != nil {
+		a.fail(w, "ending the notifications of other devices", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, empty)
@@ -1223,17 +1236,19 @@ func (a *auth) endUserSessions(ctx context.Context, userID, keep string) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for hash, raw := range all {
 		var rec sessionRecord
 		if hash == keep || (json.Unmarshal(raw, &rec) == nil && rec.User != userID) {
 			continue
 		}
 		if err := a.s.deps.Store.KVDelete(ctx, nsSessions, hash); err != nil && !errors.Is(err, core.ErrNotFound) {
-			return err
+			errs = append(errs, err)
 		}
+		// Also when that failed: what is open does not look at the user again.
 		a.revoke(hash)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // deleteUserPasskeys removes every passkey of a user who was removed.

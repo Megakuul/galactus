@@ -2,12 +2,15 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/megakuul/galactus/internal/agentfile"
 )
 
 // PrivateConfig is implemented by adapters whose CLI runs on a config
@@ -22,20 +25,6 @@ import (
 // nothing with the account but the access token of its login. The refresh
 // token, which works only once, stays with the session manager.
 type PrivateConfig interface {
-	LoginFile
-	// SessionCredential is the credential file of a session: the account's
-	// without its refresh token, keeping what else the session's CLI has
-	// stored in its own file (nil if there is none).
-	SessionCredential(account, own []byte) []byte
-	// DueCredential is the login in a form that makes the CLI renew it
-	// before it does anything else, where the file can say that.
-	DueCredential(data []byte) []byte
-}
-
-// LoginFile is implemented by adapters whose CLI keeps the login in one known
-// file. Account checks and login terminals then run on a copy of the account's
-// directory, and only a complete login they leave there replaces the account's.
-type LoginFile interface {
 	// SeedConfig copies the owner's settings from the account's config
 	// directory into a new private one. It copies no conversations and no
 	// credentials.
@@ -50,11 +39,20 @@ type LoginFile interface {
 	// ReadCredential tells what there is to know about a login; what it
 	// cannot read is left zero.
 	ReadCredential(data []byte) Credential
+	// SessionCredential is the credential file of a session: the account's
+	// without its refresh token, keeping what else the session's CLI has
+	// stored in its own file (nil if there is none).
+	SessionCredential(account, own []byte) []byte
+	// DueCredential is the login in a form that makes the CLI renew it
+	// before it does anything else, where the file can say that.
+	DueCredential(data []byte) []byte
 }
 
-// PreviousSuffix ends the name of the backup of a credential file, which lies
-// beside it.
-const PreviousSuffix = ".previous"
+// OpaqueLogin is implemented by a PrivateConfig whose credential file has no
+// documented layout. Its login is told from another by the whole file, a file
+// that a check left without a login does not mean that the provider refused it,
+// and sessions get the login whole and renew their own copy.
+type OpaqueLogin interface{ OpaqueLogin() }
 
 // Credential is what a credential file says about a login.
 type Credential struct {
@@ -79,31 +77,52 @@ const MaxCredentialSize = 256 << 10
 // seedConfig copies the named files and directories from account to
 // private. What does not exist is skipped. Symbolic links are recreated as
 // they are, not followed; anything that is neither file, directory nor link
-// is left out.
+// is left out. Nothing outside of account is read: agents could once write to
+// some accounts' directories, and what they left may still be there.
 func seedConfig(account, private string, names ...string) error {
+	root, err := os.OpenRoot(account)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for _, name := range names {
-		if err := copyTree(filepath.Join(account, name), filepath.Join(private, name)); err != nil {
+		if err := copyTree(root, name, filepath.Join(private, name)); err != nil {
 			return fmt.Errorf("agent: seeding the session's config with %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func copyTree(src, dst string) error {
-	fi, err := os.Lstat(src)
-	if os.IsNotExist(err) {
+const (
+	// maxSeedFile bounds one file, which can claim any size.
+	maxSeedFile = 2 << 30
+	// maxSeedNames bounds one directory, and maxSeedPath how deep they go.
+	maxSeedNames = 1 << 20
+	maxSeedPath  = 4096
+)
+
+// copyTree copies name in root to dst, which nobody else can write to.
+func copyTree(root *os.Root, name, dst string) error {
+	if len(name) > maxSeedPath {
+		return fmt.Errorf("a path of more than %d bytes: %w", maxSeedPath, agentfile.ErrTooLarge)
+	}
+	fi, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		target, err := os.Readlink(src)
+		target, err := root.Readlink(name)
 		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return err
 		}
 		return os.Symlink(target, dst)
@@ -111,25 +130,25 @@ func copyTree(src, dst string) error {
 		if err := os.MkdirAll(dst, 0o700); err != nil {
 			return err
 		}
-		entries, err := os.ReadDir(src)
+		names, err := agentfile.Names(root, name, maxSeedNames)
 		if err != nil {
 			return err
 		}
-		for _, e := range entries {
-			if err := copyTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+		for _, n := range names {
+			if err := copyTree(root, filepath.Join(name, n), filepath.Join(dst, n)); err != nil {
 				return err
 			}
 		}
 		return nil
 	case fi.Mode().IsRegular():
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return err
-		}
-		in, err := os.Open(src)
+		in, fi, err := agentfile.Open(root, name)
 		if err != nil {
 			return err
 		}
 		defer in.Close()
+		if fi.Size() > maxSeedFile {
+			return fmt.Errorf("%s has %d MiB, and at most %d are copied: %w", name, fi.Size()>>20, maxSeedFile>>20, agentfile.ErrTooLarge)
+		}
 		mode := fs.FileMode(0o600)
 		if fi.Mode()&0o100 != 0 {
 			mode = 0o700 // scripts of skills and plugins stay executable
@@ -138,7 +157,7 @@ func copyTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := io.Copy(out, in); err != nil {
+		if _, err := io.Copy(out, io.LimitReader(in, maxSeedFile)); err != nil {
 			out.Close()
 			return err
 		}

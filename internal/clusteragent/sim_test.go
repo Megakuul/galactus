@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -738,8 +739,8 @@ func TestCopy(t *testing.T) {
 		}
 		list := func(dir string) string {
 			var out strings.Builder
-			if err := walk(dir, func(p string, e entry) error {
-				data, _ := os.ReadFile(p)
+			if err := walk(dir, func(root *os.Root, e entry) error {
+				data, _ := root.ReadFile(e.Path)
 				if e.dir() {
 					data = nil
 				}
@@ -755,6 +756,9 @@ func TestCopy(t *testing.T) {
 		}
 	}
 	write("big", big)
+	if runtime.GOOS == "linux" { // others refuse such names
+		write("caf\xe9/men\xfc \xff.txt", []byte("Latin-1"))
+	}
 	write("sub/deep/x", []byte("x"))
 	write("empty", nil)
 	_ = os.Symlink("/etc/passwd", filepath.Join(dir, "link"))

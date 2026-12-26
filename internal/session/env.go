@@ -86,7 +86,6 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 	}
 	r.mu.Lock()
 	gitDir := r.meta.GitDir
-	spec.Binds = r.binds
 	r.mu.Unlock()
 	if gitDir != "" {
 		spec.RW = append(spec.RW, gitDir)

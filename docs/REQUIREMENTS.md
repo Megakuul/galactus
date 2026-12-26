@@ -425,8 +425,8 @@ project.
   user.
 - **Proof:** `ls` of the projects folder in a session shows one project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
-- **Note:** an Antigravity session has its own copy of its account's settings too
-  (D169). Without the sandbox there are no mounts, and they are shared.
+- **Note:** Settings and conversations are each session's own for every agent. What an
+  agent wrote into an Antigravity account's settings before 2026-12-26 is still there.
 
 ### R4.2 Every project on GitHub
 
@@ -571,7 +571,8 @@ project.
 - **Behaves:** Only its own files; public internet through a proxy, no private
   networks; a limit of processors and memory worked out from the machine,
   unless you set another (D139). A list of allowed sites exists and is off,
-  because it would break programs (D24).
+  because it would break programs (D24): of 14 sites with documentation 13 would be
+  refused, of 38 sources of packages and tools 30. Mail (port 25) is closed.
 - **Proof:** A test that eats all memory ends its own session's program, and
   the others go on.
 - **Built:** yes. **Stand-ins:** yes. **For real:** files and network yes, the

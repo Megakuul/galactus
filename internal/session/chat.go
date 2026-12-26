@@ -503,11 +503,8 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return answered{}, err
 	}
-	if err := r.prepareConfig(); err != nil {
+	if err := r.prepareConfig(c.rec.Ref); err != nil {
 		return answered{}, fmt.Errorf("the chat's %s config directory: %w", account.Provider, err)
-	}
-	if err := r.bindPrivateDirs(c.rec.Ref); err != nil {
-		return answered{}, err
 	}
 	transcripts, attached := filepath.Join(base, "sessions"), m.chatFilesDir(c.project.ID, c.user)
 	as := agent.Session{
@@ -578,7 +575,6 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		Home:      home,
 		RW:        []string{as.StateDir},
 		RO:        []string{as.InstallDir, transcripts, attached},
-		Binds:     r.binds,
 		Egress:    r.egress.spec(),
 	}
 	for _, cand := range []string{r.bin, evalSymlinks(r.bin)} {

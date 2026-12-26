@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
-	"github.com/megakuul/galactus/internal/sandbox"
+	"github.com/megakuul/galactus/internal/agentfile"
 )
 
 // The CLI config directory of a session (finding H2 of the security
@@ -37,17 +36,25 @@ var credSync = 5 * time.Second
 // credMu serialises reading and writing credential files.
 var credMu sync.Mutex
 
-// prepareConfig decides where the session's CLI keeps its files and, for a
-// private directory, creates and seeds it on first use.
-func (r *run) prepareConfig() error {
+// prepareConfig makes the directory in which the session's CLI keeps its
+// files, and fills it on first use. ref is the conversation the session goes on
+// with, if any.
+func (r *run) prepareConfig(ref string) error {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
-		// The CLI needs the account's directory as it is (Antigravity: the
-		// sandbox mounts the session's own over it, agent.PrivateDirs).
-		r.configDir = r.account.ConfigDir
-		return os.MkdirAll(r.configDir, 0o700)
+		return fmt.Errorf("%s cannot work on a config directory of the session", r.adapter.Kind())
 	}
 	r.configDir = filepath.Join(r.base, "config")
+	if err := r.seedConfigDir(pc, ref); err != nil {
+		return err
+	}
+	if oc, ok := r.adapter.(agent.OldConversations); ok {
+		return agent.AdoptPrivateDirs(oc, r.base)
+	}
+	return nil
+}
+
+func (r *run) seedConfigDir(pc agent.PrivateConfig, ref string) error {
 	if _, err := os.Stat(r.configDir); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
@@ -64,6 +71,12 @@ func (r *run) prepareConfig() error {
 		os.RemoveAll(tmp)
 		return err
 	}
+	if oc, ok := r.adapter.(agent.OldConversations); ok && ref != "" {
+		if err := agent.AdoptConversation(oc, r.account.ConfigDir, tmp, ref); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+	}
 	return os.Rename(tmp, r.configDir)
 }
 
@@ -72,18 +85,6 @@ func (r *run) prepareConfig() error {
 func (r *run) syncCredentials() {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
-		if lf, ok := r.adapter.(agent.LoginFile); ok {
-			if _, err := r.m.accountCredential(lf, r.acct()); err != nil { // restores a backup
-				r.m.log.Warn("session: reading the account's login", "session", r.id, "err", err)
-			}
-		}
-		if pd, ok := r.adapter.(agent.PrivateDirs); ok && r.m.sb.Enabled() {
-			credMu.Lock()
-			defer credMu.Unlock()
-			if err := agent.SyncPrivateLogin(pd, r.acct().ConfigDir, filepath.Join(r.base, "private")); err != nil {
-				r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
-			}
-		}
 		return
 	}
 	if _, err := r.m.accountCredential(pc, r.acct()); err != nil { // restores a backup
@@ -97,30 +98,6 @@ func (r *run) syncCredentials() {
 	}
 }
 
-// bindPrivateDirs gives the CLI of a provider without private configuration a
-// copy of the account's settings and has it write its conversations below the
-// session's directory (agent.PrivateDirs).
-// ref is the conversation it goes on with, if any. Without a sandbox there
-// are no mounts, and they stay in the account's directory.
-func (r *run) bindPrivateDirs(ref string) error {
-	pd, ok := r.adapter.(agent.PrivateDirs)
-	if !ok || !r.m.sb.Enabled() {
-		return nil
-	}
-	mounts, err := agent.PreparePrivateDirs(pd, r.config(), filepath.Join(r.base, "private"), ref)
-	if err != nil {
-		return fmt.Errorf("the session's own %s directories: %w", r.adapter.Kind(), err)
-	}
-	var binds []sandbox.Bind
-	for _, m := range mounts {
-		binds = append(binds, sandbox.Bind{Source: m[0], Target: m[1]})
-	}
-	r.mu.Lock()
-	r.binds = binds
-	r.mu.Unlock()
-	return nil
-}
-
 type credFile struct {
 	data  []byte
 	valid bool
@@ -130,7 +107,7 @@ type credFile struct {
 // readCredential reads dir/name without leaving dir: the session's
 // directory is written by the agent, which could put a link to another
 // account's credentials where its own file should be.
-func readCredential(pc agent.LoginFile, dir, name string) (credFile, error) {
+func readCredential(pc agent.PrivateConfig, dir, name string) (credFile, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return credFile{}, err
@@ -143,16 +120,13 @@ func readCredential(pc agent.LoginFile, dir, name string) (credFile, error) {
 		}
 		return credFile{}, err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > agent.MaxCredentialSize {
+	if !fi.Mode().IsRegular() {
 		return credFile{found: true}, nil
 	}
-	f, err := root.Open(name)
+	// The agent can swap the file at any moment, and every session waits for
+	// whoever reads it here.
+	data, err := agentfile.Read(root, name, agent.MaxCredentialSize)
 	if err != nil {
-		return credFile{found: true}, nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, agent.MaxCredentialSize+1))
-	if err != nil || len(data) > agent.MaxCredentialSize {
 		return credFile{found: true}, nil
 	}
 	return credFile{data: data, found: true, valid: pc.ValidCredential(data)}, nil
@@ -208,6 +182,15 @@ func syncCredential(pc agent.PrivateConfig, account, private string) error {
 	}
 	if !own.valid {
 		own.data = nil
+	}
+	if _, ok := pc.(agent.OpaqueLogin); ok {
+		// It is the account's until the session's CLI renews it, and again
+		// when the account's has changed.
+		given, err := os.ReadFile(private + givenSuffix)
+		if own.valid && err == nil && string(given) == digest(acc.data) {
+			return nil
+		}
+		return giveLogin(pc, private, acc.data)
 	}
 	want := pc.SessionCredential(acc.data, own.data)
 	if own.valid && pc.ReadCredential(own.data) == pc.ReadCredential(want) {
@@ -276,9 +259,20 @@ func (r *run) writeSkills(skills []SkillFile) error {
 		if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 			return fmt.Errorf("skill %s: %w", f.RelPath, err)
 		}
-		if err := root.WriteFile(name, []byte(f.Content), 0o600); err != nil {
+		if err := agentfile.Write(root, name, []byte(f.Content), 0o600); err != nil {
 			return fmt.Errorf("skill %s: %w", f.RelPath, err)
 		}
 	}
 	return nil
+}
+
+// givenSuffix names the file beside a session's config directory that says
+// which login of the account it was given last. The agent does not see it.
+const givenSuffix = ".login"
+
+func giveLogin(pc agent.PrivateConfig, private string, data []byte) error {
+	if err := writeCredential(private, pc.CredentialFile(), data); err != nil {
+		return err
+	}
+	return os.WriteFile(private+givenSuffix, []byte(digest(data)), 0o600)
 }

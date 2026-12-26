@@ -166,6 +166,7 @@ A subscription with `"close": true` says that its service worker understands
 `close` in the payload: a list of notification tags to take off the screen,
 because their matter is settled (D126). A payload without a `title` only closes.
 Subscribing again with the same endpoint updates the entry and keeps its age.
+Each user can have 10 subscriptions; one more is answered 409.
 
 # Revision 2
 
@@ -432,7 +433,9 @@ accounts (all can be undone or redone from the UI), deleting a closed session.
 - `DELETE /auth/passkeys/{id}`: 404 unknown, 409 for the last one, needs a
   confirmed session. It also **ends every other login session** (and their
   preview logins): sessions do not record which passkey created them, and a
-  passkey is deleted because its device is lost or no longer trusted.
+  passkey is deleted because its device is lost or no longer trusted. The push
+  subscriptions of the user's other browsers end with it; a browser that is
+  still used renews its own at the next start of the console.
 - The client address used for rate limits is the TCP peer. Only with
   `trust_proxy` set in the configuration is it the last `X-Forwarded-For`
   element. galactusd behind a reverse proxy without `trust_proxy` sees every
@@ -626,7 +629,11 @@ What the preview host enforces besides the cookie (of a deployed project that is
 open to everyone, neither the cookie nor the rule about other origins holds):
 
 - The cookie opens one preview. It is tied to the login session: logout,
-  session expiry and deleting a passkey end it, including open WebSockets.
+  session expiry, deleting a passkey and a lower role end it, including open
+  WebSockets. So does losing access to what it shows (a share withdrawn, another
+  owner), for the users who lost it. On a cluster's own domain requests are
+  refused from that moment too, but a WebSocket that is already open there is not
+  asked about again and ends after an hour at most.
   A restart of galactusd ends all preview logins (the browser is sent through
   `open` again).
 - The UI's cookies are never accepted there and never forwarded; neither is
@@ -1347,7 +1354,7 @@ agent something answer 403 for everyone but administrators.
 | Method | Path | Body -> answer |
 |---|---|---|
 | GET | `/users` | -> `[{"id", "name", "role", "disabled", "blocked", "block"?, "created_at", "passkeys"}]`; `passkeys` (a count) and `block` (`{"at", "reason", "report"}`) only for administrators |
-| PATCH | `/users/{id}` | `{"name"?, "role"?, "disabled"?}` -> the user. Re-authentication. 409 for one's own role or disabling, and for the last administrator. Disabling ends the user's logins |
+| PATCH | `/users/{id}` | `{"name"?, "role"?, "disabled"?}` -> the user. Re-authentication. 409 for one's own role or disabling, and for the last administrator. Disabling and a lower role end the user's logins and everything open on them; a higher role ends nothing |
 | DELETE | `/users/{id}` | -> `{}`. Re-authentication. What the user owned goes to the caller; their passkeys and logins are deleted. 409 for oneself and the last administrator |
 | POST | `/users/{id}/unblock` | -> the user. Re-authentication. Closes the reports that blocked them |
 | GET | `/guard/reports` | -> `[GuardReport]`, newest first |
@@ -1358,7 +1365,7 @@ agent something answer 403 for everyone but administrators.
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
 | DELETE | `/invites/{id}` | -> `{}` |
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
-| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
 
 ### The guard
 

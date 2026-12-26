@@ -72,34 +72,44 @@ func (s *Service) setOwnDomains(ctx context.Context, h hold, domains []string) e
 	return nil
 }
 
+// reservedDomain refuses names that Galactus gives out itself, whoever asks for
+// them: a project that takes one would be open to everyone there, although
+// opening an address is an administrator's to do.
+func (s *Service) reservedDomain(d string) error {
+	preview := strings.ToLower(strings.TrimSpace(s.cfg.PreviewDomain))
+	var console string
+	if u, err := url.Parse(s.cfg.PublicURL); err == nil {
+		console = strings.ToLower(u.Hostname())
+	}
+	switch {
+	case preview != "" && (d == preview || strings.HasSuffix(d, "."+preview)):
+		return invalidf("%s is under the preview domain, which leads to Galactus: choose the project's address for that", d)
+	case console != "" && d == console:
+		return invalidf("%s is the address of Galactus itself", d)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.domains {
+		if c != "" && underDomain([]string{d}, c) != "" {
+			return invalidf("names under %s are the addresses of projects: choose %s as the project's address when you deploy", c, d)
+		}
+	}
+	return nil
+}
+
 // wantedDomains checks the domains a deployment asks for. Without any (nil)
 // they are those the project has.
 func (s *Service) wantedDomains(h hold, want []string, svcs []clusterService) ([]string, error) {
 	if want == nil {
 		return s.ownDomainsOf(h), nil
 	}
-	preview := strings.ToLower(strings.TrimSpace(s.cfg.PreviewDomain))
-	var console string
-	if u, err := url.Parse(s.cfg.PublicURL); err == nil {
-		console = strings.ToLower(u.Hostname())
-	}
-	s.mu.Lock()
-	clusters := slices.Collect(maps.Values(s.domains))
-	s.mu.Unlock()
 	out := []string{}
 	for _, d := range want {
-		switch {
-		case !publicHostRE.MatchString(d) || len(d) > 253 || net.ParseIP(d) != nil:
+		if !publicHostRE.MatchString(d) || len(d) > 253 || net.ParseIP(d) != nil {
 			return nil, invalidf("the domain %q must be a full lowercase host name, like app.example.org", d)
-		case preview != "" && (d == preview || strings.HasSuffix(d, "."+preview)):
-			return nil, invalidf("%s is under the preview domain, which leads to Galactus: choose the project's address for that", d)
-		case d == console:
-			return nil, invalidf("%s is the address of Galactus itself", d)
 		}
-		for _, c := range clusters {
-			if underDomain([]string{d}, c) != "" {
-				return nil, invalidf("%s is under %s, the domain of a cluster, where projects have their addresses: choose the project's address for that", d, c)
-			}
+		if err := s.reservedDomain(d); err != nil {
+			return nil, err
 		}
 		for _, v := range svcs {
 			if v.ProjectID != h.projectID && slices.Contains(v.Spec.Domains, d) {

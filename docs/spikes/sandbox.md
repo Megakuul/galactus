@@ -330,7 +330,7 @@ change (session B printed session A's conversation; what B wrote was in the
 account directory for C to load) and passes now.
 
 What a session gets instead (`internal/session/config.go`,
-`agent.PrivateConfig`), for Claude Code, Codex and Gemini CLI:
+`agent.PrivateConfig`):
 
 - `<data>/sessions/<id>/config` as `CLAUDE_CONFIG_DIR` / `CODEX_HOME` /
   `GEMINI_CLI_HOME`, created when the session first runs and kept for its
@@ -344,7 +344,8 @@ What a session gets instead (`internal/session/config.go`,
   and `.claude.json` without its per-project records; for Codex
   `config.toml`, `AGENTS.md`, `prompts/`, `skills/`, `rules/`,
   `hooks.json`; for Gemini `settings.json`, `GEMINI.md`, `extensions/`,
-  `skills/`, `commands/`, `policies/` and two identity files. What a
+  `skills/`, `commands/`, `policies/` and two identity files; for Antigravity
+  `.gemini/config/`, `GEMINI.md`, `settings.json` and `keybindings.json`. What a
   session changes in its copy stays there. A setting the owner changes
   later reaches sessions started after that.
 - The **credential file** (`.credentials.json`, `auth.json`), with the
@@ -353,9 +354,9 @@ What a session gets instead (`internal/session/config.go`,
   account's login ahead of that and writes the new token into the files of
   running sessions. Nothing is ever copied back. galactusd opens the
   session's file without following links out of the session's directory,
-  since the agent can put a link there. Gemini CLI is the exception: its
-  sessions get the whole `.gemini/oauth_creds.json` and renew for
-  themselves, because Google's refresh tokens work more than once.
+  since the agent can put a link there. Gemini CLI and Antigravity are the exception:
+  their sessions get the whole login (`.gemini/oauth_creds.json`,
+  `.gemini/antigravity-cli/antigravity-oauth-token`) and renew for themselves, because Google's refresh tokens work more than once.
 - The file is copied, not bound into the sandbox, because Codex replaces
   `auth.json` by rename: with the file bound from the account directory the
   real Codex 0.177.4 failed with "Device or resource busy".
@@ -363,16 +364,11 @@ What a session gets instead (`internal/session/config.go`,
 Account checks, renewals and login terminals run on copies as well, never on
 the account directory itself (`internal/session/credentials.go`).
 
-**Antigravity is covered by mounts.** agy keeps everything under `$HOME/.gemini`
-and has no variable for another place. The sandbox therefore mounts the session's own
-copy of that directory over the account's (`agent.PrivateDirs`, D169), made once without
-the login and the conversations of others; over it come the session's directories for
-conversations, logs and memories (D106). The login is one plain file,
-`antigravity-cli/antigravity-oauth-token`. It is copied in whole, and again whenever
-the account's changes: as with Gemini CLI, a session renews its own copy, because
-Google's refresh tokens work more than once, and nothing is copied back.
-Account checks and login terminals run on a copy of the directory, as for the others.
-Without the sandbox there are no mounts and everything is shared.
+**Antigravity** has no variable that moves `$HOME/.gemini`, so the home of a
+session links it to the session's config directory. Until 2026-12-26 it led to
+the account's directory, which every session on the account could write to. A
+session from that time takes its conversation from there into its own
+directory (`agent.OldConversations`), and galactusd follows no link in it.
 
 **Residual risk, plainly:**
 
