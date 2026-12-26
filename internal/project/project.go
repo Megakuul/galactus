@@ -308,6 +308,11 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 		return core.Project{}, err
 	}
 
+	standIn, err := checkStandInValue(in.StandIn)
+	if err != nil {
+		return core.Project{}, err
+	}
+
 	isolation := core.Project{Isolated: in.Isolated, Accounts: in.Accounts, DefaultAgent: agent}
 	if err := s.checkIsolation(ctx, &isolation, nil); err != nil {
 		return core.Project{}, err
@@ -340,6 +345,7 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 		Audience:     audience,
 		Delivery:     delivery,
 		AutoPush:     autoPush,
+		StandIn:      standIn,
 		Isolated:     isolation.Isolated,
 		Accounts:     isolation.Accounts,
 	}

@@ -1067,3 +1067,29 @@ providers' servers: Claude Code 2.1.354, Codex 0.179.0, Antigravity 1.6.2
 9. Antigravity: `agy usage --json` (the session manager can now run such a
    command after a turn through `agent.UsageCommand`; the adapter does not
    implement it because the JSON's shape was never seen).
+
+## Codex and Antigravity compared with Claude Code (2026-12-26)
+
+Run with real accounts (ChatGPT Plus, Google), Codex 0.179.0 and Antigravity 1.6.2:
+
+- **Codex branches** [RUN]: `codex exec … fork <thread> -` answers from the thread's history
+  under a new thread ID, `exec resume` goes on with the branch, and the thread's own rollout
+  file stays the same byte for byte. An unknown thread: `thread/fork failed: no rollout found`.
+- **Codex and pictures** [RUN]: a small model does not open a picture named by its path;
+  `--image FILE` works with `exec`, `resume` and `fork`. The CLI also **makes** pictures with
+  its `image_generation` tool and puts them in `$CODEX_HOME/generated_images/<thread>/`. On
+  2026-12-24 it had said that it has none.
+- **Antigravity does not branch** [RUN]: `/fork` and `/btw` are "not available in print mode". Its
+  ACP mode (`agy acp`) has `session/fork`. A picture is read by its path.
+- **Hooks before an edit** [RUN]: Codex, `hooks.PreToolUse` with the matcher
+  `^apply_patch$` and Claude's answer format; Antigravity, `PreToolUse` in `hooks.json` with
+  `write_file|edit_file` and `{"decision":"deny","reason":"…"}`, `{}` to let it pass. Both gave
+  the model the reason, edited nothing, and edited once the brief was filed.
+- **Skills of a session** [RUN]: Antigravity used one in `$HOME/.agents/skills`, which is not
+  below the account's `.gemini`.
+- **Antigravity's login** is one plain file, `~/.gemini/antigravity-cli/antigravity-oauth-token`;
+  its settings are in `~/.gemini/config`.
+- **Terms**, read again: Google's and its forum replies are unchanged. OpenAI's (effective
+  2026-01-01) still forbid getting around rate limits; its documentation describes `codex exec`
+  for scheduled jobs, with an API key as the recommendation and a ChatGPT login allowed on a
+  private machine.

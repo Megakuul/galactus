@@ -20,22 +20,7 @@ import (
 
 // accountName is how an account is called in what the user reads.
 func accountName(a core.Account) string {
-	return fmt.Sprintf("%s account %q", agentName(a.Provider), firstNonEmpty(a.Label, a.ID))
-}
-
-// agentName is the agent's name as people write it.
-func agentName(k core.AgentKind) string {
-	switch k {
-	case core.AgentClaude:
-		return "Claude"
-	case core.AgentCodex:
-		return "Codex"
-	case core.AgentAntigravity:
-		return "Antigravity"
-	case core.AgentGemini:
-		return "Gemini"
-	}
-	return string(k)
+	return fmt.Sprintf("%s account %q", a.Provider.Name(), firstNonEmpty(a.Label, a.ID))
 }
 
 // loginLost marks an account a CLI just refused to work with.
@@ -405,9 +390,9 @@ func (r *run) noLoginText(waits bool) string {
 	if r.staysOnAccount() {
 		text += ", and pictures do not move to another account by themselves"
 	} else if errors.As(err, &none) && !none.Until.IsZero() {
-		text += fmt.Sprintf(", and every other %s account is at its usage limit until %s", agentName(a.Provider), none.Until.Format(time.RFC3339))
+		text += fmt.Sprintf(", and every other %s account is at its usage limit until %s", a.Provider.Name(), none.Until.Format(time.RFC3339))
 	} else if err != nil {
-		text += fmt.Sprintf(", and there is no other %s account that can take over", agentName(a.Provider))
+		text += fmt.Sprintf(", and there is no other %s account that can take over", a.Provider.Name())
 	}
 	text += fmt.Sprintf(". Log in to %q under Accounts", firstNonEmpty(a.Label, a.ID))
 	if waits {

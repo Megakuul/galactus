@@ -32,6 +32,8 @@ type Session struct {
 	WorkDir string
 	// ConfigDir is the account's config/credential home (core.Account.ConfigDir).
 	ConfigDir string
+	// Home is the session's own home directory.
+	Home string
 	// InstallDir is where Install put the session's hook and settings files.
 	// The agent can read but not write it.
 	InstallDir string
@@ -64,7 +66,10 @@ type Session struct {
 	// Sandboxed: the CLI sees the directories above at exactly these paths,
 	// also those that are symbolic links outside of the sandbox.
 	Sandboxed bool
-	// ReadDirs are directories outside WorkDir that a Looker may read.
+	// Images are pictures the prompt names, for a CLI that sees them only when
+	// they come with it (Codex); the others open them by their path.
+	Images []string
+	// ReadDirs are directories outside WorkDir that Look and Aside may read.
 	ReadDirs []string
 }
 
@@ -399,15 +404,14 @@ var now = time.Now
 
 // SkillsDir is implemented by adapters whose CLI reads user-level Agent
 // Skills (<name>/SKILL.md) from a directory inside the session's private
-// config directory. The session manager writes the skills of the project's
+// config directory or its home. The session manager writes the skills of the project's
 // audience profile there, never into the working tree.
 //
 // [RUN] Claude Code 2.1.347 lists a skill in $CLAUDE_CONFIG_DIR/skills in
 // the init event of `claude -p --output-format stream-json`; Codex 0.177.4
 // lists one in $CODEX_HOME/skills in `codex debug prompt-input`.
-// Antigravity is left out on purpose: its only location is
-// $HOME/.gemini/antigravity-cli/skills, and .gemini is a link into the
-// account's directory (HomeLinks), shared by every session of the account.
+// Antigravity 1.6.2 used one in $HOME/.agents/skills, which it reads beside
+// .gemini, the link into the account's directory (HomeLinks).
 type SkillsDir interface {
 	SkillsDir(s Session) string
 }
@@ -416,12 +420,13 @@ type SkillsDir interface {
 // copy that knows everything said so far, is asked something on the side,
 // and leaves the conversation itself as it was.
 type Asider interface {
-	// NewAsideRef returns the conversation ID for a new branch.
+	// NewAsideRef returns the conversation ID for a new branch, "" if the CLI
+	// assigns it and reports it like that of any conversation.
 	NewAsideRef() string
 	// Aside returns the command that puts question to the branch ref and
 	// exits after the answer. first is true for the question that creates
-	// the branch from the conversation s.Ref. The process must not be able
-	// to change the working tree.
+	// the branch from the conversation s.Ref. The caller mounts the working
+	// tree read-only.
 	Aside(s Session, ref string, first bool, question string) (Command, error)
 	// AsideFiles lists what the CLI stored for the branch, for removal.
 	AsideFiles(s Session, ref string) []string

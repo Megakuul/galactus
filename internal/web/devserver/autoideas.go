@@ -2,11 +2,13 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
 )
 
 // The demo's stand-in for internal/autoidea: the same settings and states,
@@ -40,8 +42,8 @@ func (s *server) autoIdeaStatus() core.AutoIdeaStatus {
 			a.State, a.Reason = core.AutoIdeaUnsorted, "it needs a project first"
 		case p == nil || p.Archived:
 			a.State, a.Reason = core.AutoIdeaBlocked, "its project is archived"
-		case p.DefaultAgent == core.AgentAntigravity:
-			a.State, a.Reason = core.AutoIdeaBlocked, "its project uses antigravity, whose provider does not allow automatic background use on personal plans"
+		case !usageprobe.Unattended(p.DefaultAgent) && p.StandIn == core.StandInOff:
+			a.State, a.Reason = core.AutoIdeaBlocked, usageprobe.StandInWhy(p.DefaultAgent)+"; choose who does it instead under “Work that starts by itself” in the project's settings"
 		case rested.After(time.Now()):
 			a.State, a.At = core.AutoIdeaResting, rested
 		case slots <= 0:
@@ -49,6 +51,9 @@ func (s *server) autoIdeaStatus() core.AutoIdeaStatus {
 		default:
 			slots--
 			a.State = core.AutoIdeaNext
+		}
+		if p != nil && !usageprobe.Unattended(p.DefaultAgent) && (a.State == core.AutoIdeaResting || a.State == core.AutoIdeaQueued || a.State == core.AutoIdeaNext) {
+			a.StandIn = fmt.Sprintf("with %s, because %s", usageprobe.Names(usageprobe.StandIns(*p)), usageprobe.StandInWhy(p.DefaultAgent))
 		}
 		out.Ideas = append(out.Ideas, a)
 	}
@@ -67,7 +72,11 @@ func (s *server) startNextIdea(generation int) {
 			if !u.admin() {
 				continue
 			}
-			if ss, err := s.startSession(u, core.StartSession{ProjectID: i.ProjectID, Title: firstLine(i.Text), Prompt: i.Text}); err == nil {
+			agent := core.AgentKind("")
+			if p := s.projects[i.ProjectID]; !usageprobe.Unattended(p.DefaultAgent) {
+				agent = usageprobe.StandIns(*p)[0]
+			}
+			if ss, err := s.startSession(u, core.StartSession{ProjectID: i.ProjectID, Agent: agent, Title: firstLine(i.Text), Prompt: i.Text}); err == nil {
 				i.SessionID, i.Auto = ss.ID, true
 				s.publish(core.TopicIdea, i)
 			}

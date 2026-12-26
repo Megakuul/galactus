@@ -13,6 +13,7 @@ import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
 import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, note, progress, button } from '../../ui/kit.js';
 import { dropZone } from '../../ui/attach.js';
+import { support } from '../../lib/features.js';
 import * as ambience from '../../ui/ambience.js';
 import { screenKeys } from '../../ui/shortcuts.js';
 import { createModel } from './model.js';
@@ -85,7 +86,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   function toggleAside() {
     if (!steers()) return;
     if (!aside) {
-      aside = createAside(id, { onClose: () => asideBtn.setAttribute('aria-pressed', 'false') });
+      aside = createAside(id, { copies: () => support(data.meta.value?.agent_features, model.session.value?.agent, 'side_questions').state === 'yes', onClose: () => asideBtn.setAttribute('aria-pressed', 'false') });
       main.append(aside.el);
     }
     aside.toggle();

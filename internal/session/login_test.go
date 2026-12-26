@@ -371,7 +371,7 @@ func TestAsideLostLogin(t *testing.T) {
 	h.revoke("ta")
 	ask := func() (said, failed string) {
 		t.Helper()
-		if err := h.m.Aside(ctx, s.ID, "", "say:pelican", func(e core.AsideEvent) { said, failed = said+e.Text, failed+e.Error }); err != nil {
+		if err := h.m.Aside(ctx, s.ID, "", "say:pelican", nil, func(e core.AsideEvent) { said, failed = said+e.Text, failed+e.Error }); err != nil {
 			t.Fatal(err)
 		}
 		return said, failed

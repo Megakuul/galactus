@@ -86,6 +86,18 @@ export function attachments({ upload = api.attachments.add, discard = upload ===
   };
 }
 
+/** The files of a question that was just asked, from what the browser still has. */
+export const sentFiles = (list) => (list.length ? h('div', { class: 'msg-files' }, list.map((f) => h('span', { class: 'chip' },
+  f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon('attach'), h('span', { class: 'truncate' }, f.name)))) : null);
+
+/** The server has what take() handed on: its uploads are not needed any more. */
+export function settleFiles(list) {
+  for (const f of list) {
+    if (f.ref) api.attachments.discard(f.ref);
+    if (f.url) URL.revokeObjectURL(f.url);
+  }
+}
+
 /** Lets files be dropped anywhere on el, which gets the class is-drop meanwhile. */
 export function dropZone(el, onfiles) {
   let depth = 0;

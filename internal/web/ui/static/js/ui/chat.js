@@ -12,7 +12,7 @@ import { chatProject } from '../lib/chat.js';
 import { agentLabel, shortCommit } from '../lib/format.js';
 import { iconButton, autoGrow, confirm, select, timeEl, errorBox, skeleton, toastError } from './kit.js';
 import * as ambience from './ambience.js';
-import { attachments, attachedFiles, dropZone } from './attach.js';
+import { attachments, attachedFiles, dropZone, sentFiles, settleFiles } from './attach.js';
 import { answerView, answerDone, questionBubble } from './answer.js';
 
 const STARTERS = ['What is going on right now?', 'What is waiting for me?', 'What was finished last?', 'What is still missing?'];
@@ -32,10 +32,6 @@ export function disposeChat() {
   win?.dispose();
   win = null;
 }
-
-/** The files of a question that was just asked, from what the browser still has. */
-const sentFiles = (list) => (list.length ? h('div', { class: 'msg-files' }, list.map((f) => h('span', { class: 'chip' },
-  f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon('attach'), h('span', { class: 'truncate' }, f.name)))) : null);
 
 function build() {
   const s = scope();
@@ -205,10 +201,7 @@ function build() {
     if (!err) settle(q);
   }
 
-  function settle(q) {
-    for (const f of q.sent) { api.attachments.discard(f.ref); if (f.url) URL.revokeObjectURL(f.url); }
-    q.sent = [];
-  }
+  const settle = (q) => { settleFiles(q.sent); q.sent = []; };
 
   async function clear() {
     const p = data.projects.get(project);

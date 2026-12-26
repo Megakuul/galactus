@@ -35,7 +35,7 @@ type answerReader interface {
 
 // pictureWaiter (Delegates): remembers pictures that are to be made later.
 type pictureWaiter interface {
-	PicturesLater(ctx context.Context, sessionID, dir string, missing []string, until time.Time) (time.Time, error)
+	PicturesLater(ctx context.Context, sessionID, dir string, missing []string, until time.Time) (time.Time, core.PicturesBy, error)
 }
 
 func (ss *session) handlePictures(w http.ResponseWriter, r *http.Request) {
@@ -57,12 +57,12 @@ func (ss *session) handlePictures(w http.ResponseWriter, r *http.Request) {
 	for i, name := range req.Missing {
 		req.Missing[i] = firstWords(name, 60)
 	}
-	at, err := pw.PicturesLater(r.Context(), ss.s.ID, req.Dir, req.Missing, req.Until)
+	at, by, err := pw.PicturesLater(r.Context(), ss.s.ID, req.Dir, req.Missing, req.Until)
 	if err != nil {
 		writeCoreErr(w, err)
 		return
 	}
-	writeJSON(w, wire.PicturesLaterResult{At: at})
+	writeJSON(w, wire.PicturesLaterResult{At: at, By: string(by)})
 }
 
 // SetDelegates enables `galactus delegate`. Call it before sessions start.

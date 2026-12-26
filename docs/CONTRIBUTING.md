@@ -76,6 +76,7 @@ All commands run from the repository root.
 | Vet and test in the Nix sandbox | `nix build -L .#checks.x86_64-linux.go-vet .#checks.x86_64-linux.go-test` | |
 | Real Claude Code | `nix develop -c go test -tags realcli -run TestRealClaude -v ./internal/session/` | the dev shell's `claude`; bubblewrap; no login (a mock API) |
 | Real Antigravity | `GALACTUS_AGY_BIN=$(command -v agy) GALACTUS_AGY_GEMINI_URL=<stand-in> nix develop -c go test -run TestAntigravityRealCLI -v ./internal/agent/` | `agy` and a stand-in for the Gemini API, see `docs/spikes/agent-clis.md` |
+| Side questions with a real account | `GALACTUS_REAL_KIND=codex GALACTUS_REAL_HOME=$CODEX_HOME GALACTUS_REAL_PICTURE=<PNG of a red circle> go test -tags realcli -run TestRealAside -v ./internal/session/`; for Antigravity `antigravity` and `$HOME`; `GALACTUS_REAL_MODEL` picks a small model. `TestRealStandIn` takes a stopped session over the same way (Claude or Codex, no picture). In a `galactus delegate` also `GALACTUS_REAL_NO_SANDBOX=1` | a signed-in CLI; costs a few requests |
 | Push through a real push service | `nix shell --inputs-from . nixpkgs#firefox -c nix develop -c go test -tags realpush -run TestRealPush -v ./internal/api/` | the internet |
 | The real cluster | `tools/trial/cluster.sh`, see `docs/REAL.md` | a session of this project, and the word of the cluster's owner |
 | Deployments with restic | `nix develop -c go test -race ./internal/deploy/...` | `ssh` and `restic` (both in the dev shell) |

@@ -441,7 +441,7 @@ export const sessions = {
    * {done}). aside is '' for a new copy, else the ID an earlier call gave.
    * Aborting the signal stops the answer.
    */
-  aside: (id, textBody, aside, onEvent, o) => lines('POST', `/sessions/${e(id)}/asides`, aside ? { text: textBody, aside } : { text: textBody }, onEvent, o),
+  aside: (id, textBody, aside, files, onEvent, o) => lines('POST', `/sessions/${e(id)}/asides`, { text: textBody, ...(aside ? { aside } : {}), ...(files.length ? { files } : {}) }, onEvent, o),
   closeAside: (id, aside, o = {}) => (o.keepalive
     ? fetch(`${BASE}/sessions/${e(id)}/asides/${e(aside)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).then(() => null)
     : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),

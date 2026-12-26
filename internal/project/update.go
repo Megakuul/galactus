@@ -19,6 +19,7 @@ import (
 func withDefaults(p core.Project) core.Project {
 	p.AITraces = effectiveTraces(p.AITraces)
 	p.AutoPush = effectiveAutoPush(p.AutoPush)
+	p.StandIn = effectiveStandIn(p.StandIn)
 	if p.Audience == "" {
 		p.Audience = DefaultAudience
 	}
@@ -90,6 +91,11 @@ func (s *Service) Update(ctx context.Context, id string, in core.UpdateProject) 
 	}
 	if in.AutoPush != nil {
 		if p.AutoPush, err = checkAutoPushValue(*in.AutoPush); err != nil {
+			return core.Project{}, err
+		}
+	}
+	if in.StandIn != nil {
+		if p.StandIn, err = checkStandInValue(*in.StandIn); err != nil {
 			return core.Project{}, err
 		}
 	}

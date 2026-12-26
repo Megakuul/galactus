@@ -211,6 +211,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		meta := obj{
 			"version":           "0.9.0-dev (fake API)",
 			"providers":         []string{"claude", "codex", "antigravity"},
+			"agent_features":    core.CompareAgents(),
 			"preview_domain":    previewDomain,
 			"node_url":          "http://" + r.Host,
 			"backup_configured": s.backupConf[core.BackupOfState].Enabled && s.backupConf[core.BackupOfProjects].Enabled,
@@ -264,7 +265,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		p := &core.Project{ID: id, Slug: id, Name: in.Name, GitHubRepo: in.GitHubRepo, DefaultBranch: "main",
-			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, AutoPush: core.AutoPushOn, CreatedAt: time.Now().UTC(), Isolated: in.Isolated, Accounts: in.Accounts}
+			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, AutoPush: core.AutoPushOn, StandIn: core.StandInAuto, CreatedAt: time.Now().UTC(), Isolated: in.Isolated, Accounts: in.Accounts}
 		if p.DefaultAgent == "" {
 			p.DefaultAgent = core.AgentClaude
 		}

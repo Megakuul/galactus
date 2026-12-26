@@ -56,8 +56,11 @@ type AutoIdea struct {
 	IdeaID    string        `json:"idea_id"`
 	ProjectID string        `json:"project_id"`
 	State     AutoIdeaState `json:"state"`
-	Reason    string        `json:"reason,omitempty"`
-	At        time.Time     `json:"at,omitzero"`
+	// StandIn: the project's agent may not work unattended, so another one
+	// will do it; it says which and why.
+	StandIn string    `json:"stand_in,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	At      time.Time `json:"at,omitzero"`
 }
 
 type AutoIdeaStatus struct {

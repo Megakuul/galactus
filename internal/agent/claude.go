@@ -168,13 +168,11 @@ func (Claude) Install(s Session) error {
 					"timeout": 120, // seconds
 				}},
 			}},
-			// No edits before the request is understood. Commands can still
-			// write files; the check at the end of the turn sees that.
 			"PreToolUse": []any{map[string]any{
 				"matcher": "Edit|Write|MultiEdit|NotebookEdit",
 				"hooks": []any{map[string]any{
 					"type":    "command",
-					"command": "cd " + shellQuote(s.WorkDir) + " && " + shellQuote("/bin/sh") + " " + shellQuote(filepath.Join(s.InstallDir, hookFile)) + " edit",
+					"command": editHookCommand(s, core.AgentClaude),
 					"timeout": 10,
 				}},
 			}},
@@ -316,6 +314,9 @@ func (c Claude) Aside(s Session, ref string, first bool, question string) (Comma
 		argv = append(argv, "--resume", s.Ref, "--fork-session", "--session-id", ref)
 	} else {
 		argv = append(argv, "--resume", ref)
+	}
+	for _, d := range s.ReadDirs {
+		argv = append(argv, "--add-dir", d)
 	}
 	// The prompt goes through stdin: as an argument a question that starts
 	// with a dash would be read as an option.

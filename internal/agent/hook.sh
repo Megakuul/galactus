@@ -10,7 +10,7 @@
 #                           "brief", also at most once, if it changed files
 #                           for a message whose brief is still due
 #   hook.sh base due        the same as base, and a brief is due from now on
-#   hook.sh edit            before the agent CLI edits a file: refuses one in
+#   hook.sh edit <cli>      before the agent CLI edits a file: refuses one in
 #                           the working tree while a brief is due
 #   hook.sh stop <word>     the agent CLI's own end-of-turn hook: runs check
 #                           and answers in the CLI's hook protocol, using
@@ -103,14 +103,32 @@ check)
 edit)
 	if [ -e "$state/brief-due" ]; then
 		here=$(pwd -P)
+		held=
 		# The CLI's JSON; only files of the working tree are held back.
-		case $(cat) in
-		*"_path\":\"$here/"* | *"_path\": \"$here/"* | *"_path\":\"$PWD/"* | *"_path\": \"$PWD/"*)
-			cat "$self/edit-deny.json"
-			exit 0
+		case ${2:-claude} in
+		claude)
+			case $(cat) in
+			*"_path\":\"$here/"* | *"_path\": \"$here/"* | *"_path\":\"$PWD/"* | *"_path\": \"$PWD/"*) held=1 ;;
+			esac
+			;;
+		codex)
+			# A patch, which names files relative to the working tree.
+			case $(cat) in
+			*"*** Add File: "[!/]* | *"*** Update File: "[!/]* | *"*** Delete File: "[!/]* | *" File: $here/"* | *" File: $PWD/"*) held=1 ;;
+			esac
+			;;
+		antigravity)
+			case $(cat) in
+			*"\"Path\":\""[!/]* | *"\"Path\": \""[!/]* | *"\"Path\":\"$here/"* | *"\"Path\": \"$here/"* | *"\"Path\":\"$PWD/"* | *"\"Path\": \"$PWD/"*) held=1 ;;
+			esac
 			;;
 		esac
+		if [ -n "$held" ]; then
+			cat "$self/edit-${2:-claude}.json"
+			exit 0
+		fi
 	fi
+	if [ "${2:-}" = antigravity ]; then echo '{}'; fi
 	;;
 stop)
 	: >"$state/hook-ran"
@@ -126,7 +144,7 @@ stop)
 	fi
 	;;
 *)
-	echo "usage: hook.sh base [due]|check|edit|stop <decision>" >&2
+	echo "usage: hook.sh base [due]|check|edit <cli>|stop <decision>" >&2
 	exit 64
 	;;
 esac

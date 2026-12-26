@@ -14,14 +14,15 @@ export function waitText(minutes) {
 /** One line on where an idea stands: a core.AutoIdea, or null. */
 export function autoText(a, now = Date.now()) {
   if (!a) return '';
+  const by = a.stand_in ? `, ${a.stand_in}` : '';
   const at = a.at && !isZeroTime(a.at) ? fmtClock(a.at, now) : '';
   switch (a.state) {
     case 'held': return 'kept for later';
     case 'unsorted': return 'does not start by itself: needs a project';
-    case 'resting': return `starts by itself after ${at}`;
+    case 'resting': return `starts by itself after ${at}${by}`;
     case 'capacity': return `${a.reason}${at ? `, probably from ${at}` : ''}`;
-    case 'queued': return `starts by itself when the ones before it are done${a.reason ? `: ${a.reason}` : ''}`;
-    case 'next': return 'starts by itself in a moment';
+    case 'queued': return `starts by itself when the ones before it are done${a.reason ? `: ${a.reason}` : ''}${by}`;
+    case 'next': return `starts by itself in a moment${by}`;
     case 'blocked': return `does not start by itself: ${a.reason}${at ? ` (next try ${at})` : ''}`;
   }
   return '';

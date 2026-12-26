@@ -27,6 +27,8 @@ import (
 //     machine or service that is down is told to go on. Things go down and
 //     come back, so this is tried for about a day (maxRetries) and is no
 //     reason to ask the user (decision D132),
+//   - one whose provider does not support turns nobody asked for is looked at
+//     by another agent, which takes over if something is left (standin.go),
 //   - one that built without some pictures, because the quota was used up or
 //     Google had no capacity, is told to make them once that is possible
 //     (pictures.go),
@@ -79,18 +81,21 @@ type followRecord struct {
 	Question string `json:"question,omitempty"`
 	// Left: the user said to leave the session as it is.
 	Left bool `json:"left,omitempty"`
+	// Look is what another agent found (standin.go).
+	Look *lookRecord `json:"look,omitempty"`
 }
 
 type followUps struct {
 	wake chan struct{}
 	mu   sync.Mutex // one look at a time
-	// pastMu guards pasts, by session.
+	// pastMu guards pasts and looks, by session.
 	pastMu sync.Mutex
 	pasts  map[string]followPast
+	looks  map[string]bool // another agent is looking at it (standin.go)
 }
 
 func newFollowUps() *followUps {
-	return &followUps{wake: make(chan struct{}, 1), pasts: map[string]followPast{}}
+	return &followUps{wake: make(chan struct{}, 1), pasts: map[string]followPast{}, looks: map[string]bool{}}
 }
 
 // followPast is what a session's events say. It holds while nothing happens
@@ -189,7 +194,7 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	}
 	p = readFollowPast(events)
 	p.at = s.UpdatedAt
-	if pol, ok := usageprobe.PolicyFor(s.Agent); p.verdict == verdictDone || ok && !pol.Background {
+	if p.verdict == verdictDone || !usageprobe.Unattended(s.Agent) {
 		p.undelivered = m.undelivered(ctx, s)
 	}
 	if p.verdict == verdictDone {
@@ -313,6 +318,7 @@ const (
 	followCheck              // the next check, or go on after a failure
 	followTell               // file a question in its name
 	followPictures           // tell it to make the pictures that were missing
+	followLook               // have another agent look at it (standin.go)
 )
 
 // standing is where a session is and what to do about it once At has come.
@@ -323,7 +329,10 @@ type standing struct {
 	past    followPast
 	line    []string
 	answers []core.Question
-	open    int // unanswered questions
+	open    int          // unanswered questions
+	standIn core.Account // who looks at it or takes it over, for followLook and followPictures
+	// alone: nobody may look at it, which pictures do not wait for.
+	alone bool
 	// down: it stopped because something went down, not because it was done
 	// or did not get further.
 	down bool
@@ -332,7 +341,7 @@ type standing struct {
 // standing says where a session is, with the pictures it still waits for.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st, err := m.standingWork(ctx, v, s, set, since)
-	if err != nil || st.State == "" || st.State == core.FollowUpOff || !set.Enabled || st.rec.Left {
+	if err != nil || st.State == "" || st.State == core.FollowUpOff && !st.alone || !set.Enabled || st.rec.Left {
 		return st, err
 	}
 	return m.standingPictures(ctx, s, st, time.Now())
@@ -443,18 +452,8 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		st.act, st.At, st.Reason = followTell, last, "you are asked how it goes on"
 		return st, nil
 	}
-	if pol, ok := usageprobe.PolicyFor(s.Agent); ok && !pol.Background {
-		// Its provider does not allow turns nobody asked for, so the user has
-		// to hear what the agent did not file.
-		switch {
-		case st.rec.Question != "":
-			st.State, st.Reason = core.FollowUpAsked, "it waits for your answer"
-		case failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")):
-			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
-		default:
-			return off("the provider of " + string(s.Agent) + " does not allow automatic background use")
-		}
-		return st, nil
+	if !usageprobe.Unattended(s.Agent) {
+		return m.standingIn(ctx, s, st, failed, last.Add(wait))
 	}
 	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[min(tries, len(followWaits)-1)])*wait)
 	st.Reason = "it checks that everything you asked for is done"
@@ -495,17 +494,25 @@ func (m *Manager) answerAfterLimit(ctx context.Context, v survey, s core.Session
 	return nil
 }
 
+// mayWork says why nothing may be done for the session's user.
+func (m *Manager) mayWork(ctx context.Context, s core.Session) error {
+	if err := m.mayContinue(ctx, s); err != nil {
+		return err
+	}
+	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		return errors.New("the user it works for is blocked or disabled")
+	}
+	return nil
+}
+
 // whenAble moves the next step to when the session's account can take it.
 func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta, st standing, answer bool) (standing, error) {
 	off := func(reason string) (standing, error) {
 		st.State, st.Reason, st.At, st.act = core.FollowUpOff, reason, time.Time{}, followNothing
 		return st, nil
 	}
-	if err := m.mayContinue(ctx, s); err != nil {
+	if err := m.mayWork(ctx, s); err != nil {
 		return off(err.Error())
-	}
-	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
-		return off("the user it works for is blocked or disabled")
 	}
 	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
 	if err != nil {
@@ -644,12 +651,18 @@ func (m *Manager) followSweep(ctx context.Context, now time.Time) error {
 				}
 				checking++
 				err = m.sendCheck(ctx, s, st)
+			case followLook:
+				if full || checking >= maxChecking {
+					continue
+				}
+				checking++
+				err = m.startLook(ctx, s, st)
 			case followPictures:
 				if full || checking >= maxChecking {
 					continue
 				}
 				checking++
-				err = m.sendPictures(ctx, s, now)
+				err = m.sendPictures(ctx, s, st, now)
 			}
 		}
 		if err != nil {
@@ -669,7 +682,7 @@ func (m *Manager) forgetFollowPasts(v survey) {
 	}
 }
 
-// checking counts the checks under way.
+// checking counts the checks under way, also those by another agent.
 func (m *Manager) checking() int {
 	m.mu.Lock()
 	runs := make([]*run, 0, len(m.runs))
@@ -677,7 +690,9 @@ func (m *Manager) checking() int {
 		runs = append(runs, r)
 	}
 	m.mu.Unlock()
-	n := 0
+	m.follow.pastMu.Lock()
+	n := len(m.follow.looks)
+	m.follow.pastMu.Unlock()
 	for _, r := range runs {
 		select {
 		case <-r.ready:
@@ -894,8 +909,16 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 	if st.rec.Rounds == 0 {
 		told = "It stopped by itself; " // it may not be told to go on (Antigravity)
 	}
+	look := lookRecord{}
+	if st.rec.Look != nil {
+		look = *st.rec.Look
+	}
 	why := "it did not say that everything you asked for is done"
 	switch {
+	case look.Verdict == verdictWaiting:
+		told, why = look.By+" looked at it: ", firstNonEmpty(clip(look.Left, 1000), "it waits for you")
+	case look.Verdict != "":
+		told, why = look.By+" looked at it but could not take it over ("+clip(look.Problem, 300)+"). ", "This is left: "+clip(look.Left, 1000)
 	case st.past.failure != "":
 		why = "its last turn failed: " + clip(st.past.failure, 500)
 	case st.rec.Rounds == 0 && st.past.undelivered != "":

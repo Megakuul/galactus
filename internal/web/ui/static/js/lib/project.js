@@ -6,7 +6,7 @@
  * The fields PATCH /projects/{id} takes (docs/API.md, Revisions 4 and 7), and
  * `isolation`, which stands for `isolated` and `accounts`: see isolationOf.
  */
-export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery', 'auto_push', 'isolation'];
+export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery', 'auto_push', 'stand_in', 'isolation'];
 
 // What the API means by an empty value. Only these two IDs are known to the
 // UI; names, descriptions and the list of profiles always come from /meta.
@@ -16,6 +16,18 @@ export const DEFAULT_DELIVERY = 'push';
 
 /** Whether a project pushes by itself: `auto_push` with the empty value read as on. */
 export const autoPushes = (value) => value !== 'off';
+
+/**
+ * Who does the work that starts by itself in a project whose agent may not
+ * (`stand_in`); the empty value is the first.
+ */
+export const STAND_INS = [
+  { id: 'auto', label: 'Claude or Codex', hint: 'Whichever account has the most left.' },
+  { id: 'claude', label: 'Claude', hint: 'Only a Claude account.' },
+  { id: 'codex', label: 'Codex', hint: 'Only a Codex account.' },
+  { id: 'off', label: 'Nobody', hint: 'Ideas wait until you start them. You are asked about a session that stopped too early.' },
+];
+export const standInOf = (value) => value || 'auto';
 
 /** Which accounts may work on a project, as one value: '' for all, else 'only:' and the IDs. */
 export const isolationOf = (isolated, accounts) => (isolated ? `only:${[...(accounts || [])].sort().join(',')}` : '');

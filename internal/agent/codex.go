@@ -118,21 +118,28 @@ func (Codex) env(s Session) []string {
 // needs, are in the session's private directory and go with it.
 var codexPrivacy = []string{"-c", "analytics.enabled=false", "-c", "feedback.enabled=false", "-c", `history.persistence="none"`}
 
-// common are the options every codex invocation of a session gets.
-func (Codex) common(s Session) []string {
+// common are the options every codex process of a session's own thread gets.
+func (c Codex) common(s Session) []string {
 	// A TOML inline table; JSON string syntax is valid TOML for the command.
-	cmd, _ := json.Marshal(stopHookCommand(s, "block"))
+	stop, _ := json.Marshal(stopHookCommand(s, "block"))
+	edit, _ := json.Marshal(editHookCommand(s, core.AgentCodex))
+	return append(c.options(s),
+		// Hooks from the command line count as untrusted and are skipped
+		// silently without this.
+		"--dangerously-bypass-hook-trust",
+		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command="+string(stop)+",timeout=120}]}]",
+		"-c", "hooks.PreToolUse=[{matcher=\"^apply_patch$\",hooks=[{type=\"command\",command="+string(edit)+",timeout=10}]}]")
+}
+
+// options are what every codex process gets.
+func (Codex) options(s Session) []string {
 	argv := []string{
 		// The outer sandbox is the boundary. Codex's own bubblewrap sandbox
 		// works nested, but would stop the agent from using the network and
 		// the agent socket; this flag is documented as "intended solely for
 		// running in environments that are externally sandboxed".
 		"--dangerously-bypass-approvals-and-sandbox",
-		// Hooks from the command line count as untrusted and are skipped
-		// silently without this.
-		"--dangerously-bypass-hook-trust",
 		"-c", "check_for_update_on_startup=false",
-		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command=" + string(cmd) + ",timeout=120}]}]",
 	}
 	argv = append(argv, codexPrivacy...)
 	if s.Model != "" {
@@ -162,16 +169,70 @@ func (c Codex) Headless(s Session, prompt string) (Command, error) {
 	if len(s.Instructions) > maxArg {
 		return Command{}, fmt.Errorf("the session's instructions (%d bytes) do not fit codex's command line", len(s.Instructions))
 	}
-	argv := []string{s.Bin, "exec", "--json", "-C", s.WorkDir}
-	argv = append(argv, c.common(s)...)
+	argv := []string{s.Bin, "exec"}
+	if s.Ref == "" {
+		argv = append(argv, codexImages(s)...)
+	}
+	argv = append(append(argv, "--json", "-C", s.WorkDir), c.common(s)...)
 	if s.Ref != "" {
 		// Options go before the subcommand: `exec resume` rejects -C.
-		argv = append(argv, "resume", s.Ref)
+		argv = append(append(argv, "resume", s.Ref), codexImages(s)...)
 	}
 	// "-" reads the prompt from stdin, which keeps it out of argv (size
 	// limit, visible in ps) and makes codex stop waiting for more input.
 	argv = append(argv, "-")
 	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(prompt), CloseStdin: true}, nil
+}
+
+// NewAsideRef: the CLI names the branch itself and reports it.
+func (Codex) NewAsideRef() string { return "" }
+
+// Aside branches the thread with `codex exec fork`.
+//
+// [RUN] Codex 0.179.0 with a real account: the fork answered from the thread's
+// history under a new ID, `exec resume` continued it, and the rollout of the
+// thread itself stayed byte for byte the same.
+//
+// The session's Stop hook is left out, as with Claude Code. Codex
+// has no mode that only looks but its own sandbox, which would keep it from
+// the network; the caller mounts the working tree read-only.
+func (c Codex) Aside(s Session, ref string, first bool, question string) (Command, error) {
+	if s.Ref == "" {
+		return Command{}, fmt.Errorf("the session has no codex thread yet")
+	}
+	if len(s.Instructions) > maxArg {
+		return Command{}, fmt.Errorf("the session's instructions (%d bytes) do not fit codex's command line", len(s.Instructions))
+	}
+	argv := append([]string{s.Bin, "exec", "--json", "-C", s.WorkDir}, c.options(s)...)
+	if first {
+		argv = append(argv, "fork", s.Ref)
+	} else {
+		argv = append(argv, "resume", ref)
+	}
+	argv = append(append(argv, codexImages(s)...), "-")
+	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil
+}
+
+// AsideFiles: the rollout of a thread is
+// sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl.
+func (Codex) AsideFiles(s Session, ref string) []string {
+	if !validUUID(ref) || s.ConfigDir == "" {
+		return nil
+	}
+	files, _ := filepath.Glob(filepath.Join(s.ConfigDir, "sessions", "*", "*", "*", "rollout-*-"+ref+".jsonl"))
+	return files
+}
+
+// codexImages passes the pictures of a prompt. [RUN] Codex 0.179.0 with a real
+// account: with only the path of a picture in the prompt gpt-6-luna answered
+// that it could not view the file; with --image it saw it, on exec, resume and
+// fork. On exec the option takes several values, so another option has to
+// follow it.
+func codexImages(s Session) (argv []string) {
+	for _, f := range s.Images {
+		argv = append(argv, "--image", f)
+	}
+	return argv
 }
 
 func (c Codex) Attach(s Session) (Command, error) {

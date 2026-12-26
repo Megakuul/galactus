@@ -686,7 +686,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		// A handoff target is the user's explicit choice; the pool must not
 		// substitute another account.
 		account, err = m.deps.Accounts.Get(ctx, in.AccountID)
-		why = "chosen when the session was handed over"
+		why = firstNonEmpty(in.AccountWhy, "chosen when the session was handed over")
 		if prev := from.session(); prev.AccountID == in.AccountID {
 			why = firstNonEmpty(prev.AccountWhy, "kept from the session before")
 		}

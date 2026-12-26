@@ -14,6 +14,7 @@ import (
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
 )
 
 // A handoff moves a session's work to another account, provider or model
@@ -292,6 +293,8 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 		err = fmt.Errorf("session %s has a terminal attached; detach it first: %w", sessionID, core.ErrConflict)
 	case old.meta.Pause != nil && !old.meta.Pause.Settled:
 		err = fmt.Errorf("session %s is still writing down its status; hand it off when it is paused: %w", sessionID, core.ErrConflict)
+	case to.Check != "" && !old.settledLocked():
+		err = fmt.Errorf("something happened in session %s meanwhile: %w", sessionID, core.ErrConflict)
 	default:
 		old.moving = true
 		old.meta.Handoff = &to
@@ -300,7 +303,8 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 	stopped := old.turn != nil || len(old.tasks) > 0 || old.selfTurn
 	// A turn that a limit or a failure cut off is unfinished work too.
 	unfinished := stopped || old.s.State == core.SessionFailed || (old.s.State == core.SessionLimited && old.meta.LimitedMidTurn) ||
-		(old.meta.Pause != nil && old.meta.Pause.Working) || old.meta.Turn != "" // a restart cut it off
+		(old.meta.Pause != nil && old.meta.Pause.Working) || old.meta.Turn != "" || // a restart cut it off
+		to.Check != ""
 	cut := !stopped && old.meta.Turn != ""
 	old.mu.Unlock()
 	if err != nil {
@@ -326,7 +330,13 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 	}
 
 	// Step 2: the old agent compresses its context to disk, if it can run.
-	note := m.handoffMemory(old, targetName)
+	note := ""
+	if to.Check == "" {
+		note = m.handoffMemory(old, targetName)
+	} else { // not even that may be asked of it
+		_ = os.RemoveAll(filepath.Join(old.base, "state", handoverFile))
+		note = "The previous session was not asked to write a handover or to bring the memory files up to date; they may be behind the code."
+	}
 	// Nothing of it may still write when its files are read and its
 	// successor starts in the same tree.
 	old.stopProc(true)
@@ -384,9 +394,14 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 	if len(queue) > 0 {
 		detail += fmt.Sprintf("%d queued message(s) came along and follow after the first turn. ", len(queue))
 	}
+	if to.Check != "" {
+		detail += "Something was left to do, and " + usageprobe.StandInWhy(prev.Agent) + ". Whom Galactus asks instead is set under “Work that starts by itself” in the project's settings. "
+	}
 	nr.note(detail+note, map[string]any{"handoff_from": prev.ID})
 	prompt := fmt.Sprintf(handoffStartPrompt, path)
-	if unfinished {
+	if to.Check != "" {
+		prompt += fmt.Sprintf(handoffCheckPrompt, prev.Agent.Name(), clip(to.Check, 5000))
+	} else if unfinished {
 		prompt += handoffContinuePrompt
 	} else {
 		prompt += handoffIdlePrompt
@@ -461,6 +476,9 @@ func (m *Manager) handoffTarget(ctx context.Context, prev core.Session, to core.
 	}
 	if target.ID == prev.AccountID && in.Model == prev.Model && in.Effort == prev.Effort {
 		return none, "", fmt.Errorf("%w: session %s already runs on account %q with this model and effort", core.ErrInvalid, prev.ID, target.ID)
+	}
+	if to.Check != "" {
+		in.AccountWhy = "it stands in, because " + usageprobe.StandInWhy(prev.Agent)
 	}
 	name := fmt.Sprintf("%s account %q", target.Provider, firstNonEmpty(target.Label, target.ID))
 	if in.Model != "" {

@@ -36,7 +36,7 @@ func TestPicturesLater(t *testing.T) {
 	h.wantFollow(s.ID, core.FollowUpDone, "")
 
 	until := time.Now().Add(5 * 24 * time.Hour)
-	at, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", []string{"material mud"}, until)
+	at, _, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", []string{"material mud"}, until)
 	if err != nil || at.Before(until) {
 		t.Fatalf("told at %v, %v", at, err)
 	}
@@ -58,7 +58,7 @@ func TestPicturesLater(t *testing.T) {
 	}
 
 	// All there: nothing more comes.
-	if at, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", nil, time.Time{}); err != nil || !at.IsZero() {
+	if at, _, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", nil, time.Time{}); err != nil || !at.IsZero() {
 		t.Fatalf("all there: %v, %v", at, err)
 	}
 	h.due(s.ID)
@@ -75,14 +75,14 @@ func TestPicturesLaterEnds(t *testing.T) {
 	s := h.rested("say:hello")
 	var last time.Duration
 	for i := range maxPictureTries {
-		at, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{})
+		at, _, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{})
 		wait := time.Until(at)
 		if err != nil || wait < last-time.Minute || wait < 29*time.Minute || wait > 8*time.Hour+time.Minute {
 			t.Fatalf("try %d after %v, %v", i, wait, err)
 		}
 		last = wait
 		h.due(s.ID)
-		if err := h.m.sendPictures(ctx, h.waitState(s.ID, core.SessionIdle), time.Now()); err != nil {
+		if err := h.m.sendPictures(ctx, h.waitState(s.ID, core.SessionIdle), standing{}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		for h.reminders(s.ID) <= i {
@@ -96,7 +96,7 @@ func TestPicturesLaterEnds(t *testing.T) {
 	// The agent tries after the last reminder too, and that fails again: the
 	// count does not start over.
 	for range 2 {
-		if at, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Now().Add(time.Hour)); err != nil || !at.IsZero() {
+		if at, _, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Now().Add(time.Hour)); err != nil || !at.IsZero() {
 			t.Errorf("told again at %v, %v", at, err)
 		}
 	}
@@ -109,7 +109,7 @@ func TestPicturesLaterEnds(t *testing.T) {
 		t.Errorf("told %d times", n)
 	}
 	// Another directory has a count of its own.
-	if at, err := h.m.PicturesLater(ctx, s.ID, "e", []string{"view top"}, time.Time{}); err != nil || at.IsZero() {
+	if at, _, err := h.m.PicturesLater(ctx, s.ID, "e", []string{"view top"}, time.Time{}); err != nil || at.IsZero() {
 		t.Errorf("another directory: %v, %v", at, err)
 	}
 }
@@ -118,7 +118,7 @@ func TestPicturesLaterEnds(t *testing.T) {
 func TestPicturesLaterMovesAlong(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.rested("say:hello")
-	if _, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{}); err != nil {
+	if _, _, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	h.due(s.ID)
@@ -135,4 +135,55 @@ func TestPicturesLaterMovesAlong(t *testing.T) {
 	if err != nil || len(meta.PicturesLater) != 1 || !strings.Contains(meta.PicturesLater[0].Missing[0], "top") {
 		t.Errorf("the successor waits for %+v, %v", meta.PicturesLater, err)
 	}
+}
+
+// Where the session's own agent may not be told, another one takes it over
+// for the pictures, or the user is asked.
+func TestPicturesLaterStandIn(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.antigravity("say:Built_without.")
+	if _, by, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Now().Add(time.Hour)); err != nil || by != core.PicturesByAgent {
+		t.Fatalf("by %q, %v", by, err)
+	}
+	h.finds("Requirements: done")
+	h.lookedAt(s.ID)
+	h.wantFollow(s.ID, core.FollowUpScheduled, "takes it over and has the pictures made that were missing (view top)")
+	h.due(s.ID)
+	h.lookedAt(s.ID)
+	h.waitState(s.ID, core.SessionClosed)
+	h.wantUntouched(s.ID)
+	all, _ := h.m.List(ctx, "p1")
+	i := slices.IndexFunc(all, func(x core.Session) bool { return x.HandoffFrom == s.ID })
+	if i < 0 {
+		t.Fatalf("nobody took over\n%s", h.dump(s.ID))
+	}
+	h.waitEvent(all[i].ID, 0, core.EventUser, "imagine --resume d")
+	meta, err := h.m.loadMeta(ctx, all[i].ID)
+	if err != nil || len(meta.PicturesLater) != 1 || meta.PicturesLater[0].Tries != 1 || meta.PicturesLater[0].At.Before(time.Now()) {
+		t.Errorf("the successor waits for %+v, %v", meta.PicturesLater, err)
+	}
+}
+
+func TestPicturesLaterAsks(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	h.projects.standIn = core.StandInOff
+	s := h.antigravity("say:Built_without.")
+	if _, by, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Now().Add(time.Hour)); err != nil || by != core.PicturesByUser {
+		t.Fatalf("by %q, %v", by, err)
+	}
+	h.wantFollow(s.ID, core.FollowUpScheduled, "you are asked whether it makes the pictures")
+	h.due(s.ID)
+	for range 2 {
+		h.follow(s.ID, core.SessionIdle)
+	}
+	h.wantUntouched(s.ID)
+	open, _ := h.inbox.Open(ctx, "p1")
+	if len(open) != 1 || !strings.Contains(open[0].Text, "view top") {
+		t.Fatalf("questions: %+v", open)
+	}
+	h.inbox.answer(open[0].ID, true)
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "view top")
 }
