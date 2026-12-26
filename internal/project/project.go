@@ -95,6 +95,9 @@ type Service struct {
 	// ConsoleChecks, when set, are the checks for all projects written in the
 	// console (checks.go).
 	ConsoleChecks func() []core.DeliveryCheck
+	// ConsoleRules, when set, returns the rules for all projects written in
+	// the console and the repository chosen there (instructions.go).
+	ConsoleRules func() (text, repo string)
 	// RefreshInterval bounds how often read paths (Memory, global config)
 	// fetch from GitHub. Checkout, SyncCheckout and Push always fetch.
 	RefreshInterval time.Duration

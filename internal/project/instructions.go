@@ -11,7 +11,8 @@ package project
 //	<!-- galactus:begin <token> -->
 //	layer 1: Galactus rules (templates/rules.md.tmpl), then the project's
 //	         audience profile (audience.go)
-//	layer 2: the user's global defaults
+//	layer 2: the user's global defaults: the rules written in the console,
+//	         then those of the global configuration repository
 //	<!-- galactus:end <token> -->
 //	layer 3: whatever the project's file contained, byte for byte
 //
@@ -40,7 +41,8 @@ package project
 //
 // # Global configuration repository (requirement R5)
 //
-// cfg.GlobalConfigRepo ("owner/name") is mirrored as a bare clone at
+// cfg.GlobalConfigRepo ("owner/name"), or without one the repository chosen in
+// the console (GlobalRepo), is mirrored as a bare clone at
 // <DataDir>/global-config.git and refreshed at most every RefreshInterval.
 // The convention, read from the default branch:
 //
@@ -720,20 +722,24 @@ func (s *Service) globalDir() string { return filepath.Join(s.cfg.DataDir, "glob
 // globalInstructions renders layer 2, or a one-line note if it is configured
 // but unavailable.
 func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) string {
+	var parts []string
+	if s.ConsoleRules != nil {
+		if text, _ := s.ConsoleRules(); strings.TrimSpace(text) != "" {
+			parts = append(parts, strings.TrimSpace(text))
+		}
+	}
 	g, err := s.globalConfig(ctx)
 	if err != nil {
-		return "# User defaults\n\n(The user's global defaults in " + s.cfg.GlobalConfigRepo +
-			" could not be loaded for this session.)"
+		parts = append(parts, "(The user's global defaults in "+s.GlobalRepo()+" could not be loaded for this session.)")
 	}
-	if g == nil {
-		return ""
-	}
-	parts := append([]string(nil), g.common...)
-	if a := g.perAgent[agent]; a != "" {
-		parts = append(parts, a)
-	}
-	for _, n := range g.notes {
-		parts = append(parts, "(Note from Galactus: "+n+")")
+	if g != nil {
+		parts = append(parts, g.common...)
+		if a := g.perAgent[agent]; a != "" {
+			parts = append(parts, a)
+		}
+		for _, n := range g.notes {
+			parts = append(parts, "(Note from Galactus: "+n+")")
+		}
 	}
 	if len(parts) == 0 {
 		return ""
@@ -742,21 +748,80 @@ func (s *Service) globalInstructions(ctx context.Context, agent core.AgentKind) 
 		strings.Join(parts, "\n\n")
 }
 
+// GlobalRepo is the global configuration repository in force, "" for none: the
+// configuration's, else the one chosen in the console.
+func (s *Service) GlobalRepo() string {
+	if s.cfg.GlobalConfigRepo != "" || s.ConsoleRules == nil {
+		return s.cfg.GlobalConfigRepo
+	}
+	_, repo := s.ConsoleRules()
+	return repo
+}
+
+// CheckGlobalRepo says why repo cannot be the global configuration
+// repository. Deliveries need it to be readable (SharedChecks), so it is
+// tried, checks included, before it is chosen.
+func (s *Service) CheckGlobalRepo(ctx context.Context, repo string) error {
+	if !validRepo(repo) {
+		return invalid("%q is not a repository; write owner/name", repo)
+	}
+	if err := os.MkdirAll(s.cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(s.cfg.DataDir, ".global-config-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := s.gitAuth(ctx, s.cfg.DataDir, repo, "clone", "--bare", "--quiet", "--depth=1", s.remoteURL(repo), tmp); err != nil {
+		return invalid("the repository %s cannot be read: %v", repo, err)
+	}
+	g, err := s.readGlobal(ctx, tmp)
+	if err == nil {
+		_, err = core.SharedChecks(nil, g.checks)
+	}
+	if err != nil {
+		return invalid("the repository %s: %v", repo, err)
+	}
+	return nil
+}
+
+// GlobalProblem says what is wrong with the repository in force, "" for
+// nothing.
+func (s *Service) GlobalProblem(ctx context.Context) string {
+	g, err := s.globalConfig(ctx)
+	switch {
+	case err != nil:
+		return err.Error()
+	case g == nil:
+		return ""
+	}
+	return strings.Join(g.notes, " ")
+}
+
 // globalConfig mirrors and reads the global configuration repository. It
 // returns nil, nil when none is configured. A failed refresh falls back to
 // the last mirrored state.
 func (s *Service) globalConfig(ctx context.Context) (*globalCfg, error) {
-	if s.cfg.GlobalConfigRepo == "" {
+	repo := s.GlobalRepo()
+	if repo == "" {
 		return nil, nil
 	}
-	if !validRepo(s.cfg.GlobalConfigRepo) {
-		return nil, fmt.Errorf("global_config_repo %q is not owner/name", s.cfg.GlobalConfigRepo)
+	if !validRepo(repo) {
+		return nil, fmt.Errorf("global_config_repo %q is not owner/name", repo)
 	}
 	dir := s.globalDir()
 	unlock := s.lock(dir)
 	defer unlock()
+	// The mirror of another repository is of no use: its default branch may
+	// have another name.
+	if url, err := s.git(ctx, filepath.Dir(dir), "config", "--file", filepath.Join(dir, "config"), "remote.origin.url"); err == nil && url != s.remoteURL(repo) {
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		if err := s.mirrorGlobal(ctx, dir); err != nil {
+		if err := s.mirrorGlobal(ctx, dir, repo); err != nil {
 			return nil, err
 		}
 	} else if err != nil {
@@ -766,19 +831,17 @@ func (s *Service) globalConfig(ctx context.Context) (*globalCfg, error) {
 		last := s.fetched[dir]
 		s.mu.Unlock()
 		if s.now().Sub(last) >= s.RefreshInterval {
-			if _, err := s.git(ctx, dir, "remote", "set-url", "origin", s.remoteURL(s.cfg.GlobalConfigRepo)); err == nil {
-				if _, err := s.gitAuth(ctx, dir, s.cfg.GlobalConfigRepo, "fetch", "--quiet", "--prune", "origin"); err == nil {
-					s.mu.Lock()
-					s.fetched[dir] = s.now()
-					s.mu.Unlock()
-				}
+			if _, err := s.gitAuth(ctx, dir, repo, "fetch", "--quiet", "--prune", "origin"); err == nil {
+				s.mu.Lock()
+				s.fetched[dir] = s.now()
+				s.mu.Unlock()
 			}
 		}
 	}
 	return s.readGlobal(ctx, dir)
 }
 
-func (s *Service) mirrorGlobal(ctx context.Context, dir string) error {
+func (s *Service) mirrorGlobal(ctx context.Context, dir, repo string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
 	}
@@ -787,8 +850,8 @@ func (s *Service) mirrorGlobal(ctx context.Context, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err := s.gitAuth(ctx, filepath.Dir(dir), s.cfg.GlobalConfigRepo, "clone", "--bare", "--quiet", s.remoteURL(s.cfg.GlobalConfigRepo), tmp); err != nil {
-		return fmt.Errorf("clone global config %s: %w", s.cfg.GlobalConfigRepo, err)
+	if _, err := s.gitAuth(ctx, filepath.Dir(dir), repo, "clone", "--bare", "--quiet", s.remoteURL(repo), tmp); err != nil {
+		return fmt.Errorf("clone global config %s: %w", repo, err)
 	}
 	if _, err := s.git(ctx, tmp, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"); err != nil {
 		return err

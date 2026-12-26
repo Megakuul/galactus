@@ -526,7 +526,8 @@ The user's own words, oldest first:
 2. Try the examples on the result. Run it, or the part that decides, where that is possible (heavy things with "galactus run"); follow the code by hand where it is not. The examples come from the builder: add one to three of your own from the user's real situation, among them an awkward one with very unequal, missing or unknown values. Would a reasonable person call a result stupid?
 3. People name the place where something struck them. Look for other places where the same purpose applies, by the same rule or for the same thing, that still behave the old way.
 4. Look for where the wording is met and the purpose is not, and for what was quietly weakened: off by default, only for one provider or platform, a step left to the user, a part that is missing, something that is said to work and does not. That is a finding if nothing the user reads names it.
-5. Commit messages, comments and documents are claims, not evidence.
+5. The user's rules for all projects ("User defaults" in your instructions, if there are any) hold for this work, except where the project's own instructions say otherwise. Work that breaks one is a finding.
+6. Commit messages, comments and documents are claims, not evidence.
 
 Spend effort in proportion to the change. Report only what the user would mind, not style and not work nobody asked for. Do not change files of the working tree, do not commit, ship or deploy, and do not ask the user.
 

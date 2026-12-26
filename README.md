@@ -46,7 +46,7 @@ Implemented and tested:
   share), limits and their reset times.
 - Projects: bare repository per project, one clone and branch per session,
   delivery to the default branch or as a pull request through galactusd (the token never enters a session),
-  global defaults repository.
+  rules for all projects, in the console or a repository.
 - Linux nodes: enrolment, capability probe, jobs in rootless podman or
   natively, live core and memory limits, pause, incremental workspace sync,
   Nix devShells, detached jobs, screenshots.

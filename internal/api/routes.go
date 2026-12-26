@@ -78,6 +78,8 @@ func (s *Server) routes() {
 	h("GET /meta", ruleOpen, s.meta)
 	h("GET /overview", ruleOpen, s.overview)
 	h("GET /server", ruleCan(access.ManageInstance), s.serverStatus)
+	h("GET /settings/rules", ruleCan(access.ManageSettings), s.getRules)
+	h("PUT /settings/rules", ruleCan(access.ManageSettings), s.putRules)
 	h("GET /settings/checks", ruleCan(access.ManageSettings), s.getChecks)
 	h("PUT /settings/checks", ruleCan(access.ManageSettings), s.putChecks)
 	h("GET /projects/{id}/checks", ruleOn(access.Project, access.Read), s.projectChecks)

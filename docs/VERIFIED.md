@@ -13,6 +13,17 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Rules for all projects in the console (D184): what was run
+
+- The project service with stand-in repositories: the text in the instructions of Claude, Codex
+  and Antigravity in two projects; together with a repository; another repository with another
+  default branch at once; a missing one refused, and one whose checks are broken.
+- With fake CLIs: three open sessions, one of each agent, have a changed text at their next turn; Claude's process
+  is replaced once, in the same conversation. Through the whole stack: an open and a new session.
+- The page in headless Chromium against the demo server, wide and on a phone: a mistyped
+  repository is refused, and text that is typed but not saved stays.
+- Not run: a real agent following a rule, a real repository chosen in the console.
+
 ### Limits of single models (D182): what was run
 
 - The parsers read what the real CLIs printed on 2026-12-22 and 2026-12-25: Claude's structured

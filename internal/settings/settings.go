@@ -51,6 +51,11 @@ type Values struct {
 	Model3DLimit int `json:"model3d_limit,omitempty"`
 	// Checks have to pass before work of any project is delivered.
 	Checks []core.DeliveryCheck `json:"checks,omitempty"`
+	// Rules is what every agent is told in every project, written by the
+	// owner. RulesRepo is the "owner/name" of a repository with more of them
+	// (internal/project/instructions.go), unless the configuration names one.
+	Rules     string `json:"rules,omitempty"`
+	RulesRepo string `json:"rules_repo,omitempty"`
 }
 
 // Dir is the directory the store of cfg lives in.

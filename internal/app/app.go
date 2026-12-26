@@ -210,6 +210,10 @@ func (a *App) build() error {
 		return v.GitHubOwner, v.GitName, v.GitEmail
 	}
 	a.Projects.ConsoleChecks = func() []core.DeliveryCheck { return a.Settings.Get().Checks }
+	a.Projects.ConsoleRules = func() (text, repo string) {
+		v := a.Settings.Get()
+		return v.Rules, v.RulesRepo
+	}
 	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
@@ -461,7 +465,15 @@ func (a *App) build() error {
 			SetConsole: func(l []core.DeliveryCheck) error {
 				return a.Settings.Update(func(v *settings.Values) { v.Checks = l })
 			},
-			Shared: a.Projects.SharedChecks, Repo: cfg.GlobalConfigRepo, Project: a.Projects.Checks,
+			Shared: a.Projects.SharedChecks, Repo: a.Projects.GlobalRepo, Project: a.Projects.Checks,
+		},
+		Rules: &api.Rules{
+			Get: func() (text, repo string) { return a.Settings.Get().Rules, a.Projects.GlobalRepo() },
+			Set: func(text, repo string) error {
+				defer a.Sessions.RefreshInstructions()
+				return a.Settings.Update(func(v *settings.Values) { v.Rules, v.RulesRepo = text, repo })
+			},
+			Fixed: cfg.GlobalConfigRepo != "", Check: a.Projects.CheckGlobalRepo, Problem: a.Projects.GlobalProblem,
 		},
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,

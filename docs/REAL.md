@@ -91,6 +91,7 @@ tried for real).
 | 64 | The server starts only as many turns as it has memory for (D170) | partly | 2026-12-26, the real server (3.8 GB, 2 processors): four sessions worked and a fifth waited for room; some minutes later five worked and none waited. The room for each is still the assumed 600 MiB, not a measured one. Not seen: the server at the end of its memory, a heavy command stopped there |
 | 65 | A local project linked to GitHub with its work, going back to an earlier state, export and import (D172, D174) | built | Tests with a stand-in GitHub, dialogs in headless Chromium against the demo server. Not seen: the real GitHub, two real servers, files of several gigabytes |
 | 66 | Checks for all projects before a delivery (D179) | built | The whole stack in a test (`internal/e2e`, `TestChecksBeforeDelivery`): the real control plane and helper, a fake agent and GitHub. The page in headless Chromium against the demo server. Not seen: a delivery of a real session with a check, one on a Mac or on Windows. To try it: Settings > Checks > go-test, then let a session of a Go project deliver |
+| 68 | Rules for all projects written in the console (D184) | built | The whole stack in a test (`internal/e2e`, `TestRulesForAllProjects`) with a fake agent; the page in headless Chromium against the demo server. Not seen: a real agent that follows one, a real repository chosen there. To try it: Settings > Rules, write one, and ask a session what your rules are |
 
 ### Helpers on 2026-12-25, 22:08 UTC
 

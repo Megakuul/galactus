@@ -32,8 +32,9 @@ piece of work of its own.
 3. [b] **A limit of a single model** (R2.12) stops only that model, not the account; chosen
    by the user on 2026-12-26 to be built next. Automatic ideas expect the use that fits the
    plan (R2.6). Both D182. No model of a real account has been used up since.
-4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
-   server's configuration, and choose commands of a project, such as its tests, that must pass before delivery.
+4. [b] **Rules for all projects** (R5.1), chosen by the user on 2026-12-26 to be built
+   next. Written under Settings > Rules instead of the server's configuration (D184); commands
+   that must pass before delivery are under Settings > Checks (D179). No real session had either yet.
 5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
    one server after the other, and stops when one took its version back; its card has a
    button to try again (D152). Tried on virtual servers only.

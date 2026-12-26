@@ -700,3 +700,31 @@ echo last=$(git rev-parse HEAD)
 		t.Error("the conversation does not say that a check was switched off")
 	}
 }
+
+// Rules written in the console are in front of the agents of a new session and,
+// from its next turn, of one that was open already.
+func TestRulesForAllProjects(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "One"})
+	q := c.createProject(core.CreateProject{Name: "Two"})
+	open := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(open.ID, 0, turnTimeout)
+	// The fake agent runs the shell itself, so its own command line names the
+	// file it was given.
+	const read = `cat "$(tr '\0' '\n' < /proc/$PPID/cmdline | grep claude-instructions)" > ../i; echo rules=$(grep -c "British spelling" ../i)`
+	if out := c.agentSh(open.ID, read); field(out, "rules") != "0" {
+		t.Fatalf("before: %s", out)
+	}
+	c.want(400, "PUT", "/settings/rules", map[string]string{"repository": "nonsense"})
+	c.call("PUT", "/settings/rules", map[string]string{"text": "British spelling."}, nil)
+	if out := c.agentSh(open.ID, read); field(out, "rules") != "1" {
+		t.Errorf("the open session: %s", out)
+	}
+	fresh := c.startSession(core.StartSession{ProjectID: q.ID, Prompt: "say:ready"})
+	c.waitSettled(fresh.ID, 0, turnTimeout)
+	if out := c.agentSh(fresh.ID, read); field(out, "rules") != "1" {
+		t.Errorf("a new session: %s", out)
+	}
+}

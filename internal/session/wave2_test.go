@@ -842,6 +842,59 @@ func TestInstructionsPlacement(t *testing.T) {
 	}
 }
 
+// Rules changed in the console reach a session that is open with its next
+// turn, in the same conversation.
+func TestChangedRulesReachOpenSessions(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.shutdown(h.m)
+	h.projects.text = "OLD RULES"
+	h.projectsDep = withInstructions{h.projects}
+	h.open()
+	claude := h.start(core.StartSession{Prompt: "say:hi"})
+	codex := h.start(core.StartSession{Agent: core.AgentCodex, Prompt: "say:hi"})
+	agy := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "say:hi"})
+	for _, s := range []core.Session{claude, codex, agy} {
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	turn := func(id, word string) {
+		t.Helper()
+		h.send(id, "say:"+word)
+		h.waitEvent(id, 0, core.EventAssistant, word)
+		h.waitState(id, core.SessionIdle)
+	}
+	turn(claude.ID, "before")
+	if n := len(h.invocations("claude-a")); n != 1 {
+		t.Fatalf("%d processes without a change", n)
+	}
+	before, _ := h.m.Get(ctx, claude.ID)
+	written := len(h.projects.instructions)
+	h.projects.text = "NEW RULES"
+	h.m.RefreshInstructions()
+	for _, s := range []core.Session{claude, codex, agy} {
+		turn(s.ID, "after")
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.cfg.SessionsDir(), claude.ID, "ro", "claude-instructions.md")); string(b) != "NEW RULES" {
+		t.Errorf("claude has %q", b)
+	}
+	if n := len(h.invocations("claude-a")); n != 2 {
+		t.Errorf("claude: %d processes, want a second one that reads the rules", n)
+	}
+	if after, _ := h.m.Get(ctx, claude.ID); after.AgentRef != before.AgentRef || after.AgentRef == "" {
+		t.Errorf("another conversation: %q, then %q", before.AgentRef, after.AgentRef)
+	}
+	calls := h.invocations("codex-a")
+	if !hasSeq(calls[len(calls)-1], "-c", `developer_instructions="NEW RULES"`) {
+		t.Errorf("codex: %v", calls[len(calls)-1])
+	}
+	if len(h.projects.instructions) != written+1 {
+		t.Errorf("antigravity's file was written %d times more, want once", len(h.projects.instructions)-written)
+	}
+	turn(claude.ID, "again")
+	if n := len(h.invocations("claude-a")); n != 2 {
+		t.Errorf("restarted again without a change: %d", n)
+	}
+}
+
 func TestContractErrors(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{})

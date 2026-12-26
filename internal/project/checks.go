@@ -37,14 +37,14 @@ func (s *Service) SharedChecks(ctx context.Context) ([]core.DeliveryCheck, error
 	g, err := s.globalConfig(ctx)
 	if err != nil {
 		// Not without them in silence: work would go out unchecked.
-		return nil, fmt.Errorf("the checks for all projects cannot be read from the global configuration %s: %w", s.cfg.GlobalConfigRepo, err)
+		return nil, fmt.Errorf("the checks for all projects cannot be read from the global configuration %s: %w", s.GlobalRepo(), err)
 	}
 	if g == nil {
 		return console, nil
 	}
 	out, err := core.SharedChecks(console, g.checks)
 	if err != nil {
-		return nil, fmt.Errorf("galactus.json of the global configuration %s: %w", s.cfg.GlobalConfigRepo, err)
+		return nil, fmt.Errorf("galactus.json of the global configuration %s: %w", s.GlobalRepo(), err)
 	}
 	return out, nil
 }

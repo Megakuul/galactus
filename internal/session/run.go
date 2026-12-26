@@ -167,6 +167,8 @@ type run struct {
 	// instructions is the text the adapter places for its CLI; empty when
 	// the instructions were written into the working tree.
 	instructions string
+	// staleRules: the instructions changed since they were placed (mu).
+	staleRules bool
 	// tasks is the background work the CLI reports in flight; ownTurn says
 	// a turn the CLI started by itself is running. Both belong to proc and
 	// are cleared with it. While either is set the session is running even
@@ -393,7 +395,9 @@ func (r *run) placeInstructions(ctx context.Context) error {
 			return fmt.Errorf("instructions: %w", err)
 		}
 		if strings.TrimSpace(text) != "" {
+			r.mu.Lock()
 			r.instructions = text
+			r.mu.Unlock()
 			return nil
 		}
 	}
@@ -401,6 +405,47 @@ func (r *run) placeInstructions(ctx context.Context) error {
 		return fmt.Errorf("write instructions: %w", err)
 	}
 	return nil
+}
+
+// RefreshInstructions has every open session read its instructions again
+// before its next turn. The user changed the rules for all projects.
+func (m *Manager) RefreshInstructions() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.runs {
+		r.mu.Lock()
+		r.staleRules = true
+		r.mu.Unlock()
+	}
+}
+
+// freshInstructions places changed instructions and ends the process that
+// was started with the old ones; the next one goes on in the same
+// conversation. Work the agent left in the background is not cut off: then
+// it is for a later turn.
+func (r *run) freshInstructions() {
+	r.mu.Lock()
+	stale := r.staleRules && len(r.tasks) == 0 && !r.selfTurn
+	if stale {
+		r.staleRules = false
+	}
+	r.mu.Unlock()
+	if !stale {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	err := r.placeInstructions(ctx)
+	if err == nil {
+		r.stopProc(true)
+		err = r.adapter.Install(r.agentSession())
+	}
+	if err != nil {
+		r.m.log.Warn("session: the changed rules could not be placed", "session", r.id, "err", err)
+		r.mu.Lock()
+		r.staleRules = true
+		r.mu.Unlock()
+	}
 }
 
 func evalSymlinks(p string) string {
@@ -1060,6 +1105,7 @@ const maxStderrEvents = 200
 func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 	// Before every turn: the login may have been renewed, or have to be.
 	r.freshLogin()
+	r.freshInstructions()
 	r.mu.Lock()
 	h = r.proc
 	r.mu.Unlock()

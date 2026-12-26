@@ -543,18 +543,17 @@ project.
 
 - **Wants:** Style, conventions, templates, and what must pass before a
   delivery apply everywhere.
-- **Behaves:** A repository with global instructions and templates reaches
-  every session. "Build and test pipelines for all projects [...] a simple form
+- **Behaves:** Rules for all agents are written in the console and reach every
+  session, one that is open with its next turn. A repository chosen there adds
+  templates, profiles and rules for one agent (D184). "Build and test pipelines for all projects [...] a simple form
   that a project can override": checks are written once, in the console or in
   that repository, run on a machine before `galactus ship` delivers, and a
   project names only what is different for it (D179).
 - **Proof:** Write "British spelling" once: two projects follow it. Write
   `go test ./...` once: no Go project delivers with a failing test, and a
   project with `"go-test": false` does.
-- **Built:** checks yes; instructions partly. **Stand-ins:** yes. **For real:**
-  no: neither is set up on the real server.
-- **Note:** The repository can only be set in the server's NixOS configuration, and the
-  console does not show it. The checks need no repository.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no: neither rules nor checks
+  are written on the real server yet.
 
 ### R5.2 Projects may differ
 

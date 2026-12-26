@@ -22,7 +22,7 @@ incomplete, the section says so.
 1. [First login and passkeys](#1-first-login-and-passkeys)
 2. [Model accounts and the pool](#2-model-accounts-and-the-pool)
 3. [Projects and their memory](#3-projects-and-their-memory)
-4. [The global defaults repository](#4-the-global-defaults-repository)
+4. [Rules for all projects](#4-rules-for-all-projects)
 5. [Sessions](#5-sessions)
 6. [Questions and the inbox](#6-questions-and-the-inbox)
 7. [Ideas](#7-ideas)
@@ -401,11 +401,25 @@ same account does not see them, and they are deleted with the session.
 (its default devShell). `galactus run` runs jobs inside that devShell on
 Linux and macOS nodes. For Windows nodes see section 8.
 
-## 4. The global defaults repository
+## 4. Rules for all projects
 
-Your preferences for every project (coding style, conventions, how you like
-commits) live in one GitHub repository of your own. Set it in the NixOS
-module:
+What every agent follows in every project (style, conventions, how you like commits,
+what you never want) is written once, under **Settings > Rules**. New sessions have
+it from the start, sessions that are open from their next turn, in the same
+conversation. A project's own instructions go first where they say something else.
+The independent check before a delivery holds the work against the rules too. Only who
+may manage settings sees and changes them. They can have up to 32 KB; agents read them
+with every turn, so short ones work best.
+
+Commands that have to pass before a delivery are under **Settings > Checks**
+(section 11).
+
+### A repository with more
+
+Rules for one kind of agent, starter files for new projects, audience profiles and
+rules you want to keep in Git live in one GitHub repository of your own. Choose it
+under **Settings > Rules**; one that cannot be read is refused. It applies together with
+the text above. The server's configuration can name it instead, and then goes first:
 
 ```nix
 services.galactus.globalConfigRepo = "alice/agent-defaults";

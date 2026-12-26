@@ -28,6 +28,8 @@ and why something is as it is to `DECISIONS.md`.
   Claude, Gemini apart from the Claude and GPT models on Antigravity, a model with its own
   limit on Codex. Automatic ideas start fewer sessions at once on a small plan. Not yet
   seen with a model of a real account at 100 %.
+- **Rules for all projects** are written in the console (Settings > Rules, D184), where a
+  repository with more of them can be chosen too. Not yet used by a real session.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.
@@ -48,9 +50,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 
 1. **The live screen works fully on Linux only (R9.3, D161).** Programs on macOS and
    Windows are on the machine's own screen: view only, and only if its owner allows it.
-2. **Rules for all projects (R5.1)** can only be set in the server's
-   configuration and are not set there. An agent checks work before delivery (D134); a command of yours that must pass cannot be set.
-3. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
+2. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
    of such a project, looks at its sessions that stopped and finishes them (D167); tried with a
    real Codex account in a test, not yet on this installation.
    [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.

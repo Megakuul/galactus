@@ -380,6 +380,12 @@ export const audiences = {
  * {github: {token_set, token_source, login, owner, checked_at, error, accounts}, git: {name, email}}.
  * Tokens and keys are only ever sent, never returned.
  */
+/** What every agent is told in every project: {text, repository, repository_fixed, max_bytes, problem}. */
+export const rules = {
+  get: (o) => get('/settings/rules', o),
+  set: (changes) => put('/settings/rules', changes),
+};
+
 /** Checks before a delivery, for all projects: {checks, in_force, repository, problem}. */
 export const checks = {
   get: (o) => get('/settings/checks', o),

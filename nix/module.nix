@@ -658,7 +658,7 @@ in
       type = types.nullOr (types.strMatching "[^/]+/[^/]+");
       default = null;
       example = "megakuul/galactus-config";
-      description = ''"owner/name" of the repository with defaults for all projects (R5).'';
+      description = ''"owner/name" of the repository with defaults for all projects (R5). It can also be chosen in the console, under Settings > Rules; this one goes first.'';
     };
 
     discord = {

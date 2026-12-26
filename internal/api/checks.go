@@ -16,7 +16,7 @@ type Checks struct {
 	// Shared adds those of the global configuration repository, Repo ("" for
 	// none), which go before.
 	Shared func(ctx context.Context) ([]core.DeliveryCheck, error)
-	Repo   string
+	Repo   func() string
 	// Project are the checks of a project as its default branch has them.
 	Project func(ctx context.Context, projectID string) ([]core.ProjectCheck, error)
 }
@@ -36,7 +36,10 @@ func (s *Server) getChecks(w http.ResponseWriter, r *http.Request) {
 		missing(w, "checks before a delivery")
 		return
 	}
-	v := checksView{Checks: c.Console(), Repository: c.Repo}
+	v := checksView{Checks: c.Console()}
+	if c.Repo != nil {
+		v.Repository = c.Repo()
+	}
 	all, err := c.Shared(r.Context())
 	if err != nil {
 		v.Problem = err.Error()
