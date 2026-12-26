@@ -39,6 +39,10 @@ func TestAttachments(t *testing.T) {
 	if !e.rec.has("Sessions.AskChat p1 what is this? shot.png=PNG") {
 		t.Errorf("chat:\n%s", e.rec.all())
 	}
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/asides", `{"text":"and this?","files":["`+id+`"]}`), 200)
+	if !e.rec.has(`Sessions.Aside s1 "" and this? shot.png=PNG`) {
+		t.Errorf("side question:\n%s", e.rec.all())
+	}
 	res := e.do("GET", "/api/v1/projects/p1/chat/files/shot.png", "")
 	if ct := res.Header.Get("Content-Type"); ct != "application/octet-stream" || res.Header.Get("Content-Disposition") != "attachment" {
 		t.Errorf("a file of a user is served as %q", ct)

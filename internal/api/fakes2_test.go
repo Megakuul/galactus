@@ -54,8 +54,8 @@ func (f *fakeSessionsPlus) CheckAccount(_ context.Context, accountID string) (co
 	}
 	return core.Account{ID: accountID, Provider: core.AgentClaude, Info: core.AgentInfo{LoggedIn: true, Plan: "Max"}}, nil
 }
-func (f *fakeSessionsPlus) Aside(_ context.Context, sessionID, asideID, question string, emit func(core.AsideEvent)) error {
-	if err := f.rec.call("Sessions.Aside %s %q %s", sessionID, asideID, question); err != nil {
+func (f *fakeSessionsPlus) Aside(_ context.Context, sessionID, asideID, question string, files []core.InFile, emit func(core.AsideEvent)) error {
+	if err := f.rec.call("Sessions.Aside %s %q %s%s", sessionID, asideID, question, fileList(files)); err != nil {
 		return err
 	}
 	emit(core.AsideEvent{Aside: "b1"})

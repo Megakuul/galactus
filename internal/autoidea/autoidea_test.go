@@ -274,6 +274,7 @@ func TestWhatKeepsAnIdea(t *testing.T) {
 	foreign.UserID, undrivable.UserID = "u2", "undrivable"
 	w.denied["u2 project p1"] = true
 	w.projects = append(w.projects, core.Project{ID: "gone", Archived: true})
+	w.projects[2].StandIn = core.StandInOff
 	w.ideas = []core.Idea{held, old("unsorted", ""), old("archived", "gone"), old("google", "pg"), old("codex", "px"), foreign, undrivable}
 	step(t, s)
 	if len(w.starts) != 0 {
@@ -739,5 +740,48 @@ func TestIdeasUseWhatWouldBeLost(t *testing.T) {
 		if len(w.starts) != 1 || w.starts[0].AccountID != c.want {
 			t.Errorf("%s: %+v", name, w.starts)
 		}
+	}
+}
+
+// Google supports no work that starts by itself: a Claude or Codex account
+// does it in a project whose agent is Antigravity, unless the project says no.
+func TestAnotherAgentStandsIn(t *testing.T) {
+	w, s, _ := setup(t)
+	project := &w.projects[2]
+	w.accounts = []core.Account{
+		{ID: "g1", Provider: core.AgentAntigravity, Usage: core.Usage{UpdatedAt: t0}},
+		{ID: "a1", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 40}},
+		{ID: "x1", Provider: core.AgentCodex, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 10}},
+	}
+	project.AccountID = "g1"
+	w.ideas = []core.Idea{old("i1", "pg")}
+	if got := states(t, s)["i1"]; got.State != core.AutoIdeaNext || !strings.HasPrefix(got.StandIn, "with Claude or Codex, because the provider of Antigravity") {
+		t.Fatalf("%+v", got)
+	}
+
+	blocked := func(want string) {
+		t.Helper()
+		step(t, s)
+		if got := states(t, s)["i1"]; len(w.starts) != 0 || got.State != core.AutoIdeaBlocked || !strings.Contains(got.Reason, want) || got.StandIn != "" {
+			t.Errorf("starts %+v, %+v, want %q", w.starts, got, want)
+		}
+	}
+	project.StandIn = core.StandInOff
+	blocked("“Work that starts by itself”")
+	project.StandIn, project.Isolated, project.Accounts = core.StandInAuto, true, []string{"g1"}
+	blocked("under Isolation")
+	project.StandIn, project.Accounts = "claude", []string{"g1", "x1"}
+	blocked("a Claude account could do it")
+
+	project.Accounts = []string{"g1", "a1", "x1"}
+	step(t, s)
+	if len(w.starts) != 1 || w.starts[0].AccountID != "a1" || w.starts[0].Agent != core.AgentClaude || !strings.Contains(w.starts[0].AccountWhy, "it stands in, because the provider of Antigravity") {
+		t.Fatalf("%+v", w.starts)
+	}
+	project.StandIn, w.sessions = "", nil
+	w.ideas = []core.Idea{old("i2", "pg")}
+	step(t, s)
+	if len(w.starts) != 2 || w.starts[1].AccountID != "x1" || w.starts[1].Agent != core.AgentCodex {
+		t.Fatalf("the one with the most left: %+v", w.starts)
 	}
 }

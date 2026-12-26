@@ -100,3 +100,25 @@ func TestAutoPushWithoutGitHub(t *testing.T) {
 		t.Errorf("%+v %v", res, err)
 	}
 }
+
+func TestStandIn(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := t.Context()
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Stand-in", DefaultAgent: core.AgentAntigravity})
+	if err != nil || p.StandIn != core.StandInAuto {
+		t.Fatalf("anybody by default: %q %v", p.StandIn, err)
+	}
+	for _, v := range []string{"codex", core.StandInOff, core.StandInAuto} {
+		if p, err = e.svc.Update(ctx, p.ID, core.UpdateProject{StandIn: &v}); err != nil || p.StandIn != v {
+			t.Errorf("%s: %q %v", v, p.StandIn, err)
+		}
+		if got, err := e.svc.Get(ctx, p.ID); err != nil || got.StandIn != v {
+			t.Errorf("%s, stored: %q %v", v, got.StandIn, err)
+		}
+	}
+	// Its own provider does not let it, so it cannot stand in for itself.
+	bad := "antigravity"
+	if _, err := e.svc.Update(ctx, p.ID, core.UpdateProject{StandIn: &bad}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("antigravity: %v", err)
+	}
+}

@@ -682,15 +682,18 @@ unless changed here.
 - `audience`: the ID of an audience profile; `"balanced"` is the default.
 - `auto_push` (added later): `"on"` (default) or `"off"`: whether what a
   session commits goes to its branch on GitHub after each turn.
+- `stand_in` (added later): who does the work that starts by itself where the
+  project's agent may not: `"auto"` (default: Claude or Codex, whichever has the
+  most left), `"claude"`, `"codex"` or `"off"`.
 
 `CreateProject` accepts the same fields; leaving one out or sending `""`
 means the default. `AudienceProfile` is `{"id", "name", "description"}`;
 `description` is one or two plain sentences for a picker.
 
 `UpdateProject` is any subset of `{"name", "default_agent", "account_id",
-"ai_traces", "audience", "auto_push"}`. A field that is absent is left alone.
+"ai_traces", "audience", "auto_push", "stand_in"}`. A field that is absent is left alone.
 `"account_id": ""` removes the pin, `"audience": ""` means `"balanced"`,
-`"ai_traces": ""` means `"hidden"`, `"auto_push": ""` means `"on"`. The slug cannot be changed. The repository has a route of its
+`"ai_traces": ""` means `"hidden"`, `"auto_push": ""` means `"on"`, `"stand_in": ""` means `"auto"`. The slug cannot be changed. The repository has a route of its
 own, and the default branch is the repository's.
 
 ## Routes
@@ -1275,7 +1278,7 @@ attachments; the UI fetches them and shows pictures from a `blob:` URL.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| POST | `/sessions/{id}/asides` | `{"text": "...", "aside": ""}` -> a stream, see below. `aside` is empty for a new branch of the conversation and the ID an earlier answer began with for a follow-up |
+| POST | `/sessions/{id}/asides` | `{"text": "...", "aside": "", "files": []}` -> a stream, see below. `aside` is empty for a new branch of the conversation and the ID an earlier answer began with for a follow-up; `files` names attachments, as everywhere |
 | DELETE | `/sessions/{id}/asides/{aside}` | -> `{}`. Stops an answer being written and deletes the branch. Unknown IDs are not an error |
 
 The answer is `text/plain`, one JSON object (`core.AsideEvent`) per line, in
@@ -1284,11 +1287,11 @@ this order: `{"aside": "<id>"}`, then any number of `{"delta": "..."}`
 looks at) and `{"text": "..."}` (a finished piece of the answer, replacing
 the deltas since the last one), and last `{"done": true}` or `{"error":
 "..."}`. A question that cannot be asked at all is an ordinary error
-response: 400 for an agent whose CLI cannot branch a conversation (today
-everything but Claude Code) or an empty question, 404 for a closed branch,
+response: 400 for an empty question, 404 for a closed branch,
 503 with `restarting` when a restart cut it off (ask again, with the same `aside`),
 409 while the previous question of the branch is still being answered, when
-four branches are open, or when the session has no conversation yet.
+four branches are open. Where the CLI cannot branch the conversation, a new one
+that reads Galactus's record of the session answers.
 Ending the request stops the answer. Nothing of this appears in the
 session's events. Branches are also dropped when the session closes.
 
@@ -1407,6 +1410,7 @@ branch already contained the session's commits and nothing was pushed.
 |---|---|---|
 | POST | `/projects` | also takes `"delivery"` (empty: `push`); 400 for another value |
 | PATCH | `/projects/{id}` | also takes `"delivery"`; applies from the next delivery on |
+| GET | `/meta` | adds `"agent_features"`: `{"checked_at", "checked_with", "agents": ["claude", ...], "features": [{"id", "name", "agents": {"claude": {"state": "yes"\|"partly"\|"no", "reason"?: "cli"\|"terms"\|"open", "why"?, "instead"?}}}]}` |
 | GET | `/meta` | adds `"delivery": ["push", "pull_request"]`, the values the server takes |
 | POST | `/sessions/{id}/ship` | `{"title"?, "body"?}` -> `Delivery`, plus `number` and `title` of the pull request at the top level in `pull_request` mode |
 | POST | `/sessions/{id}/pr` | the older name of `/ship`; still needs `title`, answers the same body (which contains the fields of `PullRequest` it always had when the project uses pull requests) |

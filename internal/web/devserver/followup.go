@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
 )
 
 // followUpsFor stands in for the session manager's follow-up: sessions at
@@ -21,6 +22,11 @@ func (s *server) followUpsFor(r *http.Request) core.FollowUpStatus {
 		}
 		f := core.FollowUp{SessionID: ss.ID, ProjectID: ss.ProjectID, State: core.FollowUpScheduled, Reason: "it checks that everything you asked for is done",
 			At: ss.UpdatedAt.Add(time.Duration(s.followUp.WaitMinutes) * time.Minute)}
+		by, why := "it", ""
+		if p := s.projects[ss.ProjectID]; p != nil && !usageprobe.Unattended(ss.Agent) && p.StandIn != core.StandInOff {
+			by, why = usageprobe.StandIns(*p)[0].Name(), ", because "+usageprobe.StandInWhy(ss.Agent)
+			f.Reason = by + " checks whether everything you asked for is done" + why
+		}
 		switch {
 		case ss.State == core.SessionFailed && s.accounts[ss.AccountID] != nil && s.accounts[ss.AccountID].NeedsLogin:
 			f.State, f.Reason, f.At, f.NeedsUser = core.FollowUpOff, "its account needs a login", time.Time{}, true
@@ -28,7 +34,7 @@ func (s *server) followUpsFor(r *http.Request) core.FollowUpStatus {
 			f.State, f.Reason, f.At = core.FollowUpOff, "checking sessions is switched off", time.Time{}
 			f.NeedsUser = ss.State == core.SessionFailed
 		case f.At.Before(time.Now()):
-			f.State, f.Reason, f.At = core.FollowUpDone, "it checked that everything you asked for is done", time.Time{}
+			f.State, f.Reason, f.At = core.FollowUpDone, by+" checked that everything you asked for is done", time.Time{}
 		}
 		out.Sessions = append(out.Sessions, f)
 	}

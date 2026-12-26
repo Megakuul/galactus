@@ -468,6 +468,9 @@ func TestPerhapsAQuestionNobodyChecks(t *testing.T) {
 	for name, agent := range map[string]core.AgentKind{"antigravity": core.AgentAntigravity, "switched off": core.AgentClaude, "account": core.AgentClaude} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, config.Sandbox{Disabled: true})
+			if agent == core.AgentAntigravity {
+				h.projects.standIn = core.StandInOff
+			}
 			set := core.FollowUpSettings{Enabled: name != "switched off"}
 			if err := h.m.ConfigureFollowUps(ctx, set); err != nil {
 				t.Fatal(err)
@@ -527,5 +530,28 @@ func TestPerhapsAQuestionAtTheSecondCheck(t *testing.T) {
 	h.wantFollow(s.ID, core.FollowUpDone, "everything")
 	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
 		t.Errorf("questions nobody asked: %+v", open)
+	}
+}
+
+// A session another agent looked at closes like one that checked itself, and
+// keeps a question neither of them filed.
+func TestCleanupAfterStandIn(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	h.finds("Requirements: done")
+	done, asks := h.antigravity("say:Built."), h.antigravity("say:Which_logo?")
+	for _, s := range []core.Session{done, asks} {
+		h.deliver(s.ID)
+		h.lookedAt(s.ID)
+	}
+	h.follow(asks.ID, core.SessionIdle)
+	h.wantFollow(done.ID, core.FollowUpDone, "checked that everything")
+	h.wantAsked(asks.ID, "Which logo?")
+	h.age(done.ID, time.Hour)
+	h.age(asks.ID, time.Hour)
+	h.sweep()
+	h.wantClosed(done.ID)
+	if got, _ := h.m.Get(ctx, asks.ID); got.State != core.SessionIdle {
+		t.Errorf("closed with an open question: %s", got.State)
 	}
 }

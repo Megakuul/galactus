@@ -537,10 +537,10 @@ func (a *app) cmdImagine(args []string) int {
 	return code
 }
 
-func picturesLater(c *client, dir string, missing []string, until time.Time) (time.Time, error) {
+func picturesLater(c *client, dir string, missing []string, until time.Time) (wire.PicturesLaterResult, error) {
 	var res wire.PicturesLaterResult
 	err := c.do(context.Background(), "POST", wire.PathPictures, nil, wire.PicturesLater{Dir: filepath.ToSlash(dir), Missing: missing, Until: until}, &res)
-	return res.At, err
+	return res, err
 }
 
 // remindPictures has the session told when the missing pictures are likely to
@@ -553,18 +553,23 @@ func (a *app) remindPictures(c *client, plan picturePlan, res wire.DelegateResul
 	if res.Refused != nil {
 		until = res.Refused.Until
 	}
-	at, err := picturesLater(c, dir, plan.names(left), until)
+	later, err := picturesLater(c, dir, plan.names(left), until)
 	if len(left) == 0 {
 		return // an entry that stays is only a reminder too many
 	}
 	names := strings.Join(plan.names(left), ", ")
+	at := later.At.UTC().Format("2006-01-02 15:04 MST")
 	switch {
 	case err != nil:
 		fmt.Fprintf(a.stderr, "galactus: missing: %s. Carry on without them, and before you finish run: galactus imagine --resume %s\n", names, dir)
-	case at.IsZero():
+	case later.At.IsZero():
 		fmt.Fprintf(a.stderr, "galactus: missing: %s. This was tried often enough; go on without them for good and tell the user which pictures are missing\n", names)
+	case later.By == string(core.PicturesByAgent):
+		fmt.Fprintf(a.stderr, "galactus: missing: %s. Carry on with everything that does not need them, and deliver it. Your provider does not support that you are told to go on, so an agent of another account takes this session over at %s and has them made. Do not wait for that\n", names, at)
+	case later.By == string(core.PicturesByUser):
+		fmt.Fprintf(a.stderr, "galactus: missing: %s. Carry on with everything that does not need them, and deliver it. Your provider does not support that you are told to go on, so the user is asked at %s whether you make them. Tell the user which pictures are missing. Do not wait for that\n", names, at)
 	default:
-		fmt.Fprintf(a.stderr, "galactus: missing: %s. Carry on with everything that does not need them, and deliver it: this session is told at %s to make them, also when your turn has ended. Do not wait for that\n", names, at.UTC().Format("2006-01-02 15:04 MST"))
+		fmt.Fprintf(a.stderr, "galactus: missing: %s. Carry on with everything that does not need them, and deliver it: this session is told at %s to make them, also when your turn has ended. Do not wait for that\n", names, at)
 	}
 }
 

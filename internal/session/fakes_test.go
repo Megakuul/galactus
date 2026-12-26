@@ -258,6 +258,7 @@ type fakeProjects struct {
 	// unsaved makes ReleaseCheckout refuse the named checkout, like a tree
 	// with commits that are not on GitHub.
 	unsaved  map[string]bool
+	standIn  string // core.Project.StandIn
 	released []string
 	forced   []string
 	// handed are the sessions that delivered something.
@@ -383,7 +384,7 @@ func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
 	if id != "p1" && id != "p2" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", AccountID: p.tied, Isolated: p.only != nil, Accounts: p.only}, nil
+	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", AccountID: p.tied, Isolated: p.only != nil, Accounts: p.only, StandIn: p.standIn}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }

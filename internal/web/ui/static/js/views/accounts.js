@@ -9,6 +9,8 @@ import * as data from '../core/data.js';
 import { can, me, mayManage, shares } from '../core/me.js';
 import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
+import { support } from '../lib/features.js';
+import { agentsCompared } from './agents-compared.js';
 import { blockedUntil, loginPath, moveTerms, needsLogin, windowPlan, windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
@@ -154,7 +156,9 @@ export function mount(root, _params, ctx) {
         fill(verdict, icon(ic), h('span', null, text));
       };
       const top = h('div', { class: 'ac-overview' }, verdict, overview);
-      fill(host, top, groups, none);
+      const compared = h('div');
+      fill(host, top, groups, none, compared);
+      let comparison = null;
 
       const draw = () => {
         const all = data.accounts.value;
@@ -178,6 +182,11 @@ export function mount(root, _params, ctx) {
         const of = (p) => all.filter((a) => a.provider === p);
         reconcile(groups, present, (p) => p, (p) => providerGroup(p, of(p)), (el, p) => el.update(of(p)));
         none.hidden = all.length > 0;
+        const next = data.meta.value?.agent_features;
+        if (next && JSON.stringify(next) !== comparison) {
+          comparison = JSON.stringify(next);
+          fill(compared, agentsCompared(next));
+        }
         groups.hidden = !all.length;
       };
       s.watch([data.accounts, data.meta, shares, data.users, moves], draw);
@@ -470,7 +479,7 @@ export function mount(root, _params, ctx) {
         if (![...freeSel.options].some((o) => o.value === free)) freeSel.append(h('option', { value: free }, `${free} %`));
         freeSel.value = free;
       }
-      const windows = windowPlan(a);
+      const windows = windowPlan(a, Date.now(), support(data.meta.value?.agent_features, a.provider, 'windows'));
       keepRow.hidden = !manage || !windows.offer;
       keepNote.hidden = !manage || windows.offer || !windows.text;
       keepNote.textContent = windows.text;

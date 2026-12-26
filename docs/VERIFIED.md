@@ -1675,3 +1675,31 @@ the requests.
   phone.
 - `galactus brief` names a machine that is paused or short of memory or disk space.
 - **Not run:** a real service, backup or update that fails.
+
+## The agents compared, side questions and stand-ins (D167)
+
+- `TestRealAside` on 2026-12-26 with the accounts of this installation, Codex 0.179.0
+  (`gpt-6-luna`) and Antigravity 1.6.2 (`gemini-4-neon-high`): a real session was told a
+  word and slept in the shell. A side question with a picture was answered after 3 and
+  9 seconds, while the session went on, with the word and "a red circle". The follow-up,
+  which asked for a file, was refused with the reason. The session ended its turn as if nothing had been asked.
+  Codex branched its conversation; Antigravity got Galactus's record.
+  It ran inside a delegate, where bubblewrap cannot be nested, so with the sandbox off:
+  that a side question *cannot* write is shown by `TestAsideOnlyLooks` with stand-in CLIs
+  and real bubblewrap, not by the real ones.
+- The hook that holds edits back until the brief is filed: both real CLIs were refused an
+  edit, said why, and could edit after it.
+- Skills: the real Antigravity used one from `$HOME/.agents/skills`.
+- Stand-ins for ideas of Antigravity projects: tests with made-up accounts (which agent,
+  isolated projects, "nobody", no account left) and the demo server.
+- The table on Accounts, the project setting, the side window with a picture: headless
+  Chromium against the demo server, wide and as on a phone.
+- Stopped Antigravity sessions: tests with stand-in CLIs (done, left over, a question,
+  no verdict, limited project, no allowance, a message in between), and
+  `TestRealStandIn` on 2026-12-26: a real Codex account looked at a session that had
+  promised a file and not written it, found just that, took it over and wrote it,
+  14 seconds in all. The Antigravity side was a stand-in CLI and the sandbox was off.
+- Pictures missing in an Antigravity session: tests in which another agent takes over
+  for them, and in which the user is asked because nobody may.
+- **Not run:** an idea of an Antigravity project started by a real stand-in; the side
+  window in the console of this installation with Codex or Antigravity.

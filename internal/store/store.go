@@ -289,7 +289,7 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration) error {
 // ---------------------------------------------------------------- statements
 
 const (
-	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push, isolated, accounts"
+	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push, isolated, accounts, stand_in"
 	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom, needs_login, size_set"
 	sessionCols = "id, project_id, account_id, agent, title, state, branch, agent_ref, handoff_from, created_at, updated_at, " +
 		"checkout_id, limited_until, model, effort, queued_messages, account_why"
@@ -547,7 +547,7 @@ func (s *Store) PutProject(ctx context.Context, p core.Project) error {
 	}
 	_, err := s.exec(ctx, s.putProject, "put project",
 		p.ID, p.Slug, p.Name, p.GitHubRepo, p.DefaultBranch, string(p.DefaultAgent), p.AccountID, created, boolInt(p.Archived),
-		p.AITraces, p.Audience, p.Delivery, p.AutoPush, boolInt(p.Isolated), accounts)
+		p.AITraces, p.Audience, p.Delivery, p.AutoPush, boolInt(p.Isolated), accounts, p.StandIn)
 	return err
 }
 
@@ -555,7 +555,7 @@ func scanProject(r scanner) (core.Project, error) {
 	var p core.Project
 	var created sql.NullInt64
 	var agent, accounts string
-	if err := r.Scan(&p.ID, &p.Slug, &p.Name, &p.GitHubRepo, &p.DefaultBranch, &agent, &p.AccountID, &created, &p.Archived, &p.AITraces, &p.Audience, &p.Delivery, &p.AutoPush, &p.Isolated, &accounts); err != nil {
+	if err := r.Scan(&p.ID, &p.Slug, &p.Name, &p.GitHubRepo, &p.DefaultBranch, &agent, &p.AccountID, &created, &p.Archived, &p.AITraces, &p.Audience, &p.Delivery, &p.AutoPush, &p.Isolated, &accounts, &p.StandIn); err != nil {
 		return p, wrapScan(err)
 	}
 	p.DefaultAgent = core.AgentKind(agent)

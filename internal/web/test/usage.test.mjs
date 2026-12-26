@@ -55,7 +55,8 @@ test('the card says how the windows are planned and what it costs', () => {
   assert.equal(windowPlan(acc('claude', { no_window: true }), now).offer, false);
   assert.match(windowPlan(acc('claude', { no_window: true }), now).text, /no 5-hour limit/);
   assert.equal(windowPlan(acc('antigravity'), now).offer, false);
-  assert.match(windowPlan(acc('antigravity'), now).text, /Google does not support/);
+  const gap = { state: 'no', reason: 'terms', why: 'Google does not support it.', instead: 'Claude has it.' };
+  assert.match(windowPlan(acc('antigravity'), now, gap).text, /windows here\. Google does not support it\. Claude has it\.$/);
   assert.match(windowPlan(acc('claude'), now).text, /600 tokens/);
   assert.match(windowPlan(acc('codex'), now).text, /11,000 tokens/);
   assert.equal(windowPlan(acc('codex'), now).status, null);

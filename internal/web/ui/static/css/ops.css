@@ -36,6 +36,33 @@ a.ac-fact:hover { color: var(--text); }
 .ac-meters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s-4); }
 .ac-reset { margin-top: 6px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.3; }
 .ac-at-limit { margin-top: var(--s-2); }
+/* What each agent can do. */
+.fc { overflow: hidden; margin-top: var(--s-3); padding: 0; }
+.fc-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.fc-table th, .fc-table td { padding: var(--s-2) var(--s-3); text-align: left; vertical-align: top; }
+.fc-table thead th { color: var(--text-2); font-weight: 600; }
+.fc-table thead th > span { vertical-align: middle; }
+.fc-table thead .avatar { display: inline-grid; margin-right: 6px; vertical-align: middle; }
+.fc-table tbody { border-top: 1px solid var(--line); }
+.fc-table tbody th { font-weight: 600; }
+.fc-table td:not([colspan]), .fc-table thead th:not(:first-child) { width: 8.5em; }
+.fc-why td { padding-top: 0; color: var(--text-2); }
+.fc-why p { margin: 0 0 var(--s-1); max-width: 84ch; }
+.fc-why ul { margin: 0; padding-left: 1.2em; }
+.fc-table tbody:last-child td { padding-top: var(--s-2); }
+.fc-instead { color: var(--text); }
+.fc-mark { display: inline-flex; align-items: center; gap: 6px; }
+.fc-mark .icon { width: 15px; height: 15px; flex: none; }
+.fc-mark[data-state='yes'] .icon { color: var(--ok); }
+.fc-mark[data-state='partly'] .icon { color: var(--warn); }
+.fc-mark[data-state='no'] { color: var(--text-2); }
+@media (max-width: 640px) {
+  .fc-table th, .fc-table td { padding-inline: var(--s-2); }
+  .fc-table td:not([colspan]), .fc-table thead th:not(:first-child) { width: 4.6em; }
+  .fc-table thead .avatar { display: none; }
+  .fc-table thead th { font-size: var(--fs-xs); }
+  .fc-mark { flex-direction: column; align-items: flex-start; gap: 0; font-size: var(--fs-xs); }
+}
 .ac-hint { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .ac-actions { display: flex; align-items: center; gap: var(--s-2); margin-top: auto; padding-top: var(--s-3); border-top: 1px solid var(--line); }
 .ac-actions .btn { min-height: var(--touch); }

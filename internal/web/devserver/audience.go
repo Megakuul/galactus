@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -219,6 +221,12 @@ func (s *server) updateProject(p *core.Project, in core.UpdateProject) error {
 			return invalid("auto_push must be on or off")
 		}
 		next.AutoPush = *in.AutoPush
+	}
+	if in.StandIn != nil {
+		if !slices.Contains([]string{"", core.StandInAuto, core.StandInOff, "claude", "codex"}, *in.StandIn) {
+			return invalid("stand_in must be auto, claude, codex or off")
+		}
+		next.StandIn = cmp.Or(*in.StandIn, core.StandInAuto)
 	}
 	if in.Audience != nil {
 		v, err := normAudience(*in.Audience)

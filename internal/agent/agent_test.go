@@ -361,6 +361,11 @@ func TestCommandLines(t *testing.T) {
 		if !strings.Contains(hook, `type="command"`) || !strings.Contains(hook, "stop block") {
 			t.Errorf("stop hook override: %q", hook)
 		}
+		if !slices.ContainsFunc(c.Argv, func(a string) bool {
+			return strings.HasPrefix(a, `hooks.PreToolUse=[{matcher="^apply_patch$"`) && strings.Contains(a, "edit codex")
+		}) {
+			t.Errorf("no hook before edits: %q", c.Argv)
+		}
 		s.Ref = "01a29a13-7016-77e1-807d-3c809af9cbea"
 		c, _ = a.Headless(s, "more")
 		n := len(c.Argv)
@@ -551,17 +556,29 @@ func TestMemoryHook(t *testing.T) {
 	expect("only memory changed", hook("check"), "ok")
 
 	// A brief that is due holds back edits and, once, the end of the turn.
-	edit := func(path string) string {
+	editWith := func(cli string, call any) string {
 		t.Helper()
-		cmd := exec.Command("/bin/sh", filepath.Join(s.InstallDir, "hook.sh"), "edit")
+		cmd := exec.Command("/bin/sh", filepath.Join(s.InstallDir, "hook.sh"), "edit", cli)
 		cmd.Dir = s.WorkDir
-		in, _ := json.Marshal(map[string]any{"tool_name": "Write", "tool_input": map[string]string{"file_path": path, "content": `x "_path":"y`}})
+		in, _ := json.Marshal(call)
 		cmd.Stdin = bytes.NewReader(in)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(out)
+	}
+	edit := func(path string) string {
+		t.Helper()
+		return editWith("claude", map[string]any{"tool_name": "Write", "tool_input": map[string]string{"file_path": path, "content": `x "_path":"y`}})
+	}
+	// Codex names files in its patch, Antigravity in an argument, both mostly
+	// relative to the working tree.
+	patch := func(path string) string {
+		return editWith("codex", map[string]any{"tool_name": "apply_patch", "tool_input": map[string]string{"command": "*** Begin Patch\n*** Update File: " + path + "\n@@\n-a\n+b\n*** End Patch"}})
+	}
+	agy := func(path string) string {
+		return editWith("antigravity", map[string]any{"toolCall": map[string]any{"name": "write_file", "args": map[string]string{"Path": path, "Content": "x"}}})
 	}
 	inTree := filepath.Join(s.WorkDir, "main.go")
 	expect("no brief is due", edit(inTree), "")
@@ -570,6 +587,16 @@ func TestMemoryHook(t *testing.T) {
 		t.Errorf("an edit before the brief: %q", out)
 	}
 	expect("a file outside the tree", edit("/tmp/notes.md"), "")
+	for _, path := range []string{inTree, "main.go"} {
+		if out := patch(path); !strings.Contains(out, `"permissionDecision":"deny"`) {
+			t.Errorf("codex edits %s before the brief: %q", path, out)
+		}
+		if out := agy(path); !strings.Contains(out, `"decision":"deny"`) || !strings.Contains(out, "galactus brief") {
+			t.Errorf("antigravity edits %s before the brief: %q", path, out)
+		}
+	}
+	expect("codex, a file outside the tree", patch("/tmp/notes.md"), "")
+	expect("antigravity, a file outside the tree", strings.TrimSpace(agy("/tmp/notes.md")), "{}")
 	expect("nothing changed for a question", hook("check"), "ok")
 	write("main.go", "package main // by a command\n")
 	write("docs/STATUS.md", "# Status\n\nand the memory\n")
@@ -585,6 +612,8 @@ func TestMemoryHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("filed", edit(inTree), "")
+	expect("filed, codex", patch("main.go"), "")
+	expect("filed, antigravity", strings.TrimSpace(agy("main.go")), "{}")
 	if err := BriefFiled(s.StateDir); err != nil {
 		t.Errorf("filing twice: %v", err)
 	}

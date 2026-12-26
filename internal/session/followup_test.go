@@ -388,6 +388,7 @@ func TestFollowUpBlockedUser(t *testing.T) {
 // down is filed for it.
 func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.projects.standIn = core.StandInOff
 	h.followUps()
 	var ids []string
 	for _, prompt := range []string{"say:Which_one?", "say:Built."} {
@@ -399,7 +400,7 @@ func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 	h.follow(ids[0], core.SessionIdle)
 	h.follow(ids[1], core.SessionIdle)
 	h.wantFollow(ids[0], core.FollowUpAsked, "waits for your answer")
-	h.wantFollow(ids[1], core.FollowUpOff, "does not allow")
+	h.wantFollow(ids[1], core.FollowUpOff, "Work that starts by itself")
 	open, _ := h.inbox.Open(ctx, "p1")
 	if len(open) != 1 || open[0].SessionID != ids[0] || !strings.Contains(open[0].Details, "Which one?") || h.checks(ids[0]) != 0 {
 		t.Errorf("questions: %+v", open)
@@ -409,6 +410,7 @@ func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 // Nor may it be told to go on: the user hears that its work was not delivered.
 func TestFollowUpUndeliveredWithoutBackgroundUse(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.projects.standIn = core.StandInOff
 	h.followUps()
 	s := h.start(core.StartSession{Agent: core.AgentAntigravity})
 	h.projects.mu.Lock()

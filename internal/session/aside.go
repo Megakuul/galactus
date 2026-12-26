@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/sandbox"
 )
@@ -19,6 +21,10 @@ import (
 // that knows everything said so far, cannot change the working tree, and is
 // thrown away when its window closes. The session itself never hears of it:
 // nothing is queued, stored as an event, or interrupted.
+//
+// Where the CLI can branch a conversation (agent.Asider), it does. Otherwise,
+// or when that fails, a new conversation of the same agent is given Galactus's
+// record of the session instead (look.go).
 
 // maxAsides bounds the branches of one session that are open at a time.
 const maxAsides = 4
@@ -27,8 +33,13 @@ const maxAsides = 4
 type AsideEvent = core.AsideEvent
 
 type aside struct {
-	ref  string
-	busy bool
+	// id names the window; ref is the conversation at the CLI, "" until there
+	// is one.
+	id, ref string
+	// record: it is a conversation of its own about the session's record, not
+	// a branch.
+	record bool
+	busy   bool
 	// created: the branch exists at the CLI (its first question got an answer).
 	created bool
 	kill    func()
@@ -47,8 +58,10 @@ const (
 
 // keptAside is a branch as it is stored, for the next galactusd.
 type keptAside struct {
-	Ref string    `json:"ref"`
-	At  time.Time `json:"at"`
+	ID     string    `json:"id,omitempty"` // Ref if empty
+	Ref    string    `json:"ref"`
+	Record bool      `json:"record,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // saveAsidesLocked stores the branches a later galactusd can continue. The
@@ -57,7 +70,7 @@ func (r *run) saveAsidesLocked() {
 	var keep []keptAside
 	for _, a := range r.asides.open {
 		if a.created {
-			keep = append(keep, keptAside{a.ref, a.at})
+			keep = append(keep, keptAside{ID: a.id, Ref: a.ref, Record: a.record, At: a.at})
 		}
 	}
 	var err error
@@ -75,10 +88,6 @@ func (r *run) saveAsidesLocked() {
 // loadAsides takes over the branches of the galactusd before this one, whose
 // windows may still be open.
 func (r *run) loadAsides(ctx context.Context) {
-	asider, ok := r.adapter.(agent.Asider)
-	if !ok {
-		return
-	}
 	var kept []keptAside
 	b, err := r.m.deps.Store.KVGet(ctx, kvNamespace, asideKey+r.id)
 	if err != nil || json.Unmarshal(b, &kept) != nil {
@@ -87,14 +96,14 @@ func (r *run) loadAsides(ctx context.Context) {
 	r.asides.open = map[string]*aside{}
 	var old []*aside
 	for _, k := range kept {
-		a := &aside{ref: k.Ref, created: true, at: k.At, kept: true}
-		r.asides.open[k.Ref] = a
+		a := &aside{id: firstNonEmpty(k.ID, k.Ref), ref: k.Ref, record: k.Record, created: true, at: k.At, kept: true}
+		r.asides.open[a.id] = a
 		if time.Since(k.At) > asideMaxAge {
 			old = append(old, a)
 		}
 	}
 	for _, a := range old {
-		r.dropAside(asider, a)
+		r.dropAside(a)
 	}
 }
 
@@ -107,8 +116,9 @@ type asides struct {
 // through emit, which is called from this goroutine only. asideID is empty
 // for a new branch and the ID an earlier call reported for a follow-up. It
 // returns when the answer is complete, the question failed (also reported
-// through emit) or ctx ended, which stops the answer.
-func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string, emit func(AsideEvent)) error {
+// through emit) or ctx ended, which stops the answer. The window keeps copies
+// of files until it is closed.
+func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string, files []core.InFile, emit func(AsideEvent)) error {
 	if strings.TrimSpace(question) == "" {
 		return fmt.Errorf("%w: empty question", core.ErrInvalid)
 	}
@@ -116,14 +126,13 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	if err != nil {
 		return err
 	}
-	asider, ok := r.adapter.(agent.Asider)
-	if !ok {
-		return fmt.Errorf("%w: side questions are not available for %s sessions yet: its CLI cannot branch a conversation", core.ErrInvalid, r.adapter.Kind())
-	}
 	if st := r.session().State; st == core.SessionClosed {
 		return fmt.Errorf("%w: the session is closed", core.ErrConflict)
 	}
 	if err := m.Screen(ctx, core.GuardAside, r.session().ProjectID, sessionID, question); err != nil {
+		return err
+	}
+	if err := m.screenFiles(ctx, r.session().ProjectID, files); err != nil {
 		return err
 	}
 
@@ -141,7 +150,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		}
 		if oldest != nil {
 			r.asides.mu.Unlock()
-			r.dropAside(asider, oldest)
+			r.dropAside(oldest)
 			r.asides.mu.Lock()
 		}
 	}
@@ -157,8 +166,9 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		r.asides.mu.Unlock()
 		return fmt.Errorf("%w: %d side windows are open for this session; close one first", core.ErrConflict, maxAsides)
 	case a == nil:
-		a = &aside{ref: asider.NewAsideRef()}
-		r.asides.open[a.ref] = a
+		_, branches := r.adapter.(agent.Asider)
+		a = &aside{id: core.NewID(), record: !branches}
+		r.asides.open[a.id] = a
 	}
 	a.busy, a.kept, a.at = true, false, time.Now()
 	first := !a.created
@@ -169,27 +179,46 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		r.asides.mu.Unlock()
 	}()
 
-	cmd, err := asider.Aside(r.agentSession(), a.ref, first, question)
+	paths, err := r.keepAsideFiles(a, files)
 	if err != nil {
-		r.dropAside(asider, a)
-		return fmt.Errorf("%w: %v", core.ErrConflict, err)
+		if first {
+			r.dropAside(a)
+		}
+		return err
 	}
-	got, err := r.answer(ctx, r.spec(cmd.Argv, cmd.Env, nil), cmd, func(kill func()) {
+	asked := attach.Mention(question, paths, nil)
+	emit(AsideEvent{Aside: a.id})
+	started := func(kill func()) {
 		r.asides.mu.Lock()
 		a.kill = kill
 		r.asides.mu.Unlock()
-		emit(AsideEvent{Aside: a.ref})
-	}, emit)
+	}
+	var got answered
+	branched := false
+	if !a.record {
+		got, branched, err = r.askBranch(ctx, a, first, asked, started, emit)
+		// A conversation that cannot be branched, because there is none yet or
+		// its files did not come along, is no reason to give no answer.
+		if first && !m.isClosed() && ctx.Err() == nil && (!branched || err == nil && got.unanswered()) {
+			m.log.Info("session: a side question is answered from the record, the conversation could not be branched", "session", r.id, "err", err, "problem", got.problem())
+			r.asides.mu.Lock()
+			a.record, a.ref = true, ""
+			r.asides.mu.Unlock()
+		}
+	}
+	if a.record {
+		got, err = r.askRecord(ctx, a, first, asked, started, emit)
+	}
 	if m.isClosed() && (err != nil || ctx.Err() == nil && got.problem() != "") {
 		// The window asks again when galactusd is back, a branch that exists
 		// keeps what was said in it.
 		if first {
-			r.dropAside(asider, a)
+			r.dropAside(a)
 		}
 		return errClosing
 	}
 	if err != nil {
-		r.dropAside(asider, a)
+		r.dropAside(a)
 		return err
 	}
 	if got.end != nil {
@@ -200,7 +229,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	case got.stopped:
 		// The window was closed or the question withdrawn; nobody listens.
 		if first {
-			r.dropAside(asider, a)
+			r.dropAside(a)
 		}
 		return ctx.Err()
 	case got.end != nil && got.end.NotLoggedIn:
@@ -222,9 +251,59 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	if first {
 		// A branch whose first question failed may not exist; the next
 		// question starts a new one.
-		r.dropAside(asider, a)
+		r.dropAside(a)
 	}
 	return nil
+}
+
+// asideDir holds what belongs to one window: its files, and for one about the
+// record everything its CLI keeps.
+func (r *run) asideDir(a *aside) string { return filepath.Join(r.base, "asides", a.id) }
+
+func (r *run) keepAsideFiles(a *aside, files []core.InFile) ([]string, error) {
+	dir := filepath.Join(r.asideDir(a), "files")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	kept, err := attach.PutAll(dir, files, uploadLimits)
+	if err != nil {
+		r.m.dropChatFiles(dir, kept)
+		return nil, err
+	}
+	return chatFilePaths(dir, kept), nil
+}
+
+// askBranch has a branch of the session's conversation answer. asked is false
+// if the CLI could not be asked at all.
+func (r *run) askBranch(ctx context.Context, a *aside, first bool, question string, started func(func()), emit func(AsideEvent)) (got answered, asked bool, err error) {
+	asider := r.adapter.(agent.Asider)
+	as := r.agentSession()
+	files := filepath.Join(r.asideDir(a), "files")
+	as.ReadDirs, as.Images = []string{files}, imagesIn(question, files)
+	if first {
+		r.asides.mu.Lock()
+		a.ref = asider.NewAsideRef()
+		r.asides.mu.Unlock()
+	}
+	cmd, err := asider.Aside(as, a.ref, first, question)
+	if err != nil {
+		return got, false, err
+	}
+	spec := r.lookSpec(cmd, as, r.config(), filepath.Join(r.base, "home"), files, r.uploadsDir())
+	spec.Egress = r.egress.spec()
+	got, err = r.answer(ctx, spec, cmd, started, emit)
+	if got.ref != "" && first {
+		r.asides.mu.Lock()
+		a.ref = got.ref // the CLI names its conversations itself
+		r.asides.mu.Unlock()
+	}
+	return got, true, err
+}
+
+// unanswered reports whether it failed without a word, for a reason another
+// way of asking may not share.
+func (a answered) unanswered() bool {
+	return a.text == "" && !a.stopped && a.problem() != "" && (a.end == nil || a.end.Limit == nil && !a.end.NotLoggedIn && a.end.Refusal == "")
 }
 
 // answered is how a process that answers one question ended.
@@ -377,25 +456,27 @@ func (m *Manager) CloseAside(ctx context.Context, sessionID, asideID string) err
 	if a == nil {
 		return nil
 	}
-	if asider, ok := r.adapter.(agent.Asider); ok {
-		r.dropAside(asider, a)
-	}
+	r.dropAside(a)
 	return nil
 }
 
 // dropAside forgets a branch, stops its process and removes its files.
-func (r *run) dropAside(asider agent.Asider, a *aside) {
+func (r *run) dropAside(a *aside) {
 	r.asides.mu.Lock()
-	delete(r.asides.open, a.ref)
+	delete(r.asides.open, a.id)
 	if a.created {
 		r.saveAsidesLocked()
 	}
-	kill := a.kill
+	kill, ref := a.kill, a.ref
 	r.asides.mu.Unlock()
 	if kill != nil {
 		kill()
 	}
-	for _, f := range asider.AsideFiles(r.agentSession(), a.ref) {
+	gone := []string{r.asideDir(a)}
+	if asider, ok := r.adapter.(agent.Asider); ok && ref != "" && !a.record {
+		gone = append(gone, asider.AsideFiles(r.agentSession(), ref)...)
+	}
+	for _, f := range gone {
 		if err := os.RemoveAll(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			r.m.log.Warn("session: removing a side conversation", "session", r.id, "path", f, "err", err)
 		}
@@ -404,10 +485,6 @@ func (r *run) dropAside(asider agent.Asider, a *aside) {
 
 // closeAsides drops every branch; the session is ending.
 func (r *run) closeAsides() {
-	asider, ok := r.adapter.(agent.Asider)
-	if !ok {
-		return
-	}
 	r.asides.mu.Lock()
 	all := make([]*aside, 0, len(r.asides.open))
 	for _, a := range r.asides.open {
@@ -415,7 +492,7 @@ func (r *run) closeAsides() {
 	}
 	r.asides.mu.Unlock()
 	for _, a := range all {
-		r.dropAside(asider, a)
+		r.dropAside(a)
 	}
 }
 

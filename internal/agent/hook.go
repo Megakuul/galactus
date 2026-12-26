@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // MemoryFiles are the project memory files (requirement R3.1), relative to
@@ -71,9 +73,18 @@ func installHook(s Session, decisions ...string) error {
 			}
 		}
 	}
-	return writeAnswer(s, "edit-deny", map[string]any{"hookSpecificOutput": map[string]string{
+	deny := map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": briefDenied,
-	}})
+	}}
+	for kind, answer := range map[core.AgentKind]any{
+		core.AgentClaude: deny, core.AgentCodex: deny,
+		core.AgentAntigravity: map[string]string{"decision": "deny", "reason": briefDenied},
+	} {
+		if err := writeAnswer(s, "edit-"+string(kind), answer); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeAnswer(s Session, name string, v any) error {
@@ -96,6 +107,13 @@ func HookArgv(s Session, mode ...string) []string {
 func HookRan(s Session) bool {
 	_, err := os.Stat(filepath.Join(s.StateDir, "hook-ran"))
 	return err == nil
+}
+
+// editHookCommand is the shell command line a CLI is configured to run before
+// it edits a file: no edits before the request is understood. Commands can
+// still write files; the check at the end of the turn sees that.
+func editHookCommand(s Session, kind core.AgentKind) string {
+	return "cd " + shellQuote(s.WorkDir) + " && /bin/sh " + shellQuote(filepath.Join(s.InstallDir, hookFile)) + " edit " + string(kind)
 }
 
 // stopHookCommand is the shell command line a CLI is configured to run as

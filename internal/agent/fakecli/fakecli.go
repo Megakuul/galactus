@@ -29,6 +29,7 @@
 //	             with it ends there, as one of an account without a login
 //	refresh      replace the credential file with a new token, the way a
 //	             CLI does when its OAuth token has expired
+//	images       reply with the names of the pictures passed to Codex
 //	sh:COMMAND   run COMMAND with /bin/sh (underscores become spaces) and
 //	             reply with its output
 //
@@ -415,6 +416,15 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 	for _, word := range strings.Fields(prompt) {
 		key, arg, _ := strings.Cut(word, ":")
 		switch key {
+		case "images":
+			var names []string
+			for i, a := range f.args {
+				if a == "--image" && i+1 < len(f.args) {
+					names = append(names, filepath.Base(f.args[i+1]))
+				}
+			}
+			s.text("images: " + strings.Join(names, " "))
+			said = true
 		case "say":
 			if arg == "" {
 				continue // the word in a sentence, not a directive
@@ -1186,6 +1196,15 @@ func (f *fake) codex() int {
 		return 2
 	}
 	for i, a := range f.args {
+		if a == "fork" && i+1 < len(f.args) {
+			old, err := os.ReadFile(f.historyFile(f.args[i+1]))
+			if err != nil || f.marker("fake-no-fork") {
+				fmt.Fprintf(os.Stderr, "Error: thread/fork: thread/fork failed: no rollout found for thread id %s (code -32600)\n", f.args[i+1])
+				return 1
+			}
+			f.session = newID()
+			os.WriteFile(f.historyFile(f.session), old, 0o644)
+		}
 		if a == "resume" && i+1 < len(f.args) {
 			f.session = f.args[i+1]
 			if !f.exists(f.session) {

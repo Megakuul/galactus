@@ -543,6 +543,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		c.rec.IdeaKey = newIdeaKey()
 	}
 	prompt := c.prompt(m.projectState(ctx, c.project, c.commit, files), resume)
+	as.Images = imagesIn(c.prompt("", true), attached)
 	var cmd agent.Command
 	if l, ok := r.adapter.(agent.Looker); ok {
 		cmd, err = l.Look(as, prompt)
