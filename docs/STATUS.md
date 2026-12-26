@@ -29,7 +29,7 @@ and why something is as it is to `DECISIONS.md`.
   with Nix. Not yet tried with a model from Tripo's website.
 
 - **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
-  plan: seen 2026-12-26 with one picture, not yet with several views.
+  plan: seen 2026-12-26 with one picture and with three views (compared in `VERIFIED.md`).
 - **In progress: more of Tripo** (parts, skeletons, movements; `REQUESTS.md`, "more of
   Tripo"). Nothing of it is built. Tripo hides those tools from a login without
   `asset:edit`; Galactus asks for that since 2026-12-26 (D177), and the owner has to log in
