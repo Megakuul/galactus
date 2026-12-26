@@ -1076,9 +1076,8 @@ func mcpTools() []*mcpTool {
 			params: []mcpParam{
 				{name: "model", typ: "string", pos: 1, desc: "The GLB to work on, up to 100 MB. It is not changed. Required without list_moves."},
 				{name: "out", typ: "string", flag: "out", desc: "File in the working tree for the result, ending in .glb. Required without list_moves."},
-				{name: "parts", typ: "string", flag: "parts", desc: "Cut it into parts, each a node of its own: simple (few), balanced or detailed. 40 credits."},
-				{name: "fill", typ: "boolean", flag: "fill", desc: "With parts: close them where they were cut, if that shows. 30 credits."},
-				{name: "low_poly", typ: "integer", flag: "low-poly", desc: "Make it anew with this many triangles, 500 to 20000. 35 credits; try shrink3d first, which costs nothing."},
+				{name: "parts", typ: "string", flag: "parts", desc: "Cut it into parts, each a node of its own: simple (few), balanced or detailed. Not with low_poly. 40 credits."},
+				{name: "low_poly", typ: "integer", flag: "low-poly", desc: "Make it anew with this many triangles, 500 to 20000. 35 credits; only when shrink3d, which costs nothing, looks ragged from close up."},
 				{name: "rig", typ: "string", flag: "rig", desc: "Give it the skeleton of a biped, quadruped, hexapod, octopod, avian, serpentine or aquatic. Not with parts. 20 credits."},
 				{name: "moves", typ: "array", flag: "move", desc: "With rig: movements, by the name of a ready-made one (10 credits each) or for a biped in words as \"name seconds: what happens\" (30 each)."},
 				{name: "list_moves", typ: "string", flag: "moves", desc: "Only list the ready-made movements for this kind of skeleton, at no cost."},

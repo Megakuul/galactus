@@ -111,8 +111,9 @@ walking robot, a door that opens in view; not a tree, not a spinning coin):
   9. Give the builder the pick, the poses in order and poses.md (delegate --file
      for each). It animates real parts around real pivots, with easing, weight
      and follow-through: a gun is back in 0.1 s and returns in 0.5 s.
-     A model from make3d may be one mesh: cut the parts that move loose first, or
-     build it in code when that does not work.
+     A model from make3d is one mesh. galactus edit3d cuts a turret or a door
+     loose, which code then turns, and gives a character a skeleton and a walk;
+     see its --help. When it exits 69 or 126, cut in Blender or build it in code.
  10. Render the frame at the moment of each pose from the camera of the pick, as
      FRAMES/NAME.png, then: galactus compare DIR FRAMES
      Fix what differs most and repeat; it says when to stop. Poses do not show

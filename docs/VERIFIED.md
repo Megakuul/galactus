@@ -1758,8 +1758,33 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   has the right shape and all large parts, but pale camouflage (in its texture and its own
   preview too), soft edges, thick antennas, about 13 % too much width for its length against Opus's, and a turret
   that cannot turn. It took minutes instead of hours. Opus had only the one picture.
-- **Not run:** `--quality high` and `max`, an organic object, the limit against real
+- **Not run:** `--quality high` and `max`, the limit against real
   orders; what Tripo really charged (45 is by its list).
+
+### Working on 3D models with Tripo (D181, D183): what was run
+
+Real, 2026-12-26, with the owner's account, from two photos in the public domain, 255 credits by
+the list. Judged from renders in Blender, and loaded in three.js in headless Chromium.
+
+- A tank (45) and a man in armour (45, `--faces 60000`) from one photo each: whole from all sides.
+- `--parts simple` (40): hull, turret, gun, a hatch, and the tracks with wheels of each side, cut cleanly
+  at the turret's ring. With the turret turned by 60 degrees no hole shows.
+- Completing the parts (30): the openings in hull and turret stayed, hatches and brackets got blurred,
+  219,599 triangles instead of 146,406. Left out.
+- `--rig biped --move walk` (30): 78 bones, clean steps, feet on the ground. It carries the figure
+  forward by one and a half times its height in 2.3 s; only `Hip.position` does that. One hand
+  touched the hip in the photo and pulls the armour there along.
+- "salute 3s: raises the right hand to the helmet and lowers it again" (30): does that, lands a
+  little above the helmet. Skeleton and walk were not paid for again, and both movements are in one file.
+  The same order once more: 0 credits.
+- `--low-poly 10000` (35): 10,796 triangles; rounder wheels and cleaner rails than `shrink3d --faces 10000`,
+  from a distance the same.
+- Ready-made movements: 101 for a biped, `walk` for quadruped, hexapod and octopod, `march` for
+  serpentine and aquatic, none for avian.
+- Stand-in for Tripo: reuse of steps over days, `--again`, failures and cut-offs in each step, the limit,
+  wrong names before anything is paid.
+- **Not run:** the other bodies, `balanced` and `detailed`, low poly with a skeleton in one order, what
+  Tripo really charged.
 
 ### Key poses for things that move (D155): what was run
 

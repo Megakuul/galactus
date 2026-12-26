@@ -59,7 +59,7 @@ retarget {"motion_id":"preset:biped:walk","motion_source":"preset","source_model
 	}
 	// What is wrong costs nothing and is not even noted.
 	made, before := len(f.edits), spentNow()
-	for _, e := range []Edit{{}, {Rig: "biped", Moves: []Move{{Name: "moonwalk"}}}, {Parts: "simple", Rig: "biped"}, {Moves: []Move{{Name: "walk"}}}, {Fill: true}, {LowPoly: 3}, {Rig: "chair"},
+	for _, e := range []Edit{{}, {Rig: "biped", Moves: []Move{{Name: "moonwalk"}}}, {Parts: "simple", Rig: "biped"}, {Moves: []Move{{Name: "walk"}}}, {Parts: "simple", LowPoly: 9000}, {LowPoly: 3}, {Rig: "chair"},
 		{Rig: "biped", Moves: []Move{{Name: "walk"}, {Name: "Walk"}}}, {Rig: "quadruped", Moves: []Move{{Name: "x", Text: "barks", Seconds: 2}}}, {Rig: "biped", Moves: []Move{{Name: "x", Text: "waits", Seconds: 60}}}} {
 		if _, err := edit("knight", e, false); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%+v: %v", e, err)
@@ -73,18 +73,18 @@ retarget {"motion_id":"preset:biped:walk","motion_source":"preset","source_model
 	}
 
 	// A step that fails is not paid for, the one before it is, and is kept.
-	f.breaks = "complete"
-	tank := Edit{Parts: "simple", Fill: true}
-	if m, err := edit("tank", tank, false); err != nil || m.State != Failed || !strings.Contains(m.Message, "fill") || spentNow() != before+40 {
+	f.breaks = "rig"
+	tank := Edit{LowPoly: 9000, Rig: "biped"}
+	if m, err := edit("tank", tank, false); err != nil || m.State != Failed || !strings.Contains(m.Message, "rig") || spentNow() != before+35 {
 		t.Errorf("%+v %v, %d spent", m, err, spentNow()-before)
 	}
 	f.breaks = ""
-	if m, err := edit("tank", tank, false); err != nil || m.State != Done || m.Reused || m.Credits != 30 || spentNow() != before+70 {
+	if m, err := edit("tank", tank, false); err != nil || m.State != Done || m.Reused || m.Credits != 20 || spentNow() != before+55 {
 		t.Errorf("after a failure: %+v %v, %d spent", m, err, spentNow()-before)
 	}
 	// A connection that breaks while a step is ordered does not order it twice.
 	made, f.cut = len(f.edits), 2
-	if m, err := edit("tank", Edit{Parts: "simple", LowPoly: 9000}, false); err != nil || m.State != Done || m.Credits != 35 || len(f.edits) != made+1 {
+	if m, err := edit("tank", Edit{LowPoly: 9000, Rig: "quadruped"}, false); err != nil || m.State != Done || m.Credits != 20 || len(f.edits) != made+1 {
 		t.Errorf("cut off: %+v %v %v", m, err, f.edits[made:])
 	}
 	if m, err := edit("tank", Edit{Parts: "simple"}, true); err != nil || m.Reused || m.Credits != 40 {
@@ -244,17 +244,17 @@ func TestEditAgain(t *testing.T) {
 	f.breaks = ""
 	edit("archer", both, false, Done, 10)
 
-	filled := Edit{Parts: "simple", Fill: true}
-	edit("tank", filled, false, Done, 70)
+	light := Edit{LowPoly: 9000, Rig: "biped"}
+	edit("tank", light, false, Done, 55)
 	first := f.exported
-	f.breaks = "complete"
-	edit("tank", filled, true, Failed, 40)
+	f.breaks = "rig"
+	edit("tank", light, true, Failed, 35)
 	f.breaks = ""
-	edit("tank", filled, false, Done, 30)
+	edit("tank", light, false, Done, 20)
 	if f.exported == first {
 		t.Error("the result that was not wanted came back")
 	}
-	edit("tank", filled, false, Done, 0)
+	edit("tank", light, false, Done, 0)
 	// The age of the upload does not matter, only that of what was paid for.
 	edit("elf", parts, false, Done, 40)
 	now = now.AddDate(0, 0, 5)
@@ -308,36 +308,35 @@ func TestEditOldBeginnings(t *testing.T) {
 			t.Errorf("day %d, %s %+v: %d credits, not %d: %s %v", n, file, e, cost, credits, m.Message, err)
 		}
 	}
-	split, filled := Edit{Parts: "simple"}, Edit{Parts: "simple", Fill: true}
-	light := Edit{LowPoly: 9000}
+	light, boned := Edit{LowPoly: 9000}, Edit{LowPoly: 9000, Rig: "biped"}
 	walk := Edit{LowPoly: 9000, Rig: "biped", Moves: []Move{{Name: "walk"}}}
 	both := Edit{LowPoly: 9000, Rig: "biped", Moves: []Move{{Name: "walk"}, {Name: "idle"}}}
 	wave := Edit{Rig: "biped", Moves: []Move{{Name: "wave", Text: "waves", Seconds: 2}}}
-	on(0, "tank", split, false, 40)
+	on(0, "tank", light, false, 35)
 	on(0, "elf", light, false, 35)
 	on(0, "orc", wave, false, 50) // skeleton, words, movement
-	on(5, "tank", filled, false, 30)
+	on(5, "tank", boned, false, 20)
 	on(5, "elf", walk, false, 30)
 	on(5, "elf", wave, false, 30) // the words are there
-	on(5, "tank", filled, false, 0)
-	on(7, "tank", filled, false, 0)
+	on(5, "tank", boned, false, 0)
+	on(7, "tank", boned, false, 0)
 	on(7, "elf", walk, false, 0)
 	on(7, "elf", both, false, 10)
 	on(7, "elf", wave, false, 0)
-	on(7, "tank", split, false, 40) // this one is old and wanted itself
+	on(7, "tank", light, false, 35) // this one is old and wanted itself
 	// That nobody wanted another one leaves what was made from the first of use.
-	on(7, "tank", filled, false, 0)
+	on(7, "tank", boned, false, 0)
 	on(7, "elf", light, false, 35)
 	on(7, "elf", both, false, 0)
 	on(7, "orc", wave, false, 50)
 	on(7, "elf", wave, false, 0)
-	// A new one on purpose does not: filling starts from it.
-	on(8, "tank", split, true, 40)
-	on(8, "tank", filled, false, 30)
-	on(8, "tank", filled, true, 70)
-	on(8, "tank", filled, false, 0)
+	// A new one on purpose does not: the skeleton is made for it.
+	on(8, "tank", light, true, 35)
+	on(8, "tank", boned, false, 20)
+	on(8, "tank", boned, true, 55)
+	on(8, "tank", boned, false, 0)
 	last := f.exported
-	on(9, "tank", filled, false, 0)
+	on(9, "tank", boned, false, 0)
 	if f.exported != last {
 		t.Errorf("%s, not %s", f.exported, last)
 	}

@@ -938,6 +938,8 @@ pages. [ ] Not seen on the real server yet.
 ### Written down as an idea, started 2026-12-26 (more of Tripo)
 "Let agents use more of Tripo than turning a picture into a textured 3D model: split a model into parts, simplify its mesh for games, add a skeleton, and apply movements." Only what the logged-in account really can and what gives good results, tried once each ("Leave out what gives poor results and tell the user why"); a step only when the object needs it, code where code is better; within the monthly limit, never paid twice; the result a file such as GLB "with the parts and movements in it".
 
-**Audit:** [x] The owner logged in. Seen 2026-12-26. [b] The login asks for `asset:edit` too: without
-it Tripo shows none of the tools for this. [ ] The owner logs in once more. [ ] Each step
-tried. [ ] The command. `galactus shrink3d` (D175) simplifies already, without credits.
+**Audit:** [x] The owner logged in, and once more for `asset:edit`. [x] Each step tried once
+(255 credits, `VERIFIED.md`): parts, low poly, skeleton, ready-made movement, movement in words
+are good; completing cut parts is not and is left out. [x] The command `galactus edit3d`, named in the
+steps of `imagine --help` and `make3d --help`. `galactus shrink3d` (D175) simplifies without
+credits and is named first.

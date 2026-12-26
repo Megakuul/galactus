@@ -19,8 +19,7 @@ import (
 	"github.com/megakuul/galactus/internal/model3d"
 )
 
-const edit3dUsage = `usage: galactus edit3d --out FILE.glb --parts simple|balanced|detailed [--fill]
-                       MODEL.glb
+const edit3dUsage = `usage: galactus edit3d --out FILE.glb --parts simple|balanced|detailed MODEL.glb
        galactus edit3d --out FILE.glb --rig biped [--move walk]...
                        [--move "NAME SECONDS: TEXT"]... MODEL.glb
        galactus edit3d --out FILE.glb --low-poly 10000 [--rig ...] MODEL.glb
@@ -31,30 +30,44 @@ make3d, or any other up to 100 MB, such as one the user made on its website.
 MODEL.glb stays as it is. Each step spends credits of the user, so do one only
 when the object needs it:
 
-  --parts      40  cuts the model into parts, each a node of its own.
-  --fill       30  closes the parts where they were cut, if that shows.
+  --parts      40  cuts the model into parts, each a node of its own. Start with
+                   simple: a tank came as hull, turret, gun, hatch, and the tracks
+                   of each side with their wheels.
   --low-poly   35  few, even triangles (at most 20000), with the detail baked in.
-                   First try galactus shrink3d, which costs nothing.
+                   First try galactus shrink3d, which costs nothing. This one
+                   keeps wheels rounder and rails cleaner from close up.
   --rig        20  a skeleton, for a character or creature: biped, quadruped,
                    hexapod, octopod, avian, serpentine or aquatic. It stands
-                   alone, limbs apart from the body and from each other.
+                   alone, limbs apart from the body and from each other: a hand that
+                   touches the hip pulls the clothes along when it moves.
                    At most 300000 triangles.
   --move       10  a ready-made movement, by its name from --moves BODY.
   --move       30  a movement in words, 1 to 10 seconds, for a biped only:
                    "wave 3s: raises the right hand and waves twice"
 
---parts and --rig exclude each other. Several --move go into one file, up to
-ten at once. --moves lists the ready-made ones and costs nothing.
+--parts goes with neither --rig nor --low-poly; shrink3d makes parts lighter.
+Several --move go into one file, up to ten at once, each under its name. --moves
+lists the ready-made ones and costs nothing: about a hundred for a biped (walk,
+run, idle, jump, slash ...), one or none for the other bodies.
 
 What is paid for is not paid for again for six days: the same command costs
-nothing, and another movement for the same MODEL.glb costs only that movement.
-So give the model as it was, not the result of an earlier edit. If a step
-fails, the steps before it are kept. --again pays for everything
-anew, for a result that came out badly; what you order after it, without
---again, builds on the newest result.
+nothing, and another movement for the same MODEL.glb costs only
+that movement (which lasts as long as its skeleton). So give the model as it was,
+not the result of an earlier edit. If a step fails, the steps before it are kept.
+--again pays for everything anew, for a result that came out badly; what you
+order after it, without --again, builds on the newest result.
 
 Code moves what is stiff: a turret, wheels, a door, a gun that recoils. Turn
-their nodes; no skeleton is needed.
+their nodes; no skeleton is needed. The parts are called tripo_part_0 and so on:
+draw each in a colour of its own to see which is which. Their origin is the
+middle of the part, so set the pivot yourself (the middle of the turret's ring,
+the hinge of the door), and turn what sits on the turret with it. Where a part
+was cut off, both sides are open inside. A turret hides that; where it shows, put
+a plain disc there.
+
+The ready-made walk carries the figure forward and does not start over in place:
+only the bone Hip moves along. When your code moves the figure, keep the Hip's
+position on the ground plane where it is at the start of the movement.
 
 Look at the result before you use it, and do not pay for more tries than one.
 Name the price, and the service, in your final message.
@@ -77,7 +90,6 @@ func (a *app) cmdEdit3D(args []string) int {
 	var moves []string
 	out := fs.String("out", "", "`FILE` for the result, ending in .glb")
 	fs.StringVar(&e.Parts, "parts", "", "cut into parts, `HOW` finely: "+strings.Join(model3d.PartSizes, ", "))
-	fs.BoolVar(&e.Fill, "fill", false, "close the parts where they were cut")
 	fs.IntVar(&e.LowPoly, "low-poly", 0, "make it anew with this `NUMBER` of triangles")
 	fs.StringVar(&e.Rig, "rig", "", "give it the skeleton of a `BODY`: "+strings.Join(model3d.Bodies, ", "))
 	fs.Var(repeatFlag{&moves}, "move", "a movement, by its `NAME` or as \"NAME SECONDS: TEXT\", repeatable")
@@ -105,7 +117,7 @@ func (a *app) cmdEdit3D(args []string) int {
 			fmt.Fprintf(a.stdout, "%s\t%s\t%s\n", m.ID, m.Title, m.Kind)
 		}
 		if len(all) == 0 {
-			fmt.Fprintf(a.stderr, "galactus: there are no ready-made movements for a %s\n", *list)
+			fmt.Fprintf(a.stderr, "galactus: there are no ready-made movements for the body %s\n", *list)
 		}
 		return 0
 	}
@@ -210,7 +222,7 @@ func (a *app) cmdEdit3D(args []string) int {
 	} else {
 		fmt.Fprintf(a.stderr, "galactus: %s works on it for %s; this takes some minutes\n", m.Service, credits(m.Credits))
 	}
-	return a.collect3D(ctx, c, "edit3d", m, *out, target, cwd, *timeout, *asJSON)
+	return a.collect3D(ctx, c, "edit3d", m, e.Moves, *out, target, cwd, *timeout, *asJSON)
 }
 
 // parseMove reads "walk" or "wave 3s: raises the right hand".

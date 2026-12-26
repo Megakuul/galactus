@@ -475,7 +475,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `shrink3d --name NAME FILE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, a heavy one made light, picture and result side by side (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `edit3d --out FILE.glb MODEL.glb`, `shrink3d --name NAME FILE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, its parts and movements, a heavy one made light, picture and result side by side (section 6) |
 | Showing results | `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | live screens, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -895,6 +895,15 @@ version used here. Agents then order from the front picture alone, and nothing m
 Tripo has refused a file, so that no further credits are lost; the card says so. With a paid
 plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
 sent to Tripo.
+
+Agents can have Tripo **work on a model** too, one of theirs or a GLB you give them: `galactus edit3d`.
+It cuts a model into parts, so that code can turn a turret or open a door (40 credits); gives a
+character or creature a skeleton (20) with ready-made movements such as walking (10 each) or, for
+figures on two legs, movements described in words (30 each); and makes a model anew with few triangles (35),
+when the free `galactus shrink3d` is not clean enough. The result is one GLB with its parts and movements.
+Agents do this only when the object needs it, under the same monthly limit, and a repeated command is not paid for twice.
+A figure should stand with its arms away from the body in the picture; otherwise the hands
+pull at the clothes when it moves.
 
 If the card says that the login does not allow editing models, press **Log in again** and
 allow it on Tripo's page. Your login is then from before Galactus asked for that. Agents need it to

@@ -45,7 +45,6 @@ type Move struct {
 
 type Edit struct {
 	Parts   string `json:"parts,omitempty"` // one of PartSizes
-	Fill    bool   `json:"fill,omitempty"`  // close the parts where they were cut
 	LowPoly int    `json:"low_poly,omitempty"`
 	Rig     string `json:"rig,omitempty"` // one of Bodies
 	Moves   []Move `json:"moves,omitempty"`
@@ -55,7 +54,6 @@ type Edit struct {
 const (
 	StepImport  = "import"
 	StepParts   = "parts"
-	StepFill    = "fill"
 	StepLowPoly = "low-poly"
 	StepRig     = "rig"
 	StepMotion  = "motion" // makes a movement from words
@@ -98,12 +96,12 @@ func (e Edit) Check() error {
 		return bad("say what to do with the model: parts, low-poly or rig")
 	case e.Parts != "" && !slices.Contains(PartSizes, e.Parts):
 		return bad("parts must be one of %s", strings.Join(PartSizes, ", "))
-	case e.Fill && e.Parts == "":
-		return bad("only a model that is cut into parts can be filled")
 	case e.LowPoly != 0 && (e.LowPoly < MinLowPoly || e.LowPoly > MaxLowPoly):
 		return bad("low-poly must be between %d and %d triangles", MinLowPoly, MaxLowPoly)
 	case e.Rig != "" && !slices.Contains(Bodies, e.Rig):
 		return bad("rig must be one of %s", strings.Join(Bodies, ", "))
+	case e.LowPoly != 0 && e.Parts != "":
+		return bad("low-poly makes one mesh anew, not parts: cut the model, then make it lighter with galactus shrink3d, which keeps parts")
 	case e.Rig != "" && e.Parts != "":
 		return bad("a model gets either parts or a skeleton: the service gives a skeleton only to a whole one")
 	case len(e.Moves) > 0 && e.Rig == "":
@@ -150,9 +148,6 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 	}
 	if e.Parts != "" {
 		add(StepParts, e.Parts, 0)
-	}
-	if e.Fill {
-		add(StepFill, "", 0)
 	}
 	if e.LowPoly != 0 {
 		add(StepLowPoly, "", float64(e.LowPoly))

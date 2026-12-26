@@ -52,8 +52,10 @@ not let the model be downloaded, and then nothing more is ordered.
      scale, and its front may point anywhere.
   5. Render it from the picture's camera and use galactus compare. Improve what
      is off in the engine or in Blender: light, material values, mud or decals
-     on top. The model is ONE piece: a turret or wheels that must turn have to be
-     cut off and closed, or built in code. In the first trial, a tank at standard
+     on top. The model is ONE piece. When a turret must turn or a
+     character must walk: galactus edit3d --help. It cuts parts off (40 credits)
+     or adds a skeleton and movements (from 30). What moves in a simpler way,
+     build in code. In the first trial, a tank at standard
      quality, colours came out paler than in the pictures and edges softer.
 
 --faces is the most triangles it may have. For the web or a phone 20000 to 50000,
@@ -223,12 +225,12 @@ func (a *app) cmdMake3D(args []string) int {
 	if m.Note != "" {
 		fmt.Fprintf(a.stderr, "galactus: %s. Tell the user\n", m.Note)
 	}
-	return a.collect3D(ctx, c, "make3d", m, *out, target, cwd, *timeout, *asJSON)
+	return a.collect3D(ctx, c, "make3d", m, nil, *out, target, cwd, *timeout, *asJSON)
 }
 
 // collect3D waits for a model that is ordered and puts it at target. Command
-// is the one that ordered it.
-func (a *app) collect3D(ctx context.Context, c *client, command string, m wire.Model3D, out, target, cwd string, timeout time.Duration, asJSON bool) int {
+// is the one that ordered it, moves what the movements in it are to be called.
+func (a *app) collect3D(ctx context.Context, c *client, command string, m wire.Model3D, moves []model3d.Move, out, target, cwd string, timeout time.Duration, asJSON bool) int {
 	var err error
 	reused := m.Reused
 	for m.State == model3d.Running || m.State == model3d.Starting {
@@ -252,7 +254,7 @@ func (a *app) collect3D(ctx context.Context, c *client, command string, m wire.M
 	}
 	var info glbInfo
 	for try := 1; ; try++ {
-		if info, err = a.fetchModel3D(ctx, c, m.ID, target); err == nil || try == 4 || ctx.Err() != nil {
+		if info, err = a.fetchModel3D(ctx, c, m.ID, target, moves); err == nil || try == 4 || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(make3dPause)
@@ -369,7 +371,7 @@ func orderModel3D(ctx context.Context, c *client, path, contentType string, form
 	return m, json.NewDecoder(resp.Body).Decode(&m)
 }
 
-func (a *app) fetchModel3D(ctx context.Context, c *client, id, target string) (info glbInfo, err error) {
+func (a *app) fetchModel3D(ctx context.Context, c *client, id, target string, moves []model3d.Move) (info glbInfo, err error) {
 	resp, err := c.raw(ctx, "GET", strings.Replace(wire.PathModel3DFile, "{id}", id, 1), nil, nil)
 	if err != nil {
 		return info, err
@@ -393,6 +395,16 @@ func (a *app) fetchModel3D(ctx context.Context, c *client, id, target string) (i
 	}
 	if info, err = readGLB(f, n); err != nil {
 		return info, err
+	}
+	if slices.ContainsFunc(moves, func(m model3d.Move) bool { return m.Text != "" }) && len(info.Moves) == len(moves) {
+		if err := nameMoves(f, n, moves); err != nil {
+			return info, err
+		}
+		if fi, err := f.Stat(); err != nil {
+			return info, err
+		} else if info, err = readGLB(f, fi.Size()); err != nil {
+			return info, err
+		}
 	}
 	if err := f.Chmod(0o644); err != nil {
 		return info, err
@@ -426,6 +438,48 @@ func (a *app) previewModel3D(ctx context.Context, c *client, id, cwd, target str
 		return rel
 	}
 	return p
+}
+
+// nameMoves gives the movements in words the names they were ordered with. The
+// service calls them by all their words. They come in the order of moves.
+func nameMoves(f *os.File, size int64, moves []model3d.Move) error {
+	data := make([]byte, size)
+	if _, err := f.ReadAt(data, 0); err != nil {
+		return err
+	}
+	end := 20 + int64(binary.LittleEndian.Uint32(data[12:]))
+	var doc map[string]json.RawMessage
+	var anims []map[string]json.RawMessage
+	err := json.Unmarshal(data[20:end], &doc)
+	if err == nil {
+		err = json.Unmarshal(doc["animations"], &anims)
+	}
+	if err != nil || len(anims) != len(moves) {
+		return fmt.Errorf("the movements in the GLB file cannot be named: %v", err)
+	}
+	for i, m := range moves {
+		if m.Text != "" {
+			anims[i]["name"], _ = json.Marshal(m.Name)
+		}
+	}
+	if doc["animations"], err = json.Marshal(anims); err != nil {
+		return err
+	}
+	text, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	for len(text)%4 != 0 {
+		text = append(text, ' ')
+	}
+	out := slices.Concat(data[:20], text, data[end:])
+	binary.LittleEndian.PutUint32(out[8:], uint32(len(out)))
+	binary.LittleEndian.PutUint32(out[12:], uint32(len(text)))
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	_, err = f.WriteAt(out, 0)
+	return err
 }
 
 type glbInfo struct {

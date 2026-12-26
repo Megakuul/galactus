@@ -11,10 +11,10 @@ import (
 
 // studioSteps is what each step of an edit costs by Tripo's list of
 // 2026-12-26. Low poly is 5 for the triangles and 30 for the method.
-var studioSteps = map[string]int{StepParts: 40, StepFill: 30, StepLowPoly: 35, StepRig: 20, StepMotion: 20, StepMove: 10}
+var studioSteps = map[string]int{StepParts: 40, StepLowPoly: 35, StepRig: 20, StepMotion: 20, StepMove: 10}
 
 var studioTools = map[string]string{
-	StepImport: "tripo_import_model", StepParts: "tripo_segment_model", StepFill: "tripo_complete_model", StepLowPoly: "tripo_smart_low_poly_model",
+	StepImport: "tripo_import_model", StepParts: "tripo_segment_model", StepLowPoly: "tripo_smart_low_poly_model",
 	StepRig: "tripo_rig_model", StepMotion: "tripo_text_to_motion", StepMove: "tripo_retarget_model",
 }
 
@@ -125,8 +125,6 @@ func (t *Studio) stepOrder(st Step, model string, all []Step) (name string, wish
 	switch st.Kind {
 	case StepParts:
 		return name, []wish{from, need("segmentation_granularity", st.Arg)}, nil
-	case StepFill:
-		return name, []wish{from}, nil
 	case StepLowPoly:
 		return name, []wish{from, need("face_limit", int(st.Number)), need("quad", false), need("do_bake", true)}, nil
 	case StepRig:

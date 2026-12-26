@@ -123,7 +123,6 @@ func newStudio(t *testing.T) *studio {
 		"tripo_create_model_upload_grant": `{"properties":{"format":{"enum":["glb","fbx"]},"size_bytes":{"type":"integer","maximum":104857600}},"required":["format","size_bytes"]}`,
 		"tripo_import_model":              `{"properties":{"resource_key":{"type":"string"},` + wantsID + `},"required":["idempotency_key","resource_key"]}`,
 		"tripo_segment_model":             `{"properties":{"source_model_id":{"type":"string"},"segmentation_granularity":{"enum":["simple","balanced","detailed"]},` + wantsID + `},"required":["idempotency_key","source_model_id","segmentation_granularity"]}`,
-		"tripo_complete_model":            `{"properties":{"source_model_id":{"type":"string"},"part_names":{"type":"array"},` + wantsID + `},"required":["idempotency_key","source_model_id"]}`,
 		"tripo_smart_low_poly_model":      `{"properties":{"source_model_id":{"type":"string"},"quad":{"type":"boolean"},"do_bake":{"type":"boolean"},"face_limit":{"type":"integer","minimum":500,"maximum":25000},` + wantsID + `},"required":["idempotency_key","source_model_id","quad","do_bake"]}`,
 		"tripo_rig_model":                 `{"properties":{"source_model_id":{"type":"string"},"topology":{"enum":["biped","quadruped"]},"spec":{"enum":["tripo"]},` + wantsID + `},"required":["idempotency_key","source_model_id","topology"]}`,
 		"tripo_text_to_motion":            `{"properties":{"segments":{"type":"array"},` + wantsID + `},"required":["idempotency_key","segments"]}`,
@@ -231,7 +230,7 @@ func (f *studio) tool(name string, args map[string]any) any {
 			return is(obj{"presets": []obj{{"motion_id": "preset:biped:walk", "title": "Walk"}}, "next_page_token": "2"})
 		}
 		return is(obj{"presets": []obj{{"motion_id": "preset:biped:idle", "title": "Idle"}}})
-	case "tripo_import_model", "tripo_segment_model", "tripo_complete_model", "tripo_smart_low_poly_model", "tripo_rig_model", "tripo_text_to_motion", "tripo_retarget_model":
+	case "tripo_import_model", "tripo_segment_model", "tripo_smart_low_poly_model", "tripo_rig_model", "tripo_text_to_motion", "tripo_retarget_model":
 		what := strings.TrimSuffix(strings.TrimPrefix(name, "tripo_"), "_model")
 		if f.refuse == what {
 			return fail(`{"code":"no","message":"not this one","retryable":false}`)

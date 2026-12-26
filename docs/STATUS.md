@@ -34,11 +34,11 @@ and why something is as it is to `DECISIONS.md`.
 
 - **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
   plan: seen 2026-12-26 with one picture and with three views (compared in `VERIFIED.md`).
-- **In progress: more of Tripo** (`REQUESTS.md`, "more of Tripo"). `galactus edit3d` cuts
-  a GLB into parts, makes it low poly, gives it a skeleton and movements. Tested with a
-  stand-in only. Next: try each step once with the real account (a tank whose turret turns, a
-  knight that walks), take out what comes out badly, and only then name the command in the
-  steps of `galactus imagine --help` and `make3d --help`.
+- **More of Tripo** (`galactus edit3d`, D181, D183) cuts a GLB into parts, makes it low poly, gives it a
+  skeleton and movements. Each was done once with the owner's account on 2026-12-26 and
+  judged from renders (`VERIFIED.md`). Completing cut parts is left out: it came out badly.
+  Not tried: skeletons other than a biped, `balanced` and `detailed` parts, low poly
+  and a skeleton in one order, a movement added after days.
 
 ## What does not do what was asked for yet
 
