@@ -281,3 +281,59 @@ func TestEditAgain(t *testing.T) {
 	f.breaks = ""
 	edit("golem", walk, false, Done, 10)
 }
+
+// What was paid for is not paid for again because something it was made from,
+// and that nobody needs any more, has become old.
+func TestEditOldBeginnings(t *testing.T) {
+	ctx := t.Context()
+	s, f, set := newService(t)
+	set.limit = 50_000
+	day := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	now := day
+	s.Now = func() time.Time { now = now.Add(time.Second); return now }
+	on := func(n int, file string, e Edit, again bool, credits int) {
+		t.Helper()
+		if to := day.AddDate(0, 0, n); to.After(now) {
+			now = to
+		}
+		m, err := s.StartEdit(ctx, "p", "s", strings.NewReader(file), e, again)
+		cost := m.Credits
+		if m.Reused {
+			cost = 0
+		}
+		if err == nil {
+			m, err = s.Wait(ctx, "p", m.ID, 2*time.Second)
+		}
+		if err != nil || m.State != Done || cost != credits {
+			t.Errorf("day %d, %s %+v: %d credits, not %d: %s %v", n, file, e, cost, credits, m.Message, err)
+		}
+	}
+	split, filled := Edit{Parts: "simple"}, Edit{Parts: "simple", Fill: true}
+	light := Edit{LowPoly: 9000}
+	walk := Edit{LowPoly: 9000, Rig: "biped", Moves: []Move{{Name: "walk"}}}
+	both := Edit{LowPoly: 9000, Rig: "biped", Moves: []Move{{Name: "walk"}, {Name: "idle"}}}
+	wave := Edit{Rig: "biped", Moves: []Move{{Name: "wave", Text: "waves", Seconds: 2}}}
+	on(0, "tank", split, false, 40)
+	on(0, "elf", light, false, 35)
+	on(0, "orc", wave, false, 50) // skeleton, words, movement
+	on(5, "tank", filled, false, 30)
+	on(5, "elf", walk, false, 30)
+	on(5, "elf", wave, false, 30) // the words are there
+	on(5, "tank", filled, false, 0)
+	on(7, "tank", filled, false, 0)
+	on(7, "elf", walk, false, 0)
+	on(7, "elf", both, false, 10)
+	on(7, "elf", wave, false, 0)
+	on(7, "tank", split, false, 40) // this one is old and wanted itself
+	// It is newer than what was filled, so filling starts from it.
+	on(7, "tank", filled, false, 30)
+	on(8, "tank", filled, true, 70)
+	on(8, "tank", filled, false, 0)
+	last := f.exported
+	on(9, "tank", filled, false, 0)
+	if f.exported != last {
+		t.Errorf("%s, not %s", f.exported, last)
+	}
+	// Everything has an end.
+	on(12, "elf", walk, false, 65)
+}

@@ -69,7 +69,7 @@ type Step struct {
 	// ordered once: the service takes an order with the same name only once.
 	Key   string    `json:"key"`
 	Order string    `json:"order"`
-	From  string    `json:"from,omitempty"` // the orders it builds on
+	From  string    `json:"from,omitempty"` // of a movement: the order of its skeleton
 	At    time.Time `json:"at"`
 
 	Arg     string  `json:"arg,omitempty"`
@@ -174,12 +174,12 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 	return out
 }
 
-// known gives each step its order. What an earlier edit has paid for, or has
-// under way, is used once more if it is not too old and was made from the very
-// thing this edit has at that point: a movement belongs to one skeleton, not to
-// any that was ever made for the same model. Everything else gets an order of
-// its own, named after salt; fresh takes nothing from before. The upload counts
-// for nothing here: it is free, and the key of every step tells the file.
+// known gives each step its order. It looks from the end: the last thing an
+// earlier edit has paid for, or has under way, is used once more if it is not
+// too old. What that was made from is not needed any more, so its age does not
+// matter; but if some of it was made anew since, the later thing is outdated.
+// All steps after it get orders of their own, named after salt. Fresh takes
+// nothing from before.
 func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 	failed := map[string]bool{} // orders nothing will come of
 	for _, m := range all {
@@ -189,46 +189,96 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 			failed[m.Steps[0].Order] = true
 		}
 	}
-	model, words := "", map[string]string{}
-	for i := range steps {
-		st := &steps[i]
-		switch st.Kind {
-		case StepImport, StepMotion:
-		case StepMove:
-			st.From = model + words[st.Arg]
-		default:
-			st.From = model
+	// find returns the newest step with a key that is of use and was made from
+	// the newest of what has the keys before, along with that.
+	var find func(key string, before []string, ok func(Step) bool) (best Step, from []Step)
+	find = func(key string, before []string, ok func(Step) bool) (best Step, from []Step) {
+		if fresh {
+			return Step{}, nil
 		}
-		var best *Step
 		for _, m := range all {
-			for k, old := range m.Steps {
-				if fresh || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
-					old.Result == "" && m.State != Running && m.State != Starting {
+			for _, st := range m.Steps {
+				if st.Key != key || failed[st.Order] || now.Sub(st.At) > reuseFor || !st.At.After(best.At) || ok != nil && !ok(st) ||
+					st.Result == "" && m.State != Running && m.State != Starting {
 					continue
 				}
-				if best == nil || old.At.After(best.At) || old.Order == best.Order && old.Result != "" {
-					best = &m.Steps[k]
+				var made []Step
+				for _, b := range before {
+					k := slices.IndexFunc(m.Steps, func(o Step) bool { return o.Key == b })
+					if k < 0 {
+						break
+					}
+					if again, _ := find(b, nil, nil); again.At.After(m.Steps[k].At) {
+						break
+					}
+					made = append(made, m.Steps[k])
+				}
+				if len(made) == len(before) {
+					best, from = st, made
 				}
 			}
 		}
-		if best != nil {
-			st.Order, st.At, st.Task, st.Result = best.Order, best.At, best.Task, best.Result
-			st.Reused = best.Task != ""
-		} else {
-			st.Order, st.At = hashed(st.Key, salt), now
+		return best, from
+	}
+	use := func(st *Step, old Step) {
+		st.Order, st.From, st.At, st.Task, st.Result, st.Reused = old.Order, old.From, old.At, old.Task, old.Result, old.Task != ""
+	}
+	anew := func(st *Step) { st.Order, st.At = hashed(st.Key, salt), now }
+
+	// The upload counts for nothing: it is free, and every key tells the file.
+	if old, _ := find(steps[0].Key, nil, nil); old.Order != "" {
+		use(&steps[0], old)
+	} else {
+		anew(&steps[0])
+	}
+	var chain []int // the steps that each make another model of the one before
+	var keys []string
+	for i, st := range steps {
+		if st.Kind != StepImport && st.Kind != StepMotion && st.Kind != StepMove {
+			chain, keys = append(chain, i), append(keys, st.Key)
 		}
-		switch st.Kind {
-		case StepMotion:
-			words[st.Key] = st.Order
-		case StepImport, StepMove:
-		default:
-			model = st.Order
+	}
+	done := 0
+	for n := len(chain); n > 0 && done == 0; n-- {
+		if old, from := find(keys[n-1], keys[:n-1], nil); old.Order != "" {
+			for k, o := range append(from, old) {
+				use(&steps[chain[k]], o)
+			}
+			done = n
+		}
+	}
+	for _, i := range chain[done:] {
+		anew(&steps[i])
+	}
+	for i := range steps {
+		st := &steps[i]
+		if st.Kind != StepMove {
+			continue
+		}
+		var words *Step
+		var before []string
+		if i > 0 && steps[i-1].Kind == StepMotion {
+			words, before = &steps[i-1], []string{steps[i-1].Key}
+		}
+		// A movement belongs to one skeleton, not to any made for this model.
+		body := steps[chain[len(chain)-1]].Order
+		if old, from := find(st.Key, before, func(o Step) bool { return o.From == body }); old.Order != "" {
+			use(st, old)
+			if words != nil {
+				use(words, from[0])
+			}
+			continue
+		}
+		anew(st)
+		st.From = body
+		if words != nil {
+			anew(words)
+			if old, _ := find(words.Key, nil, nil); old.Order != "" {
+				use(words, old)
+			}
 		}
 	}
 }
-
-// old: the service may have deleted what the step made.
-func (st Step) old(now time.Time) bool { return now.Sub(st.At) > reuseFor }
 
 // stepsPrice is what steps still cost, paid what was really made of them.
 func stepsPrice(steps []Step) (n int) {
