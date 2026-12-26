@@ -119,8 +119,8 @@ function needCard(n, ctx) {
     const el = h('article', { class: 'card card-stripe need', dataset: { tone: 'attention', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Question'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(q.asked_at))),
       h('div', { class: 'need-question' }, markdown(q.text)),
-      answerBox(q, { onAnswered: () => toast('Answered. The agent continues.', { tone: 'ok' }) }),
-      h('a', { class: 'need-foot', href: `/sessions/${q.session_id}` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
+      answerBox(q, { onAnswered: () => toast(q.session_id ? 'Answered. The agent continues.' : 'Answered. What follows from it is an idea of the project now.', { tone: 'ok' }) }),
+      h('a', { class: 'need-foot', href: q.session_id ? `/sessions/${q.session_id}` : `/projects/${q.project_id}?tab=ideas` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
     return el;
   }
   if (n.kind === 'login') {
@@ -212,8 +212,8 @@ function digestEntry(e) {
   }
   if (e.kind === 'idea') return row('bulb', 'muted', e.idea.project_id ? `/projects/${e.idea.project_id}?tab=ideas` : '/#ideas', e.idea.text.split('\n')[0], `idea from ${e.idea.source || 'web'}`, e.time);
   const s = e.session;
-  const verb = { working: 'Working', worked: 'Finished a turn', closed: 'Finished and closed', failed: 'Stopped with an error', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
-  const tone = { working: 'live', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
+  const verb = { working: 'Working', queued: 'Waits for room', worked: 'Finished a turn', closed: 'Finished and closed', failed: 'Stopped with an error', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
+  const tone = { working: 'live', queued: 'warning', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
   return row('agents', tone, `/sessions/${s.id}`, data.sessionTitle(s), `${verb}${e.started ? ' · started in this period' : ''} · ${agentShort(s.agent)}`, e.time);
 }
 

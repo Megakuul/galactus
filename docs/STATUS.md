@@ -24,7 +24,7 @@ and why something is as it is to `DECISIONS.md`.
   stand-ins and the demo server; not yet seen on the real server.
 
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
-  `galactus shrink3d` makes heavy 3D models fit for a game (D174). Needs a Linux machine
+  `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.
 
 ## What does not do what was asked for yet
@@ -83,9 +83,8 @@ What nobody asked for in these words, in this order:
 
 1. Run the tests that need bubblewrap, and `vm-galactus` with the real binary, on
    every change.
-2. Export and import of projects; bulk import of repositories.
-3. Roll a project back and forward from the console, as a new commit.
-4. Self-update from a binary cache, so that the server only downloads.
+2. Bulk import of repositories.
+3. Self-update from a binary cache, so that the server only downloads.
 5. A project's default model; removing work branches from GitHub once they are in
    `main`; the lint findings in `.golangci.yml`'s report.
 6. A signed Windows program and MSI. What it takes is a question to the owner since

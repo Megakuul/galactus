@@ -174,6 +174,9 @@ func (a *App) rewriteStore(ctx context.Context) error {
 // resumeDeletions finishes deletions that were cut off or failed.
 func (a *App) resumeDeletions(ctx context.Context) ([]any, error) {
 	a.Nodes.RetryRemovals()
+	if err := a.dropHalfImports(ctx); err != nil {
+		return nil, err
+	}
 	open, err := a.Store.KVList(ctx, nsDeleting)
 	if err != nil {
 		return nil, err

@@ -123,7 +123,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/nodes` | -> `[Node]` |
-| GET | `/server` | the machine galactusd runs on (`core.ServerStatus`): what it is, load, memory, the last hour, its disks (`use`: `system`, `storage` or `unused`, with why in `note`), and `update` (`core.ServerUpdate`), how the server's update of Galactus itself is doing: `phase` while one runs (`checking`, `building`, `switching`, `reverting`), `current`, `target`, `failed`; omitted where the server does not update itself. What uses the disks: `/disk/usage`. Needs `instance.manage` |
+| GET | `/server` | the machine galactusd runs on (`core.ServerStatus`): what it is, load, memory, the last hour, its disks (`use`: `system`, `storage` or `unused`, with why in `note`), and `update` (`core.ServerUpdate`), how the server's update of Galactus itself is doing: `phase` while one runs (`checking`, `building`, `switching`, `reverting`), `current`, `target`, `failed`; omitted where the server does not update itself. `session_load` (`core.ServerLoad`) is how many sessions it `carries`, how many work and wait, the memory one needs (`measured` or assumed), and what was heavy on it in the last `days` days: `heavy`, `stopped`, `programs`, beside the `jobs` that ran on machines. What uses the disks: `/disk/usage`. Needs `instance.manage` |
 | GET | `/nodes/{id}` | -> `Node` |
 | DELETE | `/nodes/{id}` | -> `{}` |
 | PUT | `/nodes/{id}/name` | `{"name"}` -> `{}`. 1 to 63 letters, digits, `.`, `_`, `-`, starting with a letter or digit (else 400); 409 when another node has the name, in any case |
@@ -705,6 +705,12 @@ own, and the default branch is the repository's.
 | Method | Path | Body -> Response |
 |---|---|---|
 | PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
+| GET | `/projects/{id}/export/look` | What the file of the project would have and what stays behind: `{"ideas", "questions", "sessions", "unsaved": [{"session_id", "title", "files"}], "secrets": [names], "clusters": [names]}`; the last two only for who runs the installation. Manage |
+| GET | `/projects/{id}/export` | The project as a tar archive: `project.json`, `code.bundle` (a git bundle), `files/<n>`. Manage |
+| POST | `/projects/import?name=&link=1&start=1&accounts=a,b` | Such a file as the body, `application/octet-stream`, at most 8 GiB -> `{"project", "ideas", "questions", "notes": [sentences]}`. `name` replaces its own; `link` links the repository it had (administrators and maintainers); `start` lets ideas start by themselves; `accounts` are needed for an isolated project. Right to create projects |
+| GET | `/projects/{id}/states?before=&limit=` | -> `[{"commit", "subject", "author", "at", "delivered"}]`, the commits of the default branch, newest first; `delivered`: Galactus delivered exactly this state. `before` continues after that commit |
+| GET | `/projects/{id}/states/{commit}` | what going back to it would do: `{"to", "tip", "undone": [state], "count", "files", "pull_request"}` (`core.GoingBack`) |
+| POST | `/projects/{id}/go-back` | `{"commit", "tip"}` -> `Delivery`. The files of `commit` as a new commit, or a pull request. `tip` is that of the look; 409 if the branch moved since |
 | PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name", "create"?: true}` -> `Project`. `create` makes a new private repository. Users who may not link existing ones get 403 without it. 409 if both sides have commits the other lacks. **Needs a fresh passkey confirmation** |
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
@@ -1169,6 +1175,10 @@ not work. Each is absent if there is nothing to say.
 
 `Account.size` is the size new work is assigned by: `size_set` if the user set
 one, else what the plan in `info.plan` is known to have, else 0 for unknown.
+A session with `waits_for_room: true` has a message that waits until the server has
+memory for another turn; interrupting it takes it out of the line, and a message sent
+with `now: true` does not wait.
+
 `usage.working_sessions` counts the sessions at work, `usage.active_sessions`
 idle ones too.
 

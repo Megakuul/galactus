@@ -43,6 +43,14 @@ func (s *server) serverStatus() core.ServerStatus {
 			st.SessionsWorking++
 		}
 	}
+	st.SessionLoad = &core.ServerLoad{Carries: 3, Working: st.SessionsWorking, SessionBytes: 430 << 20, Measured: true, Days: 7, Most: 4,
+		Heavy: 9, Stopped: 1, Jobs: 212, Programs: []core.HeavyProgram{{Name: "go test", Count: 5}, {Name: "npm run", Count: 3}, {Name: "nix build", Count: 1}}}
+	for _, ss := range s.sess {
+		if ss.WaitsForRoom {
+			st.SessionLoad.Waiting++
+			st.SessionLoad.Working--
+		}
+	}
 	return st
 }
 

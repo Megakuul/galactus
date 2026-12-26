@@ -160,7 +160,7 @@ func (m *Manager) elsewhere(ctx context.Context, p core.Project, line func(strin
 			names[o.ID] = o.Name
 		}
 	}
-	all, err := m.deps.Store.ListSessions(ctx, "")
+	all, err := m.List(ctx, "")
 	if err != nil {
 		return
 	}
@@ -197,6 +197,9 @@ func transcriptWord(f sessionFiles) string {
 func stateWord(s core.Session) string {
 	switch s.State {
 	case core.SessionRunning:
+		if s.WaitsForRoom {
+			return "waiting until the server has room for one more session at work"
+		}
 		return "working right now"
 	case core.SessionWaiting:
 		return "waiting for the user's answer to a question"

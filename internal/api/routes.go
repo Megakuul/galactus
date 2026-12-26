@@ -111,6 +111,12 @@ func (s *Server) routes() {
 	// It may create a repository, so it takes the right to create projects as
 	// well. An existing one: see errExistingRepo.
 	h("PUT /projects/{id}/repository", ruleAll(ruleOn(access.Project, access.Manage), ruleCan(access.CreateProjects)), s.setRepository)
+	h("GET /projects/{id}/export/look", ruleOn(access.Project, access.Manage), s.exportLook)
+	h("GET /projects/{id}/export", ruleOn(access.Project, access.Manage), s.exportProject)
+	once("POST /projects/import", ruleCan(access.CreateProjects), s.importProject)
+	h("GET /projects/{id}/states", ruleOn(access.Project, access.Read), s.codeStates)
+	h("GET /projects/{id}/states/{commit}", ruleOn(access.Project, access.Read), s.lookBack)
+	once("POST /projects/{id}/go-back", ruleOn(access.Project, access.Manage), s.goBack)
 	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
 	h("POST /projects/{id}/memory", ruleOn(access.Project, access.Use), s.writeProjectMemory)
 	h("GET /projects/{id}/chat", ruleOn(access.Project, access.Use), s.projectChat)
@@ -524,6 +530,60 @@ func (s *Server) setRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("api: project repository changed", "project", id, "repository", p.GitHubRepo, "by", currentUser(r).ID)
 	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
+}
+
+// codeStates lists the states of the project's default branch, newest first.
+func (s *Server) codeStates(w http.ResponseWriter, r *http.Request) {
+	if s.deps.CodeStates == nil {
+		missing(w, "going back to an earlier state")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := s.deps.CodeStates(r.Context(), r.PathValue("id"), r.URL.Query().Get("before"), limit)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// lookBack says what goBack would do.
+func (s *Server) lookBack(w http.ResponseWriter, r *http.Request) {
+	if s.deps.LookBack == nil {
+		missing(w, "going back to an earlier state")
+		return
+	}
+	look, err := s.deps.LookBack(r.Context(), r.PathValue("id"), r.PathValue("commit"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, look)
+}
+
+// goBack brings an earlier state of the code back as a new commit. It takes no
+// fresh passkey confirmation: nothing is lost, and going forward again works
+// the same way.
+func (s *Server) goBack(w http.ResponseWriter, r *http.Request) {
+	if s.deps.GoBack == nil {
+		missing(w, "going back to an earlier state")
+		return
+	}
+	var in struct {
+		Commit string `json:"commit"`
+		Tip    string `json:"tip"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	id := r.PathValue("id")
+	d, err := s.deps.GoBack(r.Context(), id, in.Commit, in.Tip)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.log.Info("api: project went back to an earlier state", "project", id, "to", in.Commit, "commit", d.Commit, "by", currentUser(r).ID)
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) audienceCall(w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, id string) (core.AudienceProfile, string, error)) {

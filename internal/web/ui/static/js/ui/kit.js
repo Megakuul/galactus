@@ -2,7 +2,7 @@
 // returns an element. Views compose these; they do not invent their own.
 
 import { h, icon, mount, uid, copyText, isPhone, reducedMotion } from '../core/dom.js';
-import { fmtRelative, fmtTime, fmtCountdown, isZeroTime, STATE_LABEL, stateTone, agentLabel, agentShort } from '../lib/format.js';
+import { fmtRelative, fmtTime, fmtCountdown, isZeroTime, STATE_LABEL, stateTone, sessionLabel, sessionTone, agentLabel, agentShort } from '../lib/format.js';
 import * as sound from './sound.js';
 import { toast } from './toast.js';
 
@@ -211,6 +211,8 @@ export function pill(text, tone = 'muted', { dot = true } = {}) {
 export function statePill(state) {
   return pill(STATE_LABEL[state] || state || 'unknown', stateTone(state));
 }
+
+export const sessionPill = (s) => pill(sessionLabel(s) || 'unknown', sessionTone(s));
 
 export function tag(text, { tone, icon: ic, mark, title } = {}) {
   return h('span', { class: 'tag', dataset: tone ? { tone } : null, title }, mark ? vendorMark(mark) : ic ? icon(ic) : null, text);

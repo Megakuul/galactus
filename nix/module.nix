@@ -133,8 +133,9 @@ let
       # Long-lived SSE and WebSocket connections.
       proxy_read_timeout 1d;
       proxy_send_timeout 1d;
-      # Uploads (attachments, screenshots) can be large.
-      client_max_body_size 512m;
+      # galactusd limits each route itself; an imported project may be this
+      # large.
+      client_max_body_size 8g;
     '';
   };
 

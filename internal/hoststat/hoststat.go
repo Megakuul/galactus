@@ -39,7 +39,9 @@ type Options struct {
 	Version          string
 	// Sessions counts the sessions that are open and those at work.
 	Sessions func(ctx context.Context) (open, working int, err error)
-	Log      *slog.Logger
+	// Load, when set, is what was measured of them.
+	Load func(ctx context.Context) *core.ServerLoad
+	Log  *slog.Logger
 }
 
 type Monitor struct {
@@ -115,6 +117,9 @@ func (m *Monitor) Status(ctx context.Context) (core.ServerStatus, error) {
 	var err error
 	if m.o.Sessions != nil {
 		s.SessionsOpen, s.SessionsWorking, err = m.o.Sessions(ctx)
+	}
+	if m.o.Load != nil {
+		s.SessionLoad = m.o.Load(ctx)
 	}
 	return s, err
 }

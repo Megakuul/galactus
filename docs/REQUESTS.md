@@ -871,6 +871,14 @@ Updates to main must update the running application, and preview.deterministi.cc
 deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
 
+### Written down as an idea, started 2026-12-26 (projects and the server)
+Close the remaining gaps around projects and the server that are in the requirements or were planned but never built. Shared pipelines (R5.1): global configuration can hold instructions and templates, but no build and test pipelines for all projects. Work out a simple form that a project can override, and show the user one example before building it. Projects and GitHub (R4.2): [...] Check that this works for a purely local project with existing work and loses nothing, or build it. Export and import of projects with settings, ideas and open questions, for moving to another Galactus. Go back to an earlier state of a project's code from the console, as a new commit and never by rewriting history. Say clearly that data is not rolled back, and offer the backup. Heavy work (R6.3) belongs on machines: measure how often it is ignored, and prevent it where it endangers the server. Measure how many sessions the server really carries (R6.1), and let Galactus keep to that by itself.
+
+**Audit:** [b] Heavy work and the number of sessions (D170). [ ] Shared pipelines: the
+example was shown as a question, which waits for an answer. [b] Linking a local project
+worked already; now tested with delivered commits, a session's own commits and uncommitted
+files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D174).
+
 ### Written down as an idea, started 2026-12-26 (only what needs me)
 Show only what really needs the user under "Needs you" on the home page, and let finished work close by itself. [...] The user: "they dont need me they should auto close". "Needs you" contains only open questions and failures that Galactus cannot fix by itself, each with what the user has to do. Not there: finished turns, sessions at work or being checked, those that continue after a restart, and limits that lift. The counter, the badge, the filter and the texts follow the same rule. What was finished stays findable in a quiet place, without a counter and without having to be clicked away. A session whose work is delivered and whose check says that everything is done closes by itself soon after. Never one with an open question, undelivered work or a running job. If the user writes to a closed session, it simply continues. A session that ends its turn with something the user must decide has to file a real question. Clean up the sessions that are finished and still open now.
 
@@ -899,7 +907,7 @@ Allow unprocessed ideas to be edited or removed
 ### Written down as an idea, started 2026-12-26 (large files, own 3D models)
 Make attaching large files work properly in Galactus, above all 3D models the user makes themselves (for example on Tripo's website) and wants an agent to build into a game. On 2026-12-25 a GLB of 180 MB on an idea stood at "uploading…" for minutes, without progress or an error. Wanted: too large is refused at once, with size and limit, everywhere files can be attached, and never repeated by itself; progress that can be cancelled; 150 to 200 MB also over a slow or interrupted line, without filling the server; the agent makes a version fit for the game, compares it with the original in pictures and says the size before and after; the original stays out of Git; the model is in the project under the user's name for it.
 
-**Audit:** [b] Uploads (D174). Before: 180 MB were refused only after up to 64 MB had been
+**Audit:** [b] Uploads (D175). Before: 180 MB were refused only after up to 64 MB had been
 sent, and nothing on the screen moved. Now 180 MB arrive in a real browser through a proxy that
 was killed on the way. [b] `galactus shrink3d` and `docs/MODELS.md`. [ ] Not tried
 with a model from Tripo's website or over the user's own line. [ ] Files sent on Discord

@@ -36,3 +36,10 @@ func (p *Process) Terminate() error            { return ErrUnsupported }
 func (p *Process) Kill()                       {}
 func (p *Process) Done() <-chan struct{}       { return nil }
 func (p *Process) Wait() (Exit, error)         { return Exit{}, ErrUnsupported }
+
+// Processes, Look, Usage and Stop: see usage_linux.go.
+type Processes struct{}
+
+func Look() (*Processes, error)               { return nil, ErrUnsupported }
+func (p *Process) Usage(*Processes) Usage     { return Usage{} }
+func (p *Process) Stop(Command, string) error { return ErrUnsupported }

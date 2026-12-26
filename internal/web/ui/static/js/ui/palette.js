@@ -6,7 +6,7 @@ import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
 import { can } from '../core/me.js';
 import { rank } from '../lib/fuzzy.js';
-import { STATE_LABEL, agentShort, plural } from '../lib/format.js';
+import { agentShort, sessionLabel, plural } from '../lib/format.js';
 import { avatar } from './kit.js';
 import { projectMark } from './project-icon.js';
 import * as sound from './sound.js';
@@ -44,7 +44,7 @@ function items() {
     add('Go to', ic, title, '', () => go(path));
   }
   for (const s of data.sessions.value) {
-    add('Sessions', 'agents', data.sessionTitle(s), `${data.projectName(s.project_id)} · ${agentShort(s.agent)} · ${STATE_LABEL[s.state] || s.state}`, () => go(`/sessions/${s.id}`), s.branch || '');
+    add('Sessions', 'agents', data.sessionTitle(s), `${data.projectName(s.project_id)} · ${agentShort(s.agent)} · ${sessionLabel(s)}`, () => go(`/sessions/${s.id}`), s.branch || '');
     Object.assign(out[out.length - 1], { agent: s.agent, closed: s.state === 'closed' });
   }
   for (const p of data.projects.value) {

@@ -8,10 +8,12 @@ import * as prefs from '../core/prefs.js';
 import { can, seesAll, mayUse, mayManage } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
-import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
+import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, atWork, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
-import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
+import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
+import { openGoBack } from './go-back.js';
+import { openExport } from './move-project.js';
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
@@ -125,14 +127,14 @@ function sessionsPanel(panel, project, s, ctx) {
   const view = h('div', { class: 'sess-panel' }, none, host, doneBtn);
   const row = (x) => h('a', { class: 'row', href: `/sessions/${x.id}` }, h('span', { class: 'sess-row-mark' }), h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })), h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'row-pill' })));
   const paintRow = (el, x) => {
-    const sig = `${x.state}|${x.title}|${x.updated_at}`;
+    const sig = `${x.state}|${!!x.waits_for_room}|${x.title}|${x.updated_at}`;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
-    render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: x.state === 'running' }));
+    render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: atWork(x) }));
     el.querySelector('.row-title').textContent = data.sessionTitle(x);
     render(el.querySelector('.row-sub'), agentShort(x.agent), x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
     render(el.querySelector('.row-meta'), timeEl(x.updated_at));
-    render(el.querySelector('.row-pill'), statePill(x.state));
+    render(el.querySelector('.row-pill'), sessionPill(x));
   };
   const paint = () => {
     const all = data.sessions.value.filter((x) => x.project_id === project.id);
@@ -330,6 +332,8 @@ export function mount(root, params, ctx) {
       project.github_repo ? { icon: 'external', label: 'Open on GitHub', href: `https://github.com/${project.github_repo}`, external: true } : null,
       work ? { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') } : null,
       withSettings ? { icon: 'settings', label: 'Project settings', run: () => tabsEl.select('settings') } : null,
+      manage ? { icon: 'history', label: 'Go back to an earlier state…', run: () => openGoBack(project) } : null,
+      manage ? { icon: 'download', label: 'Export…', run: () => openExport(project) } : null,
       manage ? 'sep' : null,
       manage ? { icon: 'archive', label: 'Archive project', danger: true, run: archive } : null,
     ], { title: project.name }) });

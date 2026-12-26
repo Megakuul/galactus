@@ -167,6 +167,34 @@ type Delivered struct {
 	DeliveredAt time.Time `json:"delivered_at"`
 }
 
+// CodeState is a state the project's default branch was in.
+type CodeState struct {
+	Commit  string    `json:"commit"`
+	Subject string    `json:"subject"`
+	Author  string    `json:"author"`
+	At      time.Time `json:"at"`
+	// Delivered: Galactus delivered exactly this state. One without it may
+	// be a step in between, which others' work of the time is missing from.
+	Delivered bool `json:"delivered"`
+}
+
+// GoingBack is what going back to an earlier state would do. Nothing was
+// done yet.
+type GoingBack struct {
+	To CodeState `json:"to"`
+	// Tip is the default branch as it is now. GoBack wants it again, so that
+	// nothing is undone that nobody has seen.
+	Tip CodeState `json:"tip"`
+	// Undone are the commits To does not have, newest first, at most 50 of Count.
+	Undone []CodeState `json:"undone"`
+	Count  int         `json:"count"`
+	// Files is how many files change.
+	Files int `json:"files"`
+	// PullRequest: the project takes changes as pull requests, so this one
+	// is one too.
+	PullRequest bool `json:"pull_request"`
+}
+
 // Values of Project.AutoPush.
 const (
 	AutoPushOn  = "on"
@@ -235,6 +263,51 @@ type CreateProject struct {
 	StandIn      string    `json:"stand_in"`  // empty: auto
 	Isolated     bool      `json:"isolated"`
 	Accounts     []string  `json:"accounts"` // of an isolated project
+}
+
+// ProjectExport is what the file of an exported project has, and what it
+// cannot have.
+type ProjectExport struct {
+	Ideas     int `json:"ideas"`     // those that are done included
+	Questions int `json:"questions"` // unanswered ones
+	// Sessions is how many there were. Their conversations stay behind.
+	Sessions int `json:"sessions"`
+	// Unsaved are open sessions with files nobody committed: these are not in
+	// the file.
+	Unsaved []UnsavedSession `json:"unsaved"`
+	// Secrets are the names of those the user has to enter again, and Clusters
+	// where the project runs. Neither moves.
+	Secrets  []string `json:"secrets"`
+	Clusters []string `json:"clusters"`
+}
+
+type UnsavedSession struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	Files     int    `json:"files"`
+}
+
+// ImportProject says what a file cannot say about the new project.
+type ImportProject struct {
+	// Name replaces the one in the file.
+	Name string
+	// Link connects it to the GitHub repository it had.
+	Link bool
+	// Start lets the ideas start by themselves that could before. Otherwise
+	// all are kept for later: the old Galactus may still work on them.
+	Start bool
+	// Accounts for a project only some may work on; those it had are unknown
+	// here.
+	Accounts []string
+}
+
+// ProjectImported is a project that was made from a file.
+type ProjectImported struct {
+	Project   Project `json:"project"`
+	Ideas     int     `json:"ideas"`
+	Questions int     `json:"questions"`
+	// Notes are sentences about what is different here or left to do.
+	Notes []string `json:"notes"`
 }
 
 // ProjectDeletion is what remains to be done after a project was deleted.
@@ -604,7 +677,13 @@ type Session struct {
 	// Quiet: the turn that runs or just ended was a check of Galactus's own,
 	// whose end is no news to the user. Only on the bus, never stored.
 	Quiet bool `json:"-"`
+	// WaitsForRoom: its message is in the queue until the server carries one
+	// more session at work. State is running meanwhile. Never stored.
+	WaitsForRoom bool `json:"waits_for_room,omitempty"`
 }
+
+// AtWork: an agent is working on it now.
+func (s Session) AtWork() bool { return s.State == SessionRunning && !s.WaitsForRoom }
 
 type EventKind string
 

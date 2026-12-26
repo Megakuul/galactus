@@ -65,6 +65,52 @@ func TestSetRepository(t *testing.T) {
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 501)
 }
 
+func TestGoBack(t *testing.T) {
+	e := newEnv(t).login()
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/states?before=abc&limit=5", ""), 200); !strings.Contains(got, `"subject":"feat: one"`) {
+		t.Errorf("answer: %s", got)
+	}
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/states/abcdef0", ""), 200); !strings.Contains(got, `"count":3`) {
+		t.Errorf("answer: %s", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"abcdef0","tip":"old"}`), 409)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"abcdef0","tip":"t"}`), 200)
+	for _, c := range []string{`Projects.CodeStates p1 "abc" 5`, "Projects.LookBack p1 abcdef0", "Projects.GoBack p1 abcdef0 t"} {
+		if !e.rec.has(c) {
+			t.Errorf("%s is missing in:\n%s", c, e.rec.all())
+		}
+	}
+}
+
+func TestMoveProject(t *testing.T) {
+	e := newEnv(t).login()
+	if got := wantStatus(t, e.do("GET", "/api/v1/projects/p1/export/look", ""), 200); !strings.Contains(got, `"ideas":2`) {
+		t.Errorf("answer: %s", got)
+	}
+	r := e.do("GET", "/api/v1/projects/p1/export", "")
+	if d := r.Header.Get("Content-Disposition"); !strings.Contains(d, "p.galactus.tar") {
+		t.Errorf("disposition %q", d)
+	}
+	if got := wantStatus(t, r, 200); got != "content" {
+		t.Errorf("file: %q", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects/import", `{}`), 415) // what a form could send
+	big := strings.Repeat("x", 2<<20)                                 // more than other requests may have
+	got := wantStatus(t, e.do("POST", "/api/v1/projects/import?name=n&link=1&start=1", big, func(r *http.Request) { r.Header.Set("Content-Type", "application/octet-stream") }), 200)
+	if !strings.Contains(got, `"id":"p-imported"`) || !strings.Contains(got, `"ideas":2`) {
+		t.Errorf("answer: %s", got)
+	}
+	for _, c := range []string{"ExportLook p1 true", "exported p1", "ImportProject {Name:n Link:true Start:true Accounts:[]} xx"} {
+		if !strings.Contains(e.rec.all(), c) {
+			t.Errorf("%s is missing", c)
+		}
+	}
+	e.srv.deps.ExportLook, e.srv.deps.ExportProject, e.srv.deps.ImportProject = nil, nil, nil
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1/export/look", ""), 501)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1/export", ""), 501)
+	wantStatus(t, e.do("POST", "/api/v1/projects/import", "x"), 501)
+}
+
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries, s.deps.DeleteProject = nil, nil, nil, nil, nil, nil, nil, nil

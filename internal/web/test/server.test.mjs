@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diskPercent, diskTotal, serverState, sessionsText, since } from '../ui/static/js/lib/server.js';
+import { diskPercent, diskTotal, loadTexts, serverState, sessionsText, since } from '../ui/static/js/lib/server.js';
 
 const disk = (use, total, free) => ({ use, total_bytes: total, free_bytes: free });
 
@@ -31,4 +31,16 @@ test('sessions and times as text', () => {
   assert.equal(since('2026-12-22T11:00:00Z', now), '25 hours');
   assert.equal(since('2026-12-20T11:00:00Z', now), '3 days');
   assert.equal(since('0001-01-01T00:00:00Z', now), '');
+});
+
+test('what the server carries', () => {
+  const l = { carries: 1, working: 1, waiting: 2, session_bytes: 400 << 20, measured: false, days: 7, most: 1, heavy: 0, stopped: 0, jobs: 1, programs: [] };
+  assert.equal(sessionsText({ sessions_open: 4, sessions_working: 3, session_load: l }), '4 sessions, 1 working, 2 waiting for room');
+  let t = loadTexts(l);
+  assert.equal(t.carries, '1 session can work at once right now');
+  assert.match(t.need, /assumed/);
+  assert.equal(t.heavy, 'In the last 7 days no heavy work ran here, and 1 job on machines.');
+  t = loadTexts({ ...l, measured: true, heavy: 1, stopped: 2, programs: [{ name: 'go test', count: 1 }] });
+  assert.match(t.heavy, /here once instead.*2 commands were stopped/);
+  assert.deepEqual(t.programs, ['go test ×1']);
 });

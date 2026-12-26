@@ -161,7 +161,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 		if paused {
 			detail = "message queued; it is delivered when the session is resumed"
 		}
-		r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time, Priority: msg.Priority}})
+		r.noteQueued(detail, msg)
 	}
 	r.syncQueued()
 	// The session is working from the moment it has something to do, not
@@ -177,6 +177,20 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	r.stateMu.Unlock()
 	r.kick()
 	return msg.ID, nil
+}
+
+// noteQueued says in the conversation that a message waits, with its text, for
+// the user to deliver it at once or take it back.
+func (r *run) noteQueued(detail string, msg message) {
+	r.mu.Lock()
+	for i := range r.queue {
+		if r.queue[i].ID == msg.ID {
+			r.queue[i].Noted = true
+		}
+	}
+	r.saveQueueLocked()
+	r.mu.Unlock()
+	r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time, Priority: msg.Priority}})
 }
 
 // next takes the next prompt off the queue and opens its turn. Both happen
@@ -214,6 +228,7 @@ func (r *run) next() (message, *turn, bool) {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
 		r.meta.Turn = firstNonEmpty(msg.Continues, msg.Text)
+		r.meta.OnlyWaited = false
 		if msg.Continues == "" {
 			r.meta.Continued = 0 // counts for one turn
 		}
@@ -277,6 +292,7 @@ func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string)
 	}
 	r.note("queued message cancelled", map[string]any{"cancelled": messageID})
 	r.syncQueued()
+	r.m.capacity.leaveIfEmpty(r)
 	r.idleIfEmpty()
 	return nil
 }
@@ -332,7 +348,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh}
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh, Now: true}
 	var r *run
 	if err := m.send(ctx, sessionID, func(to *run) error {
 		r = to

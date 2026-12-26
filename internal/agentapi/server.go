@@ -57,6 +57,9 @@ type Deps struct {
 	// Access, when set, shows each session only the nodes and model
 	// accounts that the user it works for may use.
 	Access core.Access
+	// ServerLoad, when set, is what was measured of the server the sessions
+	// share, for `galactus doctor`; nil if nothing was.
+	ServerLoad func(ctx context.Context) *core.ServerLoad
 	// Accounts backs `galactus models` and says which account made or refused
 	// pictures. Only the catalogue of models and the names of the accounts
 	// the session may use leave this package. Nil: neither is known.
