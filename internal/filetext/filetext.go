@@ -12,10 +12,13 @@ package filetext
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"compress/bzip2"
+	"compress/flate"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -200,7 +203,15 @@ func (w *walk) file(shown, name string, f *os.File, depth int) error {
 	case zipped:
 		z, err := zip.NewReader(f, fi.Size())
 		if err != nil {
+			// Unpackers still get out what is there, and so must this.
 			w.unread(firstOf(shown, name), "a broken zip file")
+			before := len(w.Parts) + len(w.Pictures)
+			if err := w.salvage(shown, f, fi.Size(), depth); err != nil {
+				return err
+			}
+			if len(w.Parts)+len(w.Pictures) > before {
+				return nil
+			}
 			break // its text may be readable all the same
 		}
 		return w.zip(shown, f, z, depth)
@@ -236,6 +247,7 @@ func (w *walk) file(shown, name string, f *os.File, depth int) error {
 }
 
 // spool writes src to a file of its own. Whoever gets it calls the function.
+// If src breaks off, there is both an error and the file with what came.
 func (w *walk) spool(src io.Reader) (*os.File, func(), error) {
 	w.files++
 	p := path.Join(w.Dir, "part-"+strconv.Itoa(w.files))
@@ -244,9 +256,12 @@ func (w *walk) spool(src io.Reader) (*os.File, func(), error) {
 		return nil, nil, err
 	}
 	done := func() { f.Close(); os.Remove(p) }
-	if _, err := io.Copy(f, src); err != nil {
-		done()
-		return nil, nil, err
+	if n, err := io.Copy(f, src); err != nil {
+		if n == 0 {
+			done()
+			return nil, nil, err
+		}
+		return f, done, err
 	}
 	return f, done, nil
 }
@@ -271,8 +286,8 @@ func (b bounded) Read(p []byte) (int, error) {
 
 // entry reads one file of an archive. office: XML of a document, of which
 // only the text counts.
-func (w *walk) entry(shown, name string, src io.Reader, depth int, office bool) error {
-	src = bounded{w, src}
+func (w *walk) entry(shown, name string, raw io.Reader, depth int, office bool) error {
+	var src io.Reader = bounded{w, raw}
 	head := make([]byte, 1024)
 	n, err := io.ReadFull(src, head)
 	head = head[:n]
@@ -283,11 +298,16 @@ func (w *walk) entry(shown, name string, src io.Reader, depth int, office bool) 
 		w.unread(firstOf(shown, name), "it is locked or broken")
 		return nil
 	}
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return stop(err)
-	}
 	if n == 0 {
+		if err != nil && !errors.Is(err, io.EOF) {
+			return stop(err)
+		}
 		return nil
+	}
+	if kindOf(head) == tarred && depth < maxDepth {
+		// As it comes: of one that is too long or breaks off, what is before
+		// that counts. Its files are bounded, not it.
+		return w.tar(shown, io.MultiReader(bytes.NewReader(head), raw), depth+1)
 	}
 	src = io.MultiReader(bytes.NewReader(head), src)
 	if office && strings.HasSuffix(strings.ToLower(name), ".xml") {
@@ -300,18 +320,24 @@ func (w *walk) entry(shown, name string, src io.Reader, depth int, office bool) 
 	}
 	if kindOf(head) == plain && bytes.IndexByte(head, 0) < 0 {
 		text, err := plainText(src)
+		w.add(shown, text, false)
 		if err != nil {
 			return stop(err)
 		}
-		w.add(shown, text, false)
 		return nil
 	}
 	f, done, err := w.spool(src)
-	if err != nil {
+	if f == nil {
 		return stop(err)
 	}
 	defer done()
-	return w.file(shown, name, f, depth+1)
+	if ferr := w.file(shown, name, f, depth+1); ferr != nil {
+		return ferr
+	}
+	if err != nil {
+		return stop(err)
+	}
+	return nil
 }
 
 func within(shown, name string) string {
@@ -381,6 +407,47 @@ func (w *walk) zip(shown string, f *os.File, z *zip.Reader, depth int) error {
 	return nil
 }
 
+// salvage reads the files of a zip whose end, with the list of them, is
+// missing: each also has its name before it.
+func (w *walk) salvage(shown string, f *os.File, size int64, depth int) error {
+	const fixed = 30 // bytes before the name
+	buf := make([]byte, 64<<10)
+	for at := int64(0); at < size; {
+		n, err := f.ReadAt(buf, at)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		i := bytes.Index(buf[:n], []byte("PK\x03\x04"))
+		if i < 0 {
+			at += int64(max(1, n-3))
+			continue
+		}
+		at += int64(i)
+		head := make([]byte, fixed)
+		if _, err := f.ReadAt(head, at); err != nil {
+			return nil
+		}
+		u16 := func(i int) int64 { return int64(binary.LittleEndian.Uint16(head[i:])) }
+		name := make([]byte, u16(26))
+		if _, err := f.ReadAt(name, at+fixed); err != nil {
+			return nil
+		}
+		data := at + fixed + u16(26) + u16(28)
+		at += 4
+		// What is not packed can be read in the file as it is.
+		if u16(6)&1 != 0 || u16(8) != int64(zip.Deflate) || data >= size {
+			continue
+		}
+		if !w.named(string(name), false) {
+			return nil
+		}
+		if err := w.entry(within(shown, string(name)), path.Base(string(name)), flate.NewReader(io.NewSectionReader(f, data, size-data)), depth, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (w *walk) tar(shown string, src io.Reader, depth int) error {
 	t := tar.NewReader(src) // entry counts what is unpacked
 	for {
@@ -415,29 +482,35 @@ func (w *walk) other(shown, name string, f *os.File, depth int) error {
 		w.unread(what, "nothing here opens this kind of archive")
 		return nil
 	}
-	run := func(tool string, args ...string) (*os.File, func(), error) {
+	// Read while it is unpacked: of what is too long or breaks off, that which
+	// is before counts.
+	run := func(read func(src io.Reader) error, tool string, args ...string) (some bool, err error) {
 		pr, pw := io.Pipe()
-		go func() { pw.CloseWithError(w.Tool(w.ctx, pw, tool, args, f.Name())) }()
 		defer pr.Close()
-		return w.spool(bounded{w, pr})
-	}
-	out, done, err := run("bsdtar", "-cf", "-", "--format", "pax", "@{}")
-	if err == nil {
-		defer done()
-		fi, err := out.Stat()
-		if err != nil {
-			return err
+		ended := make(chan error, 1)
+		go func() {
+			err := w.Tool(w.ctx, pw, tool, args, f.Name())
+			ended <- err
+			pw.CloseWithError(err)
+		}()
+		src := bufio.NewReader(pr)
+		if head, err := src.Peek(512); len(head) == 0 || bytes.Count(head, []byte{0}) == len(head) && tool == "bsdtar" {
+			pr.Close()
+			return false, errors.Join(<-ended, err)
 		}
-		return w.tar(shown, io.NewSectionReader(out, 0, fi.Size()), depth+1)
+		return true, read(src)
 	}
-	if errors.Is(err, errFull) || w.ctx.Err() != nil {
+	some, err := run(func(src io.Reader) error { return w.tar(shown, src, depth+1) }, "bsdtar", "-cf", "-", "--format", "pax", "@{}")
+	if some {
+		return err
+	}
+	if w.ctx.Err() != nil {
 		return errFull
 	}
-	if out, done, err = run("bsdcat", "{}"); err == nil {
-		defer done()
-		return w.file(shown, name, out, depth+1)
+	if some, err = run(func(src io.Reader) error { return w.entry(shown, name, src, depth+1, false) }, "bsdcat", "{}"); some {
+		return err
 	}
-	if errors.Is(err, errFull) || w.ctx.Err() != nil {
+	if w.ctx.Err() != nil {
 		return errFull
 	}
 	why := "it is locked with a password or broken"
@@ -475,6 +548,7 @@ func (w *walk) pdf(shown, name string, f *os.File) {
 		if errors.Is(err, ErrNoTool) {
 			why = "nothing here reads PDF files"
 		}
+		w.add(shown, text.buf.String(), false)
 		w.unread(what, why)
 		return
 	}
@@ -545,11 +619,12 @@ func xmlText(src io.Reader) (string, error) {
 }
 
 // plainText is the text of a file: its beginning and end if it is long, and
-// what is written between other bytes if it is not a text file.
+// what is written between other bytes if it is not a text file. With an error
+// there is the text before it.
 func plainText(src io.Reader) (string, error) {
 	head, err := io.ReadAll(io.LimitReader(src, Head))
 	if err != nil {
-		return "", err
+		return Reveal(readable(head)), err
 	}
 	var tail []byte
 	cut := false
@@ -564,7 +639,7 @@ func plainText(src io.Reader) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", err
+			return Reveal(readable(head)) + "\n[the file breaks off]\n" + Reveal(readable(tail[max(0, len(tail)-Tail):])), err
 		}
 	}
 	if len(tail) > Tail {
