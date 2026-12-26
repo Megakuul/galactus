@@ -269,6 +269,10 @@ const (
 	// askingMaybe: there is a question in it, maybe a figure of speech. The
 	// agent is asked; if nobody is going to ask it, the user is.
 	askingMaybe
+	// askingLikely: it asks for a choice and goes on with other text, which
+	// describes the choices or is the answer. The agent is asked, unless that
+	// is days away.
+	askingLikely
 	// askingSure: it ends with a question, also with the choices or the
 	// agent's advice below it, or asks for a decision in so many words.
 	askingSure
@@ -312,11 +316,13 @@ func askedIn(text string) (string, asking) {
 		switch {
 		case request.MatchString(p),
 			atEnd && endsAsking.MatchString(head) && (last || addressed.MatchString(head)),
-			endsAsking.MatchString(head) && choice.MatchString(head) && !musing.MatchString(head),
 			atEnd && adviceAfter.MatchString(head) && addressed.MatchString(head):
 			return rest(), askingSure
 		}
 		switch {
+		case how == askingLikely:
+		case endsAsking.MatchString(head) && choice.MatchString(head) && !musing.MatchString(head):
+			from, how = i, askingLikely
 		case questionMark.MatchString(p):
 			from, how = i, askingMaybe
 		case hint.MatchString(p) && how == askingNot:
@@ -513,6 +519,8 @@ func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	least := askingSure
 	if st.unasked || st.stuck {
 		least = askingMaybe // no check is going to settle it
+	} else if st.act == followCheck {
+		least = askingLikely // one does, but not soon
 	}
 	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
 		s.State == core.SessionFailed || st.past.failure != "" || !asks(st.past.said, least) {

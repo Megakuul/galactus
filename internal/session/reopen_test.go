@@ -379,7 +379,7 @@ func TestStuckAtRest(t *testing.T) {
 }
 
 func TestAskedIn(t *testing.T) {
-	const sure, maybe, perhaps, no = askingSure, askingMaybe, askingHint, askingNot
+	const sure, likely, maybe, perhaps, no = askingSure, askingLikely, askingMaybe, askingHint, askingNot
 	for text, want := range map[string]asking{
 		"Which one?":                             sure,
 		"Both work.\n\nA or B?\n\n1. A\n2. B":    sure,
@@ -393,6 +393,13 @@ func TestAskedIn(t *testing.T) {
 		"Both are there. That is for you to decide.":                             sure,
 		"Sag mir, welches Logo es wird.":                                         sure,
 		"Du musst noch entscheiden, welches Logo live geht.":                     sure,
+
+		"Which logo should go live, A or B?\n\nBoth are in docs/logos.\n\n| A | round |":           likely,
+		"Shall I remove the old one?\n\nIt is still used by one page.\n\nShipped.":                 likely,
+		"Welches Logo soll live gehen?\n\nA ist rund.\n\nB ist eckig.":                             likely,
+		"Shipped.\n\n**Should this be a cron job or a timer?**\n\nA timer, it survives a restart.": likely,
+		"## Is SQLite or Postgres faster here?\n\nSQLite, for reads.":                              likely,
+		"How do you use it or change it?\n\nRun make.":                                             maybe,
 
 		"There you choose the colour. Shipped.":           perhaps,
 		"The page has a menu to pick the logo. Shipped.":  perhaps,
@@ -419,22 +426,29 @@ func TestAskedIn(t *testing.T) {
 func TestPerhapsAQuestion(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.followUps()
-	s := h.rested("say:hello")
-	h.finds("There you choose the colour. Shipped.\n\nRequirements: done")
-	h.follow(s.ID, core.SessionIdle)
-	h.waitEvent(s.ID, 0, core.EventAssistant, "colour")
-	h.waitState(s.ID, core.SessionIdle)
-	h.deliver(s.ID)
-	h.age(s.ID, month)
-	h.m.forgetFollowPast(s.ID)
-	h.wantKept(s.ID, "still checked")
-	h.follow(s.ID, core.SessionIdle)
-	h.waitEvent(s.ID, 0, core.EventUser, "seems to ask the user something")
-	h.waitState(s.ID, core.SessionIdle)
-	h.follow(s.ID, core.SessionIdle)
-	h.wantFollow(s.ID, core.FollowUpDone, "everything")
-	if n := h.checks(s.ID); n != 2 {
-		t.Errorf("%d checks", n)
+	for _, said := range []string{"There you choose the colour. Shipped.", "Shipped.\n\n**Should this be a cron job or a timer?**\n\nA timer, it survives a restart."} {
+		s := h.rested("say:hello")
+		h.finds(said + "\n\nRequirements: done")
+		h.follow(s.ID, core.SessionIdle)
+		h.waitEvent(s.ID, 0, core.EventAssistant, "Shipped")
+		h.waitState(s.ID, core.SessionIdle)
+		h.deliver(s.ID)
+		h.age(s.ID, month)
+		h.m.forgetFollowPast(s.ID)
+		h.wantKept(s.ID, "still checked")
+		h.follow(s.ID, core.SessionIdle)
+		h.waitEvent(s.ID, 0, core.EventUser, "seems to ask the user something")
+		h.waitState(s.ID, core.SessionIdle)
+		h.follow(s.ID, core.SessionIdle)
+		h.wantFollow(s.ID, core.FollowUpDone, "everything")
+		if n := h.checks(s.ID); n != 2 {
+			t.Errorf("%d checks", n)
+		}
+		h.age(s.ID, month)
+		h.sweep()
+		if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionClosed {
+			t.Errorf("not closed: %+v", h.standing(s.ID))
+		}
 	}
 
 	off := h.rested("say:There_you_choose_the_colour.")
@@ -469,4 +483,17 @@ func TestPerhapsAQuestionNobodyChecks(t *testing.T) {
 			h.wantAsked(s.ID, "Which logo?")
 		})
 	}
+}
+
+func TestLikelyAQuestionAtAWeeklyLimit(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("Which logo should go live, A or B?\n\nBoth are in docs.\n\nRequirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Which logo")
+	h.waitState(s.ID, core.SessionIdle)
+	h.changeAccount(s.AccountID, func(a *core.Account) { a.Usage.LimitedUntil = time.Now().Add(5 * 24 * time.Hour) })
+	h.follow(s.ID, core.SessionIdle)
+	h.wantAsked(s.ID, "Which logo should go live")
 }
