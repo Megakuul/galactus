@@ -1364,7 +1364,9 @@ agent something answer 403 for everyone but administrators.
 
 Every message of a user who is not an administrator is judged before an agent
 gets it: messages to sessions, side questions, the project chat, answers to
-questions in the user's own words, ideas, and the files attached to any of these. A message to a session is judged
+questions in the user's own words, ideas, and the files attached to any of these, with their pictures and what
+archives hold. A file with an attack that somebody else seems to have written is
+refused and reported, but blocks nobody. A message to a session is judged
 in its queue; the others answer **403** when they are refused, and so does
 everything else once the user is blocked (**401**: their logins end; logging in
 again answers 403 and says that the account is blocked).
@@ -1374,8 +1376,9 @@ next message makes it try again), and the others answer **409**.
 
 `GuardReport` is `{"id", "at", "user_id", "user_name", "role", "project_id",
 "session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,
-"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea`, `file` or
-`agent` (an agent reported it); `category` is `attack`, `injection`, `foreign`
+"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea`, `file`, `project`,
+`agent` (an agent reported it) or `repo` (text in the repository of the project:
+`user_id` is empty and nobody is blocked); `category` is `attack`, `injection`, `foreign`
 (a project that is not theirs), `unclear` (no verdict, only one answer that calls
 it an attack, or the provider's safety filter stopped the check: not delivered,
 not blocked) or `reported` (an agent's report that was not confirmed). Push

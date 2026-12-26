@@ -118,7 +118,8 @@ galactusd logs a one-time **setup token** on its first start; open
 <http://localhost:8420>, paste it and register a passkey (browsers allow
 passkeys on `localhost` without HTTPS). It warns that `public_url` is not
 HTTPS; that is expected here. Running it inside `nix develop` puts the
-agent CLIs and bubblewrap on its PATH. To add this machine as a node, create
+agent CLIs, bubblewrap, and poppler and libarchive (with which attached files are
+checked) on its PATH. To add this machine as a node, create
 a token under **Fleet > Add a node** and run:
 
 ```sh

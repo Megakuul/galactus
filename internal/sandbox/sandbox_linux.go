@@ -204,7 +204,7 @@ type mount struct {
 // generated files; unsetEnv are variables to drop before the command runs.
 func (r *Runner) bwrapArgs(spec Spec, runDir string, unsetEnv []string) ([]string, error) {
 	args := []string{"--unshare-all"}
-	if spec.Egress == nil {
+	if spec.Egress == nil && !spec.NoNetwork {
 		args = append(args, "--share-net")
 	}
 	args = append(args,

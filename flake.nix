@@ -217,6 +217,9 @@
               # internal/deploy tests use the real ssh client and restic.
               openssh
               restic
+              # The guard reads PDF files and archives with them.
+              poppler-utils
+              libarchive
             ])
             ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (
               with pkgs; [

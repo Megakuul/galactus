@@ -269,6 +269,8 @@ type Manager struct {
 	cleanup    *cleanup
 	follow     *followUps
 	disks      *storage.Disks
+	repoMu     sync.Mutex
+	repoScans  map[string]*repoScan // by project, under repoMu
 	capacity   *capacity
 
 	stop chan struct{}

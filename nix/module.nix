@@ -93,6 +93,9 @@ let
     pkgs.bubblewrap
     pkgs.passt # pasta
     pkgs.slirp4netns
+    # The guard reads PDF files and archives with them, in a sandbox.
+    pkgs.poppler-utils
+    pkgs.libarchive
   ]
   ++ lib.optional (cfg.machineInstaller != null) cfg.machineInstaller
   ++ lib.optional (cfg.clusterInstaller != null) cfg.clusterInstaller

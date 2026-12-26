@@ -186,7 +186,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		}
 		return err
 	}
-	asked := attach.Mention(question, paths, nil)
+	asked := attach.Mention(question, paths, nil) + m.knownRepo(r.session().ProjectID)
 	emit(AsideEvent{Aside: a.id})
 	started := func(kill func()) {
 		r.asides.mu.Lock()

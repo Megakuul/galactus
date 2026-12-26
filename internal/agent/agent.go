@@ -67,7 +67,8 @@ type Session struct {
 	// also those that are symbolic links outside of the sandbox.
 	Sandboxed bool
 	// Images are pictures the prompt names, for a CLI that sees them only when
-	// they come with it (Codex); the others open them by their path.
+	// they come with it (Codex, and Claude with NoTools); the others open them
+	// by their path.
 	Images []string
 	// ReadDirs are directories outside WorkDir that Look and Aside may read.
 	ReadDirs []string

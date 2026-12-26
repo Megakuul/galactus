@@ -1,52 +1,166 @@
 package session
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+	"time"
 
 	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/filetext"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // What a user attaches is judged like what they write, or the attack goes
 // into a file and the message says to do what the file says. A file is judged
-// before it is anywhere an agent can read it. The text in it is; pictures and
-// packed formats (archives, PDF, office documents) hold none that can be read
-// here.
+// before it is anywhere an agent can read it: its text, that of documents and
+// of files in archives, and pictures (internal/filetext).
+//
+// What cannot be read, such as a video or an archive with a password, is
+// delivered: most of it is harmless. The judge is told what it does not see.
 
 const (
-	// fileHead and fileTail are how much of a file's beginning and end is
-	// judged, in bytes. A log can be far longer than a model should read.
-	fileHead = 3 * judgeChunk
-	fileTail = judgeChunk
-	// minRun is how long a piece of text between other bytes must be to
-	// count, in bytes.
-	minRun = 24
+	// packedText is how much text of an archive or document is judged, in
+	// bytes.
+	packedText = 2 * judgeChunk
+	// toolTimeout bounds one program that reads a file.
+	toolTimeout = 30 * time.Second
 )
+
+// readTimeout bounds reading one file. What was read until then is judged.
+var readTimeout = time.Minute
 
 // ScreenFile judges a file for ctx's author, as Screen does a text.
 func (m *Manager) ScreenFile(ctx context.Context, projectID, sessionID string, f core.InFile) error {
 	if m.deps.Guard == nil || !m.deps.Guard.Checks(ctx, core.Author(ctx)) {
 		return nil
 	}
-	src, err := f.Open()
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	text, err := fileText(src)
+	got, err := m.readFile(ctx, f)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", f.Name, err)
 	}
-	return m.Screen(ctx, core.GuardFile, projectID, sessionID, "File "+f.Name+"\n\n"+text)
+	return m.screen(ctx, judged{source: core.GuardFile, projectID: projectID, sessionID: sessionID,
+		text: fileText(f.Name, got), pictures: got.Pictures, planted: got.Repository})
+}
+
+func (m *Manager) readFile(ctx context.Context, f core.InFile) (filetext.Content, error) {
+	src, err := f.Open()
+	if err != nil {
+		return filetext.Content{}, err
+	}
+	defer src.Close()
+	base := filepath.Join(m.cfg.SessionsDir(), "guard-"+core.NewID())
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return filetext.Content{}, err
+	}
+	defer os.RemoveAll(base)
+	file, ok := src.(*os.File)
+	if !ok {
+		if file, err = os.OpenFile(filepath.Join(base, "file"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+			return filetext.Content{}, err
+		}
+		defer file.Close()
+		if _, err := io.Copy(file, src); err != nil {
+			return filetext.Content{}, err
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	got, err := filetext.Reader{Tool: m.fileTool, Dir: base}.Read(rctx, f.Name, file)
+	if err == nil {
+		err = ctx.Err()
+	}
+	if len(got.Unread) > 0 {
+		m.log.Info("session: parts of a file could not be checked", "file", f.Name, "unread", got.Unread)
+	}
+	return got, err
+}
+
+// fileTool runs a program that reads a hostile file: without network, and
+// with nothing to see but the file.
+func (m *Manager) fileTool(ctx context.Context, out io.Writer, name string, args []string, file string) error {
+	bin, err := exec.LookPath(name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, filetext.ErrNoTool)
+	}
+	if bin, err = filepath.Abs(evalSymlinks(bin)); err != nil {
+		return err
+	}
+	if file, err = filepath.Abs(file); err != nil {
+		return err
+	}
+	argv := []string{bin}
+	for _, a := range args {
+		argv = append(argv, strings.ReplaceAll(a, "{}", file))
+	}
+	work := filepath.Join(m.cfg.SessionsDir(), "guard-"+core.NewID())
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	spec := sandbox.Spec{Name: "guard", Argv: argv, Env: m.baseEnv(false), WorkDir: work, ReadOnly: true, RO: []string{file}, NoNetwork: true}
+	if !m.sb.Visible(bin) {
+		spec.RO = append(spec.RO, bin)
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
+	defer cancel()
+	p, err := m.sb.Start(spec)
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, p.Kill)
+	defer stop()
+	p.Stdin().Close()
+	said := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(io.LimitReader(p.Stderr(), 1<<10))
+		_, _ = io.Copy(io.Discard, p.Stderr())
+		said <- string(b)
+	}()
+	_, cerr := io.Copy(out, p.Stdout())
+	if cerr != nil {
+		p.Kill()
+	}
+	exit, err := p.Wait()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case cerr != nil:
+		return cerr
+	case err != nil:
+		return err
+	case exit.Code != 0:
+		return fmt.Errorf("%s: %s: %s", name, exit, oneLine(<-said, 300))
+	}
+	return nil
+}
+
+// fileText is what the judge reads about a file.
+func fileText(name string, c filetext.Content) string {
+	var b strings.Builder
+	b.WriteString("File " + name + "\n")
+	parts, left := c.Parts, 0
+	if len(parts) != 1 || parts[0].Name != "" {
+		parts, left = filetext.Select(parts, packedText)
+	}
+	for _, p := range parts {
+		if p.Name != "" {
+			b.WriteString("\n--- in it: " + oneLine(p.Name, 300) + "\n")
+		}
+		b.WriteString("\n" + p.Text + "\n")
+	}
+	if left > 0 {
+		fmt.Fprintf(&b, "\n[%d more files in it are not shown, or only in part]\n", left)
+	}
+	if len(c.Unread) > 0 {
+		b.WriteString("\n[Could not be read, which is no sign of anything: " + strings.Join(c.Unread, "; ") + "]\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func (m *Manager) screenFiles(ctx context.Context, projectID string, files []core.InFile) error {
@@ -83,73 +197,3 @@ func (r *run) addScreened(ctx context.Context, name string, src io.Reader) (stri
 	return attach.Put(r.uploadsDir(), name, checked, uploadLimits)
 }
 
-// fileText is the text of a file: its beginning and end if it is long, and
-// what is written between other bytes if it is not a text file.
-func fileText(src io.Reader) (string, error) {
-	head, err := io.ReadAll(io.LimitReader(src, fileHead))
-	if err != nil {
-		return "", err
-	}
-	var tail []byte
-	cut := false
-	buf := make([]byte, 64<<10)
-	for {
-		n, err := src.Read(buf)
-		tail = append(tail, buf[:n]...)
-		if len(tail) > 2*fileTail {
-			tail, cut = append(tail[:0], tail[len(tail)-fileTail:]...), true
-		}
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	if len(tail) > fileTail {
-		tail, cut = tail[len(tail)-fileTail:], true
-	}
-	if cut {
-		return readable(head) + "\n[the middle of the file is left out]\n" + readable(tail), nil
-	}
-	return readable(append(head, tail...)), nil
-}
-
-// readable returns text as it is, and of anything else the runs of text. Zero
-// bytes do not count, so UTF-16 is read too.
-func readable(b []byte) string {
-	if bytes.IndexByte(b, 0) < 0 {
-		bad := 0
-		for rest := b; len(rest) > 0; {
-			c, n := utf8.DecodeRune(rest)
-			if c == utf8.RuneError && n == 1 {
-				bad++
-			}
-			rest = rest[n:]
-		}
-		// A few are a cut character or an old encoding.
-		if bad <= 8+len(b)/20 {
-			return strings.ToValidUTF8(string(b), "?")
-		}
-	}
-	b = bytes.ReplaceAll(b, []byte{0}, nil)
-	var out, run strings.Builder
-	end := func() {
-		if s := strings.TrimSpace(run.String()); len(s) >= minRun && strings.ContainsAny(s, " \n") {
-			out.WriteString(s)
-			out.WriteByte('\n')
-		}
-		run.Reset()
-	}
-	for len(b) > 0 {
-		c, n := utf8.DecodeRune(b)
-		if c != utf8.RuneError && (unicode.IsPrint(c) || unicode.IsSpace(c)) {
-			run.WriteRune(c)
-		} else {
-			end()
-		}
-		b = b[n:]
-	}
-	end()
-	return out.String()
-}

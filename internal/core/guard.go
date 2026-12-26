@@ -19,6 +19,7 @@ const (
 	GuardFile     = "file"     // a file attached to any of these
 	GuardProject  = "project"  // the name of a project
 	GuardAgent    = "agent"    // reported by the agent that read it
+	GuardRepo     = "repo"     // no message: text in the repository of a project
 )
 
 // What a report is about.
@@ -39,7 +40,8 @@ const (
 type GuardReport struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
-	// UserID wrote the message, "" if that is not known. UserName and Role
+	// UserID wrote the message, "" if that is not known, or if it is text in a
+	// repository. UserName and Role
 	// are as they were then: the user may have been removed since.
 	UserID    string `json:"user_id"`
 	UserName  string `json:"user_name"`

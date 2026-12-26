@@ -91,7 +91,7 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 	// The turns of a handoff and of a pause belong to the account the session
 	// is on; whoever asked for them goes on without.
 	stay := msg.handoff || msg.Pause
-	prompt := msg.Text + r.briefNote(msg)
+	prompt := msg.Text + r.repoNote(t, msg) + r.briefNote(msg)
 	worked := false
 	lost := agent.TurnEnd{Failed: true, NotLoggedIn: true, NoRetry: true}
 	r.mu.Lock()
