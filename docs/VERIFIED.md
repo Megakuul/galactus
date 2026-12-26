@@ -27,7 +27,8 @@ taken back.
   Agents agree, a limited session is not listed, writing to a closed session starts it.
 - Not run: the first sweep over the sessions that are open on the real server, and
   reopening with a real agent CLI.
-- The tests of the sandbox cannot run in the containers of the nodes (`bwrap: Can't set hostname`).
+- Tests that start `bwrap` fail in the containers of the nodes (`Can't set hostname`), so the
+  ones with a real sandbox were not run on this version, but for five that also work in a session.
 
 ### Secrets of a project (D162): what was run
 
