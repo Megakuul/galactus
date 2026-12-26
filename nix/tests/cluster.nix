@@ -372,10 +372,11 @@ pkgs.testers.runNixOSTest {
           # Each machine has one of its own for the user's domain.
           assert "Pebble" not in issuer("m1"), issuer("m1")
           control.wait_for_open_port(14000)
-          control.succeed(
+          gate = (
               "systemd-run --unit=gate -E SSL_CERT_FILE=/var/lib/pebble/cert.pem -E PATH=$PATH -E HOME=/root "
               f"{DRV} --acme https://acme.test:14000/dir serve hetzer apps.test"
           )
+          control.succeed(gate)
           control.wait_for_open_port(8080)
           try:
               for name in servers:
@@ -448,6 +449,21 @@ pkgs.testers.runNixOSTest {
               assert control.succeed(at(name, "/")) == f"v1 {web}"
           # The domains of a service are served as before.
           assert control.succeed(ask("m1")) == f"v1 {web}"
+
+          # Two days later the certificate is old enough to be ordered again by
+          # hand, long before it is due, and every machine gets the new one.
+          def serial(name):
+              return control.succeed(at(name, "/", "-o /dev/null -w '%{certs}'") + " | grep -i -m1 'serial number'").strip()
+          old = serial("m1")
+          control.succeed("date -s '+40 hours'", gate)
+          control.wait_for_open_port(8080)
+          said = control.succeed("curl -sS http://127.0.0.1:8080/reissue/web").strip()
+          assert said == "ok", said
+          for name in servers:
+              control.wait_until_succeeds(at(name, "/", "-o /dev/null -w '%{certs}'") + f" | grep -i -m1 'serial number' | grep -vqF '{old}'", timeout=90)
+          assert len({serial(name) for name in servers}) == 1
+          assert control.succeed(at("m2", "/")) == f"v1 {web}"
+          control.succeed("systemctl stop gate", "date -s '-40 hours'")
 
       with subtest("a version that does not start is taken back"):
           commit("broken")
