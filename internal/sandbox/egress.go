@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,9 @@ type Proxy struct {
 	// Deny are addresses that are refused besides the non-public ranges:
 	// the control plane's own.
 	Deny []netip.Prefix
+	// DenyMore is asked at every connection for more of them, which may
+	// change while the session runs; optional.
+	DenyMore func(ctx context.Context) []netip.Prefix
 	// OnDeny is told about every refused host; optional.
 	OnDeny func(host string)
 	// Resolve looks a host name up; nil uses the host's resolver. DialAddr
@@ -167,6 +171,8 @@ type errRefused struct{ reason string }
 
 func (e errRefused) Error() string { return e.reason }
 
+const mailPort = 25
+
 // dial resolves hostport and connects to the first address that passes the
 // check. A literal address is checked as it is.
 func (p *Proxy) dial(ctx context.Context, network, hostport string) (net.Conn, error) {
@@ -177,6 +183,9 @@ func (p *Proxy) dial(ctx context.Context, network, hostport string) (net.Conn, e
 	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil || port == 0 {
 		return nil, errRefused{"bad port " + portStr}
+	}
+	if port == mailPort {
+		return nil, errRefused{"port 25 is closed to sessions, because mail servers talk to each other there and spam would be sent in this server's name. Send mail through a provider's API or its submission port (587 or 465)"}
 	}
 	var addrs []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {
@@ -192,11 +201,15 @@ func (p *Proxy) dial(ctx context.Context, network, hostport string) (net.Conn, e
 			return nil, err
 		}
 	}
+	deny := p.Deny
+	if p.DenyMore != nil {
+		deny = slices.Concat(deny, p.DenyMore(ctx))
+	}
 	var lastErr error = errRefused{host + " has no address"}
 	refused := 0
 	for _, addr := range addrs {
 		addr = addr.Unmap()
-		if !PublicAddr(addr, p.Deny) {
+		if !PublicAddr(addr, deny) {
 			refused++
 			lastErr = errRefused{fmt.Sprintf("%s is at %s, which is not a public address (loopback, private and link-local networks and the control plane itself are closed to sessions)", host, addr)}
 			continue

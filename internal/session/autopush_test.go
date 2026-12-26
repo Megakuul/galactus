@@ -81,3 +81,89 @@ func TestAutoPush(t *testing.T) {
 		t.Errorf("a failed push must not touch the session: %s", got.State)
 	}
 }
+
+// TestPushThatEndsGalactusd: a push that galactusd does not survive is
+// repeated a few times and then left to the session's next turn.
+func TestPushThatEndsGalactusd(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "say:one"})
+	h.waitState(s.ID, core.SessionIdle)
+	pp := &pushingProjects{fakeProjects: h.projects}
+	h.projectsDep = pp
+	pp.answer(core.PushResult{Branch: "work/x", Commits: 1}, nil)
+
+	// What a galactusd leaves behind that ended during its nth push.
+	crashed := func(n int) {
+		h.shutdown(h.m)
+		if err := h.m.changeMeta(ctx, s.ID, func(m *sessionMeta) { m.Unpushed, m.PushStarts = true, n }); err != nil {
+			t.Fatal(err)
+		}
+		pp.mu.Lock()
+		pp.calls = 0
+		pp.mu.Unlock()
+		h.open()
+	}
+	pushed := func() int { pp.mu.Lock(); defer pp.mu.Unlock(); return pp.calls }
+	settled := func() {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if meta, _ := h.m.loadMeta(ctx, s.ID); !meta.Unpushed && meta.PushStarts == 0 {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatal("the count of pushes stays")
+			}
+		}
+	}
+	crashed(maxPushStarts - 1)
+	settled()
+	if n := pushed(); n != 1 {
+		t.Fatalf("a push cut off was repeated %d times", n)
+	}
+	crashed(maxPushStarts)
+	h.waitEvent(s.ID, 0, core.EventState, "are not pushed to GitHub for now")
+	settled()
+	time.Sleep(200 * time.Millisecond)
+	if n := pushed(); n != 0 {
+		t.Errorf("a push that ends galactusd was made again")
+	}
+	h.send(s.ID, "say:more")
+	h.waitEvent(s.ID, 0, core.EventAssistant, `"more"`)
+	for end := time.Now().Add(10 * time.Second); pushed() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the next turn did not push")
+		}
+	}
+}
+
+// The count is on disk before the push begins, or a crash would lose it.
+func TestPushIsCountedBefore(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	bp := &blockedPush{fakeProjects: h.projects, begun: make(chan struct{}, 1), end: make(chan struct{})}
+	h.m.deps.Projects = bp
+	s := h.start(core.StartSession{Prompt: "say:one"})
+	select {
+	case <-bp.begun:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no push")
+	}
+	meta, err := h.m.loadMeta(ctx, s.ID)
+	close(bp.end)
+	if err != nil || !meta.Unpushed || meta.PushStarts != 1 {
+		t.Errorf("during the push: %v %d %v", meta.Unpushed, meta.PushStarts, err)
+	}
+}
+
+type blockedPush struct {
+	*fakeProjects
+	begun, end chan struct{}
+}
+
+func (p *blockedPush) AutoPush(context.Context, string, string) (core.PushResult, error) {
+	select {
+	case p.begun <- struct{}{}:
+	default:
+	}
+	<-p.end
+	return core.PushResult{}, nil
+}

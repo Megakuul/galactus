@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/megakuul/galactus/internal/agentfile"
 )
 
 // PrivateConfig is implemented by adapters whose CLI runs on a config
@@ -78,6 +80,10 @@ func seedConfig(account, private string, names ...string) error {
 	return nil
 }
 
+// maxSeedFile bounds one file: conversations are moved out of directories that
+// agents could write to, where a file can claim any size.
+const maxSeedFile = 2 << 30
+
 func copyTree(src, dst string) error {
 	fi, err := os.Lstat(src)
 	if os.IsNotExist(err) {
@@ -114,11 +120,14 @@ func copyTree(src, dst string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return err
 		}
-		in, err := os.Open(src)
+		in, fi, err := agentfile.OpenPath(src)
 		if err != nil {
 			return err
 		}
 		defer in.Close()
+		if fi.Size() > maxSeedFile {
+			return fmt.Errorf("%s has %d MiB, and at most %d are copied: %w", src, fi.Size()>>20, maxSeedFile>>20, agentfile.ErrTooLarge)
+		}
 		mode := fs.FileMode(0o600)
 		if fi.Mode()&0o100 != 0 {
 			mode = 0o700 // scripts of skills and plugins stay executable
@@ -127,7 +136,7 @@ func copyTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := io.Copy(out, in); err != nil {
+		if _, err := io.Copy(out, io.LimitReader(in, maxSeedFile)); err != nil {
 			out.Close()
 			return err
 		}

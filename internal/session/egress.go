@@ -44,10 +44,12 @@ func (m *Manager) newEgress(base string, adapter agent.Adapter, denied func(host
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return nil, err
 	}
+	own := m.ownDeny(m.egressResolve)
 	p := &sandbox.Proxy{
 		OnDeny: denied,
 		// Read now, not once at start: addresses come and go.
 		Deny:     sandbox.LocalAddrs(),
+		DenyMore: own,
 		Resolve:  m.egressResolve,
 		DialAddr: m.egressDialAddr,
 	}
@@ -85,9 +87,9 @@ var deniedMu sync.Mutex
 
 func (m *Manager) egressReason() string {
 	if m.egressMode == egressAllowlist {
-		return "not on the egress allowlist, or not a public address"
+		return "not on the egress allowlist, not a public address, or the port of mail servers"
 	}
-	return "not a public address: loopback, private networks and the control plane itself are closed to sessions"
+	return "not a public address: loopback, private networks and the control plane itself are closed to sessions, and so is port 25"
 }
 
 // egressDenied tells the user, once per host, that the allowlist stopped the

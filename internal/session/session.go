@@ -269,6 +269,7 @@ type Manager struct {
 	cleanup    *cleanup
 	follow     *followUps
 	disks      *storage.Disks
+	own        ownAddrs
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -433,8 +434,10 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 				}
 				continue
 			}
-			if meta.Unpushed {
+			if meta.Unpushed && meta.PushStarts < maxPushStarts {
 				m.unpushed = append(m.unpushed, s.ID)
+			} else if meta.Unpushed {
+				m.giveUpPush(ctx, s, meta)
 			}
 		}
 		if s.State == core.SessionRunning || s.State == core.SessionWaiting {
@@ -1215,6 +1218,8 @@ type sessionMeta struct {
 	// Unpushed: an automatic push has not got through and is not given up
 	// (autopush.go).
 	Unpushed bool `json:"unpushed,omitempty"`
+	// PushStarts counts the automatic pushes begun since one last returned.
+	PushStarts int `json:"push_starts,omitempty"`
 	// Taken are the IDs of the latest messages that clients may send again.
 	Taken []string `json:"taken,omitempty"`
 	// Resync: the session checks all requirements of its project (resync.go).

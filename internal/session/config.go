@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/sandbox"
 )
 
@@ -130,16 +130,13 @@ func readCredential(pc agent.PrivateConfig, dir, name string) (credFile, error) 
 		}
 		return credFile{}, err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > agent.MaxCredentialSize {
+	if !fi.Mode().IsRegular() {
 		return credFile{found: true}, nil
 	}
-	f, err := root.Open(name)
+	// The agent can swap the file at any moment, and every session waits for
+	// whoever reads it here.
+	data, err := agentfile.Read(root, name, agent.MaxCredentialSize)
 	if err != nil {
-		return credFile{found: true}, nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, agent.MaxCredentialSize+1))
-	if err != nil || len(data) > agent.MaxCredentialSize {
 		return credFile{found: true}, nil
 	}
 	return credFile{data: data, found: true, valid: pc.ValidCredential(data)}, nil
@@ -252,7 +249,7 @@ func (r *run) writeSkills(skills []SkillFile) error {
 		if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 			return fmt.Errorf("skill %s: %w", f.RelPath, err)
 		}
-		if err := root.WriteFile(name, []byte(f.Content), 0o600); err != nil {
+		if err := agentfile.Write(root, name, []byte(f.Content), 0o600); err != nil {
 			return fmt.Errorf("skill %s: %w", f.RelPath, err)
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/megakuul/galactus/internal/agentfile"
 )
 
 // PreparePrivateDirs makes the directories below private that are mounted
@@ -135,7 +137,7 @@ func mentions(path string, texts []string) (bool, error) {
 }
 
 func contains(path string, texts []string) (bool, error) {
-	f, err := os.Open(path)
+	f, fi, err := agentfile.OpenPath(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -143,6 +145,11 @@ func contains(path string, texts []string) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
+	if agentfile.Hollow(f, fi) {
+		// Hours of reading zeros. Whoever made it wanted that, and no
+		// conversation looks like it.
+		return true, nil
+	}
 	keep := 0
 	for _, t := range texts {
 		keep = max(keep, len(t)-1)

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -65,6 +66,10 @@ func (Claude) SeedConfig(account, private string) error {
 	return os.WriteFile(filepath.Join(private, ".claude.json"), b, 0o600)
 }
 
+// maxClaudeState bounds a session's .claude.json. With the history of many
+// projects it has a few megabytes.
+const maxClaudeState = 64 << 20
+
 // ChangeAccount: .claude.json names the account's user and organisation,
 // which must not stay behind next to another account's token.
 func (Claude) ChangeAccount(account, private string) error {
@@ -73,7 +78,7 @@ func (Claude) ChangeAccount(account, private string) error {
 		return err
 	}
 	defer root.Close()
-	b, err := root.ReadFile(".claude.json")
+	b, err := agentfile.Read(root, ".claude.json", maxClaudeState)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -94,7 +99,7 @@ func (Claude) ChangeAccount(account, private string) error {
 	if b, err = json.Marshal(state); err != nil {
 		return err
 	}
-	return root.WriteFile(".claude.json", b, 0o600)
+	return agentfile.Write(root, ".claude.json", b, 0o600)
 }
 
 func (Claude) CredentialFile() string { return ".credentials.json" }

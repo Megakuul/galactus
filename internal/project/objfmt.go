@@ -104,7 +104,7 @@ func (s *Service) forgetFormat(p core.Project) {
 // against the project's format and that git only ever reads the copied
 // object files in repositories of that format.
 func checkCloneFormat(root *os.Root, want objectFormat) error {
-	cfg, err := readRootFile(root, ".git/config")
+	cfg, err := readRootFile(root, ".git/config", maxGitConfig)
 	if err != nil {
 		return fmt.Errorf("session checkout: read .git/config: %w", err)
 	}
@@ -119,7 +119,7 @@ func checkCloneFormat(root *os.Root, want objectFormat) error {
 // "sha1" when it is not set.
 func configObjectFormat(cfg string) string {
 	format, section := string(formatSHA1), ""
-	for _, line := range strings.Split(cfg, "\n") {
+	for line := range strings.SplitSeq(cfg, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
 			end := strings.IndexByte(line, ']')

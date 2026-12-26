@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // autoPushTimeout bounds one push after a turn.
@@ -12,13 +14,35 @@ const autoPushTimeout = 3 * time.Minute
 // pushWaits are the waits before a push that failed is tried again.
 var pushWaits = []time.Duration{time.Minute, 5 * time.Minute, 20 * time.Minute, time.Hour, 3 * time.Hour}
 
-func (r *run) setUnpushed(on bool) {
+// maxPushStarts is after how many pushes in a row that galactusd did not
+// survive a restart does not repeat them. One that ends galactusd would
+// otherwise end every one after it too, and with it all other sessions.
+const maxPushStarts = 3
+
+// setPush records whether commits are left to push, and how many pushes have
+// begun and not returned.
+func (r *run) setPush(unpushed bool, starts int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.meta.Unpushed != on {
-		r.meta.Unpushed = on
+	if r.meta.Unpushed != unpushed || r.meta.PushStarts != starts {
+		r.meta.Unpushed, r.meta.PushStarts = unpushed, starts
 		r.saveMetaLocked()
 	}
+}
+
+// giveUpPush leaves the push of a session to its next turn.
+func (m *Manager) giveUpPush(ctx context.Context, s core.Session, meta sessionMeta) {
+	m.log.Error("session: galactusd ended during every try to push the commits of this session; not tried again before its next turn", "session", s.ID, "tries", meta.PushStarts)
+	meta.Unpushed, meta.PushStarts = false, 0
+	if err := m.saveMeta(ctx, s.ID, meta); err != nil {
+		m.log.Error("session: recording that a push was given up", "session", s.ID, "err", err)
+		return
+	}
+	m.record(ctx, s.ID, core.EventState, map[string]any{
+		"state":      s.State,
+		"detail":     fmt.Sprintf("the commits are not pushed to GitHub for now: galactusd stopped %d times in a row while it was pushing them. The next turn tries again.", maxPushStarts),
+		"push_error": true,
+	})
 }
 
 // pushAfterRestart makes the push a restart cut off.
@@ -45,11 +69,12 @@ func (r *run) autoPush() {
 		r.pushing = true
 	}
 	projectID, checkout := r.s.ProjectID, r.s.Checkout()
+	starts := r.meta.PushStarts + 1
 	r.mu.Unlock()
 	if !ok || skip || r.m.isClosed() {
 		return
 	}
-	r.setUnpushed(true)
+	r.setPush(true, starts)
 	r.m.wg.Add(1)
 	go func() {
 		defer r.m.wg.Done()
@@ -85,9 +110,9 @@ func (r *run) autoPush() {
 			r.pushTries++
 		}
 		r.mu.Unlock()
-		if stop.Err() == nil && !later {
-			r.setUnpushed(false) // else the next galactusd pushes, should this one end before
-		}
+		// What is left is pushed by the next galactusd, should this one end
+		// before.
+		r.setPush(stop.Err() != nil || later, 0)
 		// The same obstacle is told once, not after every turn.
 		if closed || repeated || stop.Err() != nil {
 			return
