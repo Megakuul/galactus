@@ -30,7 +30,9 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 3. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
    expect the same use per session on every plan (R2.6).
 4. **Antigravity sessions share their account's settings folder (R4.1).**
-5. **Side questions** only in Claude sessions, and without files (R1.11).
+5. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
+   of such a project (D167), but a session there that stopped too early still only asks.
+   [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.
 6. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
    built after its picture and its views, with textures made by code; the generated ones
    wait for Google's quota for pictures and then replace them.

@@ -228,18 +228,29 @@ func (r *run) applyPolicy(ctx context.Context) error {
 
 func (r *run) writeSkills(skills []SkillFile) error {
 	sd, ok := r.adapter.(agent.SkillsDir)
-	if !ok || len(skills) == 0 || r.config() == r.acct().ConfigDir {
-		// Only a private directory is written to: the account's own is
-		// shared by all its sessions, whatever their project.
+	if !ok || len(skills) == 0 {
 		return nil
 	}
-	rel, err := filepath.Rel(r.configDir, sd.SkillsDir(r.agentSession()))
+	as := r.agentSession()
+	dir := as.Home
+	rel, err := filepath.Rel(dir, sd.SkillsDir(as))
 	if err != nil || !filepath.IsLocal(rel) {
-		return fmt.Errorf("the %s skills directory is not inside the session's config directory", r.s.Agent)
+		if as.ConfigDir == r.acct().ConfigDir {
+			// Only a private directory is written to: the account's own is
+			// shared by all its sessions, whatever their project.
+			return nil
+		}
+		dir = as.ConfigDir
+		if rel, err = filepath.Rel(dir, sd.SkillsDir(as)); err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("the %s skills directory is not inside the session's own directories", r.s.Agent)
+		}
 	}
 	// Through a root: the agent writes in this directory and could have put
 	// a link where a skill goes.
-	root, err := os.OpenRoot(r.configDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}

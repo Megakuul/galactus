@@ -216,6 +216,7 @@ func (r *run) agentSession() agent.Session {
 		Bin:           r.bin,
 		WorkDir:       r.dir,
 		ConfigDir:     r.configDir,
+		Home:          filepath.Join(r.base, "home"),
 		InstallDir:    filepath.Join(r.base, "ro"),
 		StateDir:      filepath.Join(r.base, "state"),
 		Ref:           r.s.AgentRef,

@@ -121,12 +121,14 @@ var codexPrivacy = []string{"-c", "analytics.enabled=false", "-c", "feedback.ena
 // common are the options every codex process of a session's own thread gets.
 func (c Codex) common(s Session) []string {
 	// A TOML inline table; JSON string syntax is valid TOML for the command.
-	cmd, _ := json.Marshal(stopHookCommand(s, "block"))
+	stop, _ := json.Marshal(stopHookCommand(s, "block"))
+	edit, _ := json.Marshal(editHookCommand(s, core.AgentCodex))
 	return append(c.options(s),
 		// Hooks from the command line count as untrusted and are skipped
 		// silently without this.
 		"--dangerously-bypass-hook-trust",
-		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command="+string(cmd)+",timeout=120}]}]")
+		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command="+string(stop)+",timeout=120}]}]",
+		"-c", "hooks.PreToolUse=[{matcher=\"^apply_patch$\",hooks=[{type=\"command\",command="+string(edit)+",timeout=10}]}]")
 }
 
 // options are what every codex process gets.

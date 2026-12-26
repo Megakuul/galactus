@@ -85,6 +85,10 @@ func TestAntigravityCommandLines(t *testing.T) {
 			Type, Command string
 			Timeout       int
 		}
+		PreToolUse []struct {
+			Matcher string
+			Hooks   []struct{ Command string }
+		}
 	}
 	hookDir := filepath.Join(s.InstallDir, agyHookDir)
 	b, _ = os.ReadFile(filepath.Join(hookDir, ".agents", "hooks.json"))
@@ -94,6 +98,10 @@ func TestAntigravityCommandLines(t *testing.T) {
 	stop := hooks["galactus-memory"].Stop[0]
 	if !strings.HasPrefix(stop.Command, "cd '"+s.WorkDir+"' && /bin/sh ") || !strings.HasSuffix(stop.Command, " stop continue") || stop.Type != "command" {
 		t.Errorf("hook command: %+v", stop)
+	}
+
+	if e := hooks["galactus-memory"].PreToolUse; len(e) != 1 || e[0].Matcher != "write_file|edit_file" || !strings.HasSuffix(e[0].Hooks[0].Command, " edit antigravity") {
+		t.Errorf("hook before edits: %+v", e)
 	}
 
 	c, err := a.Headless(s, "--weird prompt")

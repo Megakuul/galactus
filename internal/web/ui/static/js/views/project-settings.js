@@ -12,7 +12,8 @@ import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { agentLabel } from '../lib/format.js';
-import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf, isolationOf, isolatedTo, patchBody } from '../lib/project.js';
+import { settingsOf, changedFields, rebase, audienceOf, autoPushes, STAND_INS, standInOf, tracesOf, deliveryOf, isolationOf, isolatedTo, patchBody } from '../lib/project.js';
+import { support } from '../lib/features.js';
 import { markdown } from '../ui/content.js';
 import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle, confirm } from '../ui/kit.js';
 import { can, seesAll } from '../core/me.js';
@@ -179,6 +180,21 @@ export function deliveryField({ value, onchange, existing = false, branch = '' }
   return el;
 }
 
+/** Who does the work that starts by itself where the project's agent may not. */
+function standInField({ value, onchange }) {
+  const why = h('p', { class: 'small muted rule-lead' });
+  const cards = choiceCards(STAND_INS.map((x, i) => ({ value: x.id, title: x.label + (i ? '' : ' (default)'), text: x.hint })), standInOf(value), onchange, { label: 'Who does the work that starts by itself', grid: true });
+  const el = section('Work that starts by itself');
+  el.append(why, cards);
+  el.set = (v) => cards.set(standInOf(v));
+  el.paint = (agent) => {
+    const s = support(data.meta.value?.agent_features, agent, 'unattended');
+    el.hidden = s.state === 'yes';
+    why.textContent = `${agentLabel(agent)} may not begin work on its own: ${s.why || ''} Choose who works on the ideas of this project instead.`;
+  };
+  return el;
+}
+
 // -------------------------------------------------------------- isolation
 
 /**
@@ -255,7 +271,7 @@ export function settingsPanel(panel, id, s, ctx) {
     const pinned = data.accounts.get(draft.account_id);
     if (draft.account_id && (!pinned || pinned.provider !== v)) draft.account_id = '';
     if (!draft.account_id && v === base.default_agent) draft.account_id = base.account_id;
-    paintAccounts(); paintBar();
+    paintAccounts(); standIn?.paint(v); paintBar();
   }, { label: 'Default agent', block: true });
 
   const accountHost = h('div');
@@ -294,6 +310,9 @@ export function settingsPanel(panel, id, s, ctx) {
     repoBtn.textContent = p.github_repo ? 'Change…' : 'Link…';
   }
 
+  // Matters only where the project's agent may not work unattended.
+  const standIn = known && known.stand_in ? standInField({ value: draft.stand_in, onchange: (v) => { draft.stand_in = v; paintBar(); } }) : null;
+
   const err = h('div');
   const status = h('span', { class: 'small muted grow' });
   const discard = button('Discard', { kind: 'ghost', onclick: () => { draft = { ...base }; err.replaceChildren(); paintAll(); } });
@@ -311,6 +330,8 @@ export function settingsPanel(panel, id, s, ctx) {
     audience?.set(draft.audience);
     traces?.set(draft.ai_traces);
     delivery?.set(draft.delivery);
+    standIn?.set(draft.stand_in);
+    standIn?.paint(draft.default_agent);
     isolation?.set(draft.isolation);
     if (push) push.input.checked = autoPushes(draft.auto_push);
     paintBar();
@@ -348,6 +369,7 @@ export function settingsPanel(panel, id, s, ctx) {
     access ? group('Access', null, h('div', { class: 'card' }, access)) : null,
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
+    standIn,
     group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, can('projects.create') ? repoBtn : null), push ? setting('Push commits automatically',
       'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push) : null)),
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,

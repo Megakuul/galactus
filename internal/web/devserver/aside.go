@@ -15,8 +15,9 @@ import (
 func (s *server) asideRoutes(raw rawFunc) {
 	raw("POST /sessions/{id}/asides", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Text  string `json:"text"`
-			Aside string `json:"aside"`
+			Text  string   `json:"text"`
+			Aside string   `json:"aside"`
+			Files []string `json:"files"`
 		}
 		if err := decode(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
 			fail(w, http.StatusBadRequest, "text is required")
@@ -32,6 +33,12 @@ func (s *server) asideRoutes(raw rawFunc) {
 		} else if _, ok := s.asides[in.Aside]; !ok {
 			s.mu.Unlock()
 			fail(w, http.StatusNotFound, "side question: not found (its window was closed)")
+			return
+		}
+		files, err := s.takeFilesL("aside:"+in.Aside+"/", in.Files)
+		if err != nil {
+			s.mu.Unlock()
+			writeErr(w, err)
 			return
 		}
 		s.asides[in.Aside]++
@@ -54,6 +61,9 @@ func (s *server) asideRoutes(raw rawFunc) {
 			}
 		}
 		answer := fmt.Sprintf("**Answer %d in this window.** You asked: *%s*\n\nRight now the agent is running the tests on a node. The last change was in `internal/api/auth.go`, where the session cookie is set. Nothing here was sent to the session.", n, in.Text)
+		if len(files) > 0 {
+			answer += fmt.Sprintf(" You attached %s.", files[0].Name)
+		}
 		if !send(core.AsideEvent{Aside: in.Aside}) || !send(core.AsideEvent{Step: "Read internal/api/auth.go"}) {
 			return
 		}
@@ -67,7 +77,13 @@ func (s *server) asideRoutes(raw rawFunc) {
 	})
 	raw("DELETE /sessions/{id}/asides/{aside}", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		delete(s.asides, r.PathValue("aside"))
+		id := r.PathValue("aside")
+		delete(s.asides, id)
+		for ref := range s.files {
+			if strings.HasPrefix(ref, "aside:"+id+"/") {
+				delete(s.files, ref)
+			}
+		}
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, empty{})
 	})

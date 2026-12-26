@@ -1372,14 +1372,17 @@ func TestAgentPolicyAttributionAndSkills(t *testing.T) {
 	}
 	h.open()
 
-	for _, kind := range []core.AgentKind{core.AgentClaude, core.AgentCodex} {
+	for _, kind := range []core.AgentKind{core.AgentClaude, core.AgentCodex, core.AgentAntigravity} {
 		s := h.start(core.StartSession{Agent: kind, Prompt: "say:hi"})
 		h.waitState(s.ID, core.SessionIdle)
-		base := filepath.Join(h.cfg.SessionsDir(), s.ID)
-		if b, err := os.ReadFile(filepath.Join(base, "config", "skills", "release", "SKILL.md")); err != nil || !strings.Contains(string(b), "name: release") {
-			t.Errorf("%s: skill in the session's config directory: %q %v", kind, b, err)
+		base, skills := filepath.Join(h.cfg.SessionsDir(), s.ID), "config/skills"
+		if kind == core.AgentAntigravity {
+			skills = "home/.agents/skills"
 		}
-		if _, err := os.Stat(filepath.Join(base, "config", "escape")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(base, skills, "release", "SKILL.md")); err != nil || !strings.Contains(string(b), "name: release") {
+			t.Errorf("%s: skill in the session's own directory: %q %v", kind, b, err)
+		}
+		if _, err := os.Stat(filepath.Join(base, filepath.Dir(skills), "escape")); err == nil {
 			t.Errorf("%s: a skill path with .. was written", kind)
 		}
 		if kind != core.AgentClaude {

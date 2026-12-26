@@ -209,6 +209,11 @@ reset.
 - A terminal you attached, a side question and the agent's closing note before
   a pause are not stopped.
 
+**What each agent can do.** The table at the end of **Accounts** compares
+Claude, Codex and Antigravity. Where something is missing it names the reason
+(the CLI, the provider, or that it is not built yet) and what does the job
+instead.
+
 **An account needs a login.** When a CLI finds that an account's login is
 gone (it was revoked, or could not be renewed), the account is marked **Needs
 login**. You get a notification that leads straight to the login. The mark is
@@ -243,7 +248,7 @@ anything; **Keep the 5-hour window running** on the account's card turns it off.
 - **Nothing is sent** while a window or a turn is running, while the week is used
   up, or for a plan without a 5-hour limit (Claude Ultra, ChatGPT Pro).
 - **Not for Antigravity:** Google does not support automatic requests on personal
-  plans and may lock the account.
+  plans and may lock the account. Claude and Codex accounts have it.
 
 Ideas that start by themselves go to the account that would lose the most at its
 next reset, if it has enough left for one and is no smaller than the one that
@@ -555,8 +560,13 @@ answer; the copy can read files but cannot change anything. Follow-up
 questions stay in that copy. Closing the window (or the circular arrow, to
 start over from the conversation as it is now) discards it. Answers use the
 session's account like any other turn, usually cheaply, since the
-conversation is already cached. Available for Claude Code sessions; Codex
-and Antigravity cannot branch a conversation from the command line yet.
+conversation is already cached.
+
+Paste, drop or pick pictures and files, as in the other chats; closing the
+window deletes them. With **Antigravity**, whose CLI cannot copy a
+conversation, a new one answers after reading Galactus's record of the
+session: everything said and done, but not what the agent only thought. That
+costs a little more.
 
 ### Steering it
 
@@ -656,9 +666,8 @@ words and misses the purpose. What it finds goes back to the session.
 - If the check cannot take place, or objects twice and the session is sure that
   it is wrong, the session can deliver all the same. You then get a question
   with what the check said.
-- Claude Code's file edits are held back until the session has written down how
-  it understood you. Codex and Antigravity are told to, and are stopped at the
-  end of the turn or when they deliver.
+- File edits are held back until the session has written down how it understood
+  you. Files written by a command are noticed at the end of the turn.
 
 ### Sessions that stop too early
 
@@ -926,8 +935,10 @@ other session and keep their places: no new idea starts instead of them.
 What it does not do:
 
 - Unsorted ideas never start: Galactus does not guess the project.
-- Projects whose agent is Antigravity are left out, because Google does not
-  support automatic background use on personal plans.
+- Antigravity does not work on them, because work that starts by itself is not
+  supported on Google's personal plans. In such a project a Claude or Codex account does it,
+  whichever has the most left, and the idea says so. **Settings > Work that
+  starts by itself** of the project names one of the two, or nobody.
 - A session that is already working is not stopped when it eats into your
   reserve.
 - A project pinned to an account waits for that account.

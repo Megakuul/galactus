@@ -182,8 +182,10 @@ project.
 - **Behaves:** A small window answers from a branch of the conversation; the
   session does not notice.
 - **Proof:** "Why did you choose SQLite?" is answered while the build runs.
-- **Built:** partly. **Stand-ins:** yes. **For real:** no.
-- **Note:** Only in Claude sessions, and without files. Open.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the way the real Codex and
+  Antigravity are asked was tried, not a side question in the console.
+- **Note:** Pictures and files can be attached. Antigravity's CLI cannot branch:
+  a new conversation reads Galactus's record of the session (D167).
 
 ### R1.12 Short questions
 
@@ -823,8 +825,7 @@ project.
 - **Behaves:** Paste, drop or pick a file wherever you write to an agent
   (D102).
 - **Proof:** A screenshot of a fault in an idea: the session sees it.
-- **Built:** partly. **Stand-ins:** yes. **For real:** no.
-- **Note:** Not in side questions. Open.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ## R10 Deployments to clusters
 

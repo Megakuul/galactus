@@ -99,7 +99,7 @@ func (s *server) takeFilesL(prefix string, refs []string) ([]core.Attachment, er
 	var out []core.Attachment
 	for _, ref := range refs {
 		f, ok := s.files[ref]
-		if !ok || strings.HasPrefix(ref, "chat:") {
+		if !ok || strings.HasPrefix(ref, "chat:") || strings.HasPrefix(ref, "aside:") {
 			return nil, invalid("an attached file is no longer there; attach it again")
 		}
 		name := f.name

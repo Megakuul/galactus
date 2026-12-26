@@ -64,6 +64,21 @@ const (
 	AgentAntigravity AgentKind = "antigravity"
 )
 
+// Name is the agent's name as people write it.
+func (k AgentKind) Name() string {
+	switch k {
+	case AgentClaude:
+		return "Claude"
+	case AgentCodex:
+		return "Codex"
+	case AgentAntigravity:
+		return "Antigravity"
+	case AgentGemini:
+		return "Gemini"
+	}
+	return string(k)
+}
+
 // ---------------------------------------------------------------- projects
 
 type Project struct {
@@ -94,6 +109,12 @@ type Project struct {
 	// AutoPush: what a session commits goes to its branch on GitHub after
 	// each turn. AutoPushOn (also when empty) or AutoPushOff.
 	AutoPush string `json:"auto_push"`
+	// StandIn: whose accounts do the work Galactus starts by itself (ideas,
+	// the check of stopped sessions) where the provider of the project's
+	// agent does not let its CLI work unattended. StandInAuto (also when
+	// empty: whichever account has the most to spare), "claude", "codex" or
+	// StandInOff.
+	StandIn string `json:"stand_in"`
 	// Isolated: only Accounts may work on the project, whoever starts the
 	// work and however it is started. Otherwise Accounts means nothing.
 	Isolated bool `json:"isolated"`
@@ -152,6 +173,12 @@ const (
 	AutoPushOff = "off"
 )
 
+// Values of Project.StandIn besides the agents themselves.
+const (
+	StandInAuto = "auto"
+	StandInOff  = "off"
+)
+
 // PushResult is what an automatic push did. All zero: there was nothing to
 // push, or the project has it off.
 type PushResult struct {
@@ -205,6 +232,7 @@ type CreateProject struct {
 	Audience     string    `json:"audience"`  // empty: balanced
 	Delivery     string    `json:"delivery"`  // empty: push
 	AutoPush     string    `json:"auto_push"` // empty: on
+	StandIn      string    `json:"stand_in"`  // empty: auto
 	Isolated     bool      `json:"isolated"`
 	Accounts     []string  `json:"accounts"` // of an isolated project
 }
@@ -1350,6 +1378,7 @@ type UpdateProject struct {
 	Audience     *string    `json:"audience,omitempty"`
 	Delivery     *string    `json:"delivery,omitempty"`
 	AutoPush     *string    `json:"auto_push,omitempty"`
+	StandIn      *string    `json:"stand_in,omitempty"`
 	Isolated     *bool      `json:"isolated,omitempty"`
 	Accounts     *[]string  `json:"accounts,omitempty"`
 }

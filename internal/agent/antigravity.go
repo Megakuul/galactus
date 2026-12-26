@@ -94,6 +94,14 @@ func (a Antigravity) Install(s Session) error {
 				"command": "cd " + shellQuote(s.WorkDir) + " && " + stopHookCommand(s, "continue"),
 				"timeout": 120, // seconds
 			}},
+			"PreToolUse": []any{map[string]any{
+				"matcher": "write_file|edit_file",
+				"hooks": []any{map[string]any{
+					"type":    "command",
+					"command": editHookCommand(s, core.AgentAntigravity),
+					"timeout": 10,
+				}},
+			}},
 		},
 	}
 	if b, err = json.MarshalIndent(hooks, "", "  "); err != nil {
@@ -174,6 +182,10 @@ func (Antigravity) HomeLinks(s Session) map[string]string {
 	}
 	return map[string]string{".gemini": filepath.Join(s.ConfigDir, ".gemini")}
 }
+
+// SkillsDir: one of the places agy reads skills from, and the only one that
+// is the session's own.
+func (Antigravity) SkillsDir(s Session) string { return filepath.Join(s.Home, ".agents", "skills") }
 
 // PrivateDirs: agy stores conversations, their transcripts, attachments, an
 // index of them and its logs beside the login and the owner's settings.

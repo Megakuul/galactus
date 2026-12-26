@@ -1,6 +1,7 @@
 // What an account's usage numbers say about the rest of its window.
 
 import { isZeroTime } from './format.js';
+import { gapText } from './features.js';
 
 const future = (t, now) => !isZeroTime(t) && new Date(t).getTime() > now;
 
@@ -80,15 +81,13 @@ const WINDOW_COST = {
 
 /**
  * What an account's card says about the planning of its 5-hour windows:
- * whether there is a switch, what it does and costs, and how it stands.
+ * whether there is a switch (support: how far its agent has the feature), what it does and costs, and how it stands.
  */
-export function windowPlan(account, now = Date.now()) {
+export function windowPlan(account, now = Date.now(), support = { state: 'yes' }) {
   const a = account || {};
   const u = a.usage || {};
   if (u.no_window) return { offer: false, text: 'This plan has no 5-hour limit, so there are no windows to plan.', status: null };
-  if (a.provider === 'antigravity') {
-    return { offer: false, text: 'Galactus does not start 5-hour windows here: Google does not support automatic requests on personal plans and may lock the account. A window starts when you use it.', status: null };
-  }
+  if (support.state === 'no') return { offer: false, text: `Galactus does not start 5-hour windows here. ${gapText(support)}`, status: null };
   const cost = WINDOW_COST[a.provider];
   if (!cost) return { offer: false, text: '', status: null };
   const text = `Starts the next window when the last one ends, so the reset comes sooner when you need it. With several accounts the resets are spread. Costs one tiny request up to five times a day (${cost}), which counts towards the plan.`;

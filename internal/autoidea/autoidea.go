@@ -220,7 +220,6 @@ func (s *Service) Status(ctx context.Context) (core.AutoIdeaStatus, error) {
 type item struct {
 	core.AutoIdea
 	idea    core.Idea
-	agent   core.AgentKind
 	account core.Picked // for AutoIdeaNext
 	// beside are the sessions that work in the project right now.
 	beside []core.Session
@@ -326,6 +325,19 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		case fail.until.After(now):
 			mark(core.AutoIdeaBlocked, "the last start failed: "+fail.reason, fail.until)
 		default:
+			agents := []core.AgentKind{agentOf(project)}
+			if standsIn := !usageprobe.Unattended(agents[0]); standsIn {
+				why := usageprobe.StandInWhy(agents[0])
+				if agents = usageprobe.StandIns(project); len(agents) > 0 {
+					it.StandIn = fmt.Sprintf("with %s, because %s", usageprobe.Names(agents), why)
+				}
+				if reason := noStandIn(project, agents, accounts); reason != "" {
+					it.StandIn = ""
+					mark(core.AutoIdeaBlocked, why+"; "+reason, time.Time{})
+					break
+				}
+				project.AccountID = "" // an account of the agent that may not
+			}
 			if reason := s.refused(ctx, i, project); reason != "" {
 				mark(core.AutoIdeaBlocked, reason, time.Time{})
 				break
@@ -338,11 +350,10 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				mark(core.AutoIdeaCapacity, "the server's disk is nearly full", time.Time{})
 				break
 			}
-			it.agent = agentOf(project)
 			alone := func(core.Account) int { return 0 }
 			shared := func(a core.Account) int { return onAccount[a.ID] }
 			choose := func(others func(core.Account) int) (core.Picked, bool, time.Time, string) {
-				return s.account(ctx, accounts, it.agent, project, i.UserID, float64(set.ReservePercent), others, now)
+				return s.account(ctx, accounts, agents, project, i.UserID, float64(set.ReservePercent), others, now)
 			}
 			if _, ok, at, reason := choose(alone); !ok {
 				mark(core.AutoIdeaCapacity, reason, at)
@@ -359,7 +370,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			case inProject[i.ProjectID] >= perProject:
 				mark(core.AutoIdeaQueued, fmt.Sprintf("%d are being worked on in its project", perProject), time.Time{})
 			case !ok:
-				mark(core.AutoIdeaQueued, "the "+string(it.agent)+" allowance to spare is needed for those", time.Time{})
+				mark(core.AutoIdeaQueued, "the "+usageprobe.Names(agents)+" allowance to spare is needed for those", time.Time{})
 			case full != "":
 				mark(core.AutoIdeaQueued, full, time.Time{})
 			default:
@@ -367,6 +378,9 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				onAccount[acc.ID]++
 				load()
 				inProject[i.ProjectID]++
+				if it.StandIn != "" {
+					acc.Why = "it stands in, because " + usageprobe.StandInWhy(agentOf(project)) + "; " + acc.Why
+				}
 				it.account, it.beside = acc, beside[i.ProjectID]
 				mark(core.AutoIdeaNext, "", time.Time{})
 			}
@@ -383,13 +397,23 @@ func agentOf(p core.Project) core.AgentKind {
 	return p.DefaultAgent
 }
 
+// noStandIn returns why none of agents can do the project's work whatever the
+// capacity, naming the setting that would let one, or "".
+func noStandIn(p core.Project, agents []core.AgentKind, accounts []core.Account) string {
+	if len(agents) == 0 {
+		return "choose who does it instead under “Work that starts by itself” in the project's settings"
+	}
+	if p.Isolated && !slices.ContainsFunc(accounts, func(a core.Account) bool {
+		return slices.Contains(agents, a.Provider) && p.AllowsAccount(a.ID)
+	}) {
+		return "a " + usageprobe.Names(agents) + " account could do it, but the project is limited to other accounts; add one under Isolation in the project's settings"
+	}
+	return ""
+}
+
 // refused returns why the idea may not start by itself whatever the
 // capacity, "" if it may.
 func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) string {
-	if pol, ok := usageprobe.PolicyFor(agentOf(p)); ok && !pol.Background {
-		// See docs/spikes/subscription-usage.md.
-		return "its project uses " + string(agentOf(p)) + ", whose provider does not allow automatic background use on personal plans"
-	}
 	if !s.deps.Access.MayUse(ctx, i.UserID, core.KindProject, p.ID) {
 		return "the user who wrote it down may not work in this project"
 	}
@@ -402,12 +426,12 @@ func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) stri
 // account chooses among the accounts that have allowance to spare, by the
 // rule for all sessions (core.ChooseAccount), except where another one is
 // about to lose what it has left at a reset (lapsing). A project that is pinned to an account waits for it.
-// others says how many sessions started for ideas already work on an account.
-func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Picked, ok bool, at time.Time, reason string) {
+// agents are those that may do it. others says how many sessions started for ideas already work on an account.
+func (s *Service) account(ctx context.Context, all []core.Account, agents []core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Picked, ok bool, at time.Time, reason string) {
 	usable := 0
 	var can []core.Account
 	for _, a := range all {
-		if a.Provider != agent || a.Disabled || (project.AccountID != "" && a.ID != project.AccountID) ||
+		if !slices.Contains(agents, a.Provider) || a.Disabled || (project.AccountID != "" && a.ID != project.AccountID) ||
 			!project.AllowsAccount(a.ID) ||
 			!s.deps.Access.MayUse(ctx, user, core.KindAccount, a.ID) {
 			continue
@@ -439,9 +463,9 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 		}
 		return core.Picked{Account: can[i], Why: why}, true, time.Time{}, ""
 	case usable == 0:
-		return best, false, time.Time{}, "no " + string(agent) + " account is signed in and enabled for it"
+		return best, false, time.Time{}, "no " + usageprobe.Names(agents) + " account is signed in and enabled for it"
 	}
-	return best, false, at, "no " + string(agent) + " allowance to spare"
+	return best, false, at, "no " + usageprobe.Names(agents) + " allowance to spare"
 }
 
 // step starts the first idea that can start, if there is one.
@@ -509,7 +533,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 
 	text := idea.Text + Note + besideNote(it.beside)
 	files := s.deps.Files != nil && s.deps.Files.IdeaHasFiles(ctx, idea.ID)
-	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text, IdeaID: idea.ID, IdeaAuto: true}
+	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.account.Provider, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text, IdeaID: idea.ID, IdeaAuto: true}
 	if files {
 		in.Prompt = "" // files need a session to go to; the text follows them
 	}

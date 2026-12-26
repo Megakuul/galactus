@@ -308,6 +308,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"delivery":          []string{core.DeliveryPush, core.DeliveryPullRequest},
 		"version":           s.version,
 		"providers":         offeredProviders,
+		"agent_features":    core.CompareAgents(),
 		"preview_domain":    s.cfg.PreviewDomain,
 		"node_url":          s.cfg.NodeURL,
 		"backup_configured": allOn(backups),

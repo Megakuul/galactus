@@ -42,7 +42,7 @@ func (s *server) seed() {
 		{ID: "homelab-infra", Name: "Homelab Infra", GitHubRepo: "megakuul/homelab", DefaultAgent: core.AgentCodex, AITraces: tracesHidden, Audience: "balanced", Delivery: core.DeliveryPush, CreatedAt: ago(12 * day)},
 		{ID: "birdsong", Name: "Birdsong", DefaultAgent: core.AgentClaude, AITraces: tracesVisible, Audience: "prototype", Delivery: core.DeliveryPush, CreatedAt: ago(50 * time.Minute)},
 	} {
-		p.Slug, p.DefaultBranch, p.AutoPush = p.ID, "main", core.AutoPushOn
+		p.Slug, p.DefaultBranch, p.AutoPush, p.StandIn = p.ID, "main", core.AutoPushOn, core.StandInAuto
 		s.projects[p.ID] = p
 		s.memory[p.ID] = projectMemory[p.ID]
 	}

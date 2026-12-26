@@ -32,6 +32,8 @@ type Session struct {
 	WorkDir string
 	// ConfigDir is the account's config/credential home (core.Account.ConfigDir).
 	ConfigDir string
+	// Home is the session's own home directory.
+	Home string
 	// InstallDir is where Install put the session's hook and settings files.
 	// The agent can read but not write it.
 	InstallDir string
@@ -402,15 +404,14 @@ var now = time.Now
 
 // SkillsDir is implemented by adapters whose CLI reads user-level Agent
 // Skills (<name>/SKILL.md) from a directory inside the session's private
-// config directory. The session manager writes the skills of the project's
+// config directory or its home. The session manager writes the skills of the project's
 // audience profile there, never into the working tree.
 //
 // [RUN] Claude Code 2.1.347 lists a skill in $CLAUDE_CONFIG_DIR/skills in
 // the init event of `claude -p --output-format stream-json`; Codex 0.177.4
 // lists one in $CODEX_HOME/skills in `codex debug prompt-input`.
-// Antigravity is left out on purpose: its only location is
-// $HOME/.gemini/antigravity-cli/skills, and .gemini is a link into the
-// account's directory (HomeLinks), shared by every session of the account.
+// Antigravity 1.6.2 used one in $HOME/.agents/skills, which it reads beside
+// .gemini, the link into the account's directory (HomeLinks).
 type SkillsDir interface {
 	SkillsDir(s Session) string
 }
