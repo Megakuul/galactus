@@ -1727,7 +1727,8 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   machine does not offer OpenCL. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
 - **Windows installer:** its dialogs, canceling and a missing token under Wine.
   Installing, repairing, replacing and removing runs in `node-release.yml`
-  (`TestMSI`) on Windows Server; its first run follows the delivery. The laptop's jobs have no administrator rights.
+  (`TestMSI`) on Windows Server; passed on 2026-12-26: refused without a token, installed in
+  26 s and ran a job, repaired, replaced by a newer one, refused an older one, removed. The laptop's jobs have no administrator rights.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
-  with what real firmware says. On `thebeast` the helper reads "HP", "ProLiant ML350p
-  Gen8".
+  with what real firmware says. The real fleet names `thebeast` as "HP",
+  "ProLiant ML350p Gen8"; the other machines follow with their helper's update.
