@@ -1464,6 +1464,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   Galactus gone while the model is ordered, made and fetched.
 - The settings routes (`internal/api`): passkey, and no token in any answer. The card and
   the way back in Chromium against the demo, on a desktop and a phone.
+- The other side of the comparison, 2026-12-26: Opus built the tank of the picture as a Blender
+  script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
+  close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
+  anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
 - **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
   side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
   heavy 150000 triangles come out.
