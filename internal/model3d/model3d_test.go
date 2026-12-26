@@ -1,6 +1,7 @@
 package model3d
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -705,5 +706,27 @@ func TestLogin(t *testing.T) {
 	enter(t, s, f)
 	if st, _ := s.Status(ctx); !st.LoggedIn || st.Ended {
 		t.Errorf("%+v", st)
+	}
+
+	// A login from before a permission was asked for goes on, also when it is
+	// renewed, and a new one has it.
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("a new login lacks something")
+	}
+	old := bytes.Replace(set.login, []byte(`"scope":"a b"`), []byte(`"scope":""`), 1)
+	if bytes.Equal(old, set.login) {
+		t.Fatalf("no scope noted: %s", set.login)
+	}
+	set.login = old
+	now = now.Add(time.Hour)
+	if _, err := s.token(ctx, ""); err != nil {
+		t.Error(err)
+	}
+	if st, _ := s.Status(ctx); !st.LoggedIn || !st.Partial {
+		t.Errorf("an old login: %+v", st)
+	}
+	enter(t, s, f)
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("logging in again did not help")
 	}
 }

@@ -599,6 +599,7 @@ func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
 	if !st.LoggedIn {
 		return st, nil
 	}
+	st.Partial = l.partial(s.Maker.OAuth().Scope)
 	if err != nil {
 		say(err.Error())
 		return st, nil

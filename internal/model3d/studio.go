@@ -29,7 +29,7 @@ func NewStudio() *Studio {
 	return &Studio{
 		auth: OAuth{
 			Authorize: oauth + "/oauth2/auth", Token: oauth + "/oauth2/token", Register: oauth + "/oauth2/register", Revoke: oauth + "/oauth2/revoke",
-			Resource: resource, Scope: "asset:read asset:download asset:upload asset:create task:read billing:read offline_access",
+			Resource: resource, Scope: "asset:read asset:download asset:upload asset:create asset:edit task:read billing:read offline_access",
 		},
 		mcp: &mcp{url: resource, pause: 2 * time.Second},
 	}
