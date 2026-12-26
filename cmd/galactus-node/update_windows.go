@@ -18,4 +18,6 @@ func apartFromTerminal() *syscall.SysProcAttr {
 	return a
 }
 
+func killGroup(p *os.Process) { p.Kill() }
+
 func passSignals(*os.Process) (stop func()) { return func() {} }

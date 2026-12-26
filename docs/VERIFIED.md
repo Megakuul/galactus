@@ -529,6 +529,12 @@ the message it then starts on takes longer than 10 s, the process is ended.
   run through their drivers on 2026-12-24: a job that asks can open it, one that
   does not has none, in podman and in bubblewrap. Not seen on the user's machines
   yet: their helpers have to be updated first.
+- **The lid while the helper restarts** (D171): `checks.vm-lid` on 2026-12-26, a NixOS
+  machine with a virtual lid switch, nobody logged in: awake over `systemctl restart`
+  and a killed helper (15 seconds without one), asleep about two minutes after a
+  stop and at once when `--keep-awake` is switched off. On the Mac the request of
+  `caffeinate` was seen to outlive its input and then end. Not tried: a real lid, and
+  an update by the helper itself, which ends and starts it in the same way.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
