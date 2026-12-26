@@ -121,6 +121,18 @@ const (
 // than the control plane takes to notice that the machine is back.
 const lateSeconds = 90
 
+// toldFile is there once the control plane looked at a machine, and gone after
+// a boot.
+const toldFile = "/galactus-cluster-told"
+
+// lateWait is what a late service does before it starts. It runs as the
+// service and in its sandbox: the environment is the project's to choose, and
+// a loader variable in it would be root's undoing.
+func lateWait(told string) string {
+	return `PATH="$PATH:/run/current-system/sw/bin"; n=` + strconv.Itoa(lateSeconds) +
+		`; while [ "$n" -gt 0 ] && [ ! -e ` + shellQuote(told) + ` ]; do sleep 1; n=$((n - 1)); done`
+}
+
 // clusterDirs are the places above; tests that run the scripts have others.
 type clusterDirs struct{ base, units, state, update, flake, run string }
 
@@ -175,7 +187,7 @@ func put(path, content, dirty string) string {
 
 func (r *sshRemote) clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (machineReport, error) {
 	ids := sortedKeys(spec.Units)
-	told := shellQuote(r.cluster.run + "/galactus-cluster-told") // gone after a boot
+	told := shellQuote(r.cluster.run + toldFile)
 	var b strings.Builder
 	b.WriteString(`set -u; umask 022
 B=` + r.cluster.base + `
@@ -200,15 +212,16 @@ if [ -e "$D/net" ]; then
   if systemctl restart galactus-cluster-net.service >&2; then rm -f "$D/net"; else rc=1; fi
 fi
 `)
+	var late string
 	if len(spec.Late) > 0 {
-		b.WriteString(put(r.cluster.base+"/wait.sh", `PATH="$PATH:/run/current-system/sw/bin"
-n=`+strconv.Itoa(lateSeconds)+`
-while [ "$n" -gt 0 ] && [ ! -e `+told+` ]; do sleep 1; n=$((n - 1)); done
-exit 0`, "reload"))
+		late = "[Service]\nTimeoutStartSec=" + strconv.Itoa(2*lateSeconds) + "\nExecStartPre=-/bin/sh -c " +
+			strings.ReplaceAll(unitWord(lateWait(r.cluster.run+toldFile)), "$", "$$")
 	}
 	if err := putSecrets(&b, r.cluster.base, spec.Secrets); err != nil {
 		return machineReport{}, err
 	}
+	// Versions before this one ran it as root.
+	b.WriteString("rm -f \"$B/wait.sh\"\n")
 	for _, id := range ids {
 		if !idRE.MatchString(id) {
 			return machineReport{}, fmt.Errorf("invalid service id %q", id)
@@ -216,8 +229,7 @@ exit 0`, "reload"))
 		// Apart from the unit, so that changing it restarts nothing.
 		d := r.cluster.units + "/" + clusterUnit(id) + ".d"
 		if spec.Late[id] {
-			b.WriteString("mkdir -p " + shellQuote(d) + " || exit 1\n" + put(d+"/late.conf",
-				fmt.Sprintf("[Service]\nTimeoutStartSec=%d\nExecStartPre=+/bin/sh %s/wait.sh", 2*lateSeconds, r.cluster.base), "reload"))
+			b.WriteString("mkdir -p " + shellQuote(d) + " || exit 1\n" + put(d+"/late.conf", late, "reload"))
 		} else {
 			// Not the directory: the failover agent has a file there as well.
 			b.WriteString("[ ! -e " + shellQuote(d+"/late.conf") + " ] || { rm -f " + shellQuote(d+"/late.conf") + "; : > \"$D/reload\"; }\n")
@@ -430,6 +442,23 @@ func (r *sshRemote) sawCerts(machineID string, said map[string]string) {
 	r.certsOn[machineID] = has
 }
 
+// buildMost ends a build whose connection is gone; the control plane's own
+// limit (timing.build) is shorter.
+const buildMost = 4 * time.Hour
+
+// unprivilegedBuild gets the source on its input and the package as $1.
+const unprivilegedBuild = `set -eu
+export HOME=/tmp/home
+mkdir "$HOME" /tmp/src
+tar -x -C /tmp/src -f -
+nix --extra-experimental-features "nix-command flakes" build --out-link /tmp/out "path:/tmp/src#$1" >&2 </dev/null
+readlink -f /tmp/out`
+
+// clusterBuild runs nix as a user that exists only for this build. What a flake
+// names as its inputs is read by the program that evaluates it, outside of the
+// build sandbox: as root, "path:/var/lib/galactus-cluster" would be one. That
+// user sees the source and what everybody may read; the builds are the nix
+// daemon's, and root only keeps the result.
 func (r *sshRemote) clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error) {
 	if !idRE.MatchString(serviceID) || !commitRE.MatchString(commit) || !flakeAttrRE.MatchString(pkg) {
 		return "", fmt.Errorf("invalid build of %q", pkg)
@@ -437,9 +466,21 @@ func (r *sshRemote) clusterBuild(ctx context.Context, t clusterMachine, serviceI
 	script := `set -eu; umask 022
 R=` + shellQuote(r.cluster.base+"/roots/"+serviceID) + `
 mkdir -p "$R"
-echo "+ nix build path:"` + shellQuote(srcDir+"#"+pkg) + ` >&2
-nix --extra-experimental-features 'nix-command flakes' build --out-link "$R/"` + shellQuote(commit) + ` ` + shellQuote("path:"+srcDir+"#"+pkg) + ` >&2 </dev/null
-echo "GALACTUS_PACKAGE=$(readlink -f "$R/"` + shellQuote(commit) + `)"
+echo "+ nix build "` + shellQuote("path:"+srcDir+"#"+pkg) + ` >&2
+p=$(tar -C ` + shellQuote(srcDir) + ` -c -f - . | systemd-run --quiet --collect --pipe --wait --service-type=exec \
+  --description="Galactus: building a service" \
+  -p DynamicUser=yes -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectHome=yes -p ProtectSystem=strict \
+  -p ProtectProc=invisible -p CapabilityBoundingSet= -p NoNewPrivileges=yes -p UMask=0077 \
+  -p ` + shellQuote("InaccessiblePaths=-"+r.cluster.base+" -"+r.base+" -"+r.cluster.update+" -"+r.cluster.flake) + ` \
+  -p RuntimeMaxSec=` + strconv.Itoa(int(buildMost.Seconds())) + ` \
+  -E PATH="$PATH" -E NIX_REMOTE=daemon ${` + markVar + `:+-E ` + markVar + `="$` + markVar + `"} \
+  -- /bin/sh -c ` + shellQuote(unprivilegedBuild) + ` build ` + shellQuote(pkg) + `)
+case "$p" in /nix/store/*) ;; *) echo "the build gave no store path" >&2; exit 1 ;; esac
+nix-store --realise "$p" --add-root "$R/"` + shellQuote(commit) + ` >/dev/null
+# On the disk before it counts: nix holds a path for good that a power cut left
+# with empty files, and then neither runs it nor builds it again.
+sync -f /nix/store || exit 1
+echo "GALACTUS_PACKAGE=$p"
 `
 	var out bytes.Buffer
 	if err := r.script(ctx, t, "building "+pkg, script, false, nil, &out, log); err != nil {
@@ -478,7 +519,9 @@ code=000; up=0; n=$(systemctl show -P NRestarts "$u")
 while [ "$(date +%s)" -lt "$end" ]; do
   if [ -n "$URL" ]; then
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL" </dev/null)
-    case $code in 000) ;; ` + good + `) exit 0 ;; esac
+    # An answer counts only from the service itself: something else could be at
+    # its address while it does not start.
+    case $code in 000) ;; ` + good + `) [ "$(systemctl show -P ActiveState "$u")" != active ] || exit 0; code=000 ;; esac
   else
     # No request to make: it is well if it ran ten seconds without a restart.
     now=$(systemctl show -P NRestarts "$u")

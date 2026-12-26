@@ -771,6 +771,7 @@ const (
 	// maxDetailBytes and maxExitErrorBytes bound the texts a node can put
 	// into job records, the bus and the stored output.
 	maxDetailBytes    = 4 << 10
+	maxPhaseBytes     = 32
 	maxExitErrorBytes = 16 << 10
 )
 
@@ -810,6 +811,9 @@ func (s *Service) notifyAll(list []*job, detail string) {
 
 func (s *Service) onJobState(j *job, u proto.JobStateUpdate) {
 	u.Detail = clip(u.Detail, maxDetailBytes)
+	// A phase this version does not know is passed on: the helper may be
+	// newer. None has a long name.
+	u.Phase = proto.JobPhase(clip(string(u.Phase), maxPhaseBytes))
 	j.omu.Lock()
 	s.mu.Lock()
 	if j.ended {
@@ -1327,7 +1331,7 @@ func signal(ch chan struct{}) {
 }
 
 // stateSize is what a state message from a node counts for in a msgQueue.
-func stateSize(u proto.JobStateUpdate) int { return 64 + len(u.Detail) }
+func stateSize(u proto.JobStateUpdate) int { return 64 + len(u.Phase) + len(u.Detail) }
 
 // put appends a message. size is the number of bytes it counts for; zero
 // for messages that must never be dropped. It blocks for at most wait.

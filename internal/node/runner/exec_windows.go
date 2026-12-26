@@ -19,3 +19,5 @@ func execReplace(path string, argv []string) error {
 	os.Exit(0)
 	return nil
 }
+
+const openNonblock = 0 // Windows has no FIFOs in directories

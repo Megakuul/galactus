@@ -156,12 +156,12 @@ func (f front) sites() string {
 	return b.String()
 }
 
-// underDomain returns the first of names that is directly below domain, where
-// the addresses of projects are.
+// underDomain returns the first of names that is below domain, where the
+// addresses of projects are. At any depth: a wildcard record leads all of them
+// to the cluster.
 func underDomain(names []string, domain string) string {
 	i := slices.IndexFunc(names, func(n string) bool {
-		_, parent, _ := strings.Cut(n, ".")
-		return parent == domain
+		return strings.HasSuffix(n, "."+domain)
 	})
 	if i < 0 {
 		return ""

@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -515,19 +515,11 @@ func (Codex) Usage(s Session) (core.Usage, bool) {
 		return core.Usage{}, false
 	}
 	defer root.Close()
-	files, _ := fs.Glob(root.FS(), "sessions/*/*/*/rollout-*-"+s.Ref+".jsonl")
-	if len(files) == 0 {
-		return core.Usage{}, false
-	}
-	f, err := root.OpenFile(filepath.FromSlash(files[len(files)-1]), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, st, err := agentfile.Open(root, newestRollout(root, s.Ref))
 	if err != nil {
 		return core.Usage{}, false
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return core.Usage{}, false
-	}
 	// The newest snapshot is near the end; a bounded tail is enough.
 	const tail = 1 << 20
 	if st.Size() > tail {
@@ -556,6 +548,36 @@ func (Codex) Usage(s Session) (core.Usage, bool) {
 		}
 	}
 	return core.Usage{}, false
+}
+
+// newestRollout finds sessions/<year>/<month>/<day>/rollout-<time>-<ref>.jsonl,
+// "" if there is none. It is not a glob, which opens a FIFO in place of a
+// directory and waits.
+func newestRollout(root *os.Root, ref string) string {
+	// One directory for each day the session ran, and then some.
+	dirs := 5000
+	var find func(dir string, depth int) string
+	find = func(dir string, depth int) string {
+		if dirs--; dirs < 0 {
+			return ""
+		}
+		names, err := agentfile.Names(root, dir, 100_000)
+		if err != nil {
+			return ""
+		}
+		slices.Sort(names)
+		for _, n := range slices.Backward(names) {
+			if depth == 0 {
+				if strings.HasPrefix(n, "rollout-") && strings.HasSuffix(n, "-"+ref+".jsonl") {
+					return filepath.Join(dir, n)
+				}
+			} else if found := find(filepath.Join(dir, n), depth-1); found != "" {
+				return found
+			}
+		}
+		return ""
+	}
+	return find("sessions", 3)
 }
 
 type codexRateLimits struct {

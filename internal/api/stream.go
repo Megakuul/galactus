@@ -292,8 +292,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Each user gets their own cut of the bus: only what they may see.
-	me := currentUser(r)
-	mine := func(m core.Message) bool { return s.visible(r.Context(), me, m.Topic, m.Payload) }
+	// The user is looked up each time: their role may change while this is open.
+	id := currentUser(r).ID
+	mine := func(m core.Message) bool {
+		me, err := s.access.User(r.Context(), id)
+		return err == nil && s.visible(r.Context(), me, m.Topic, m.Payload)
+	}
+	if !s.auth.lives(r.Context(), loginSession(r)) {
+		return
+	}
 
 	var pending deltaBuffer
 	flushTimer := time.NewTimer(time.Hour)
@@ -453,6 +460,10 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request, open func
 		return
 	}
 
+	if !s.auth.lives(r.Context(), loginSession(r)) {
+		httpError(w, http.StatusUnauthorized, "login required")
+		return
+	}
 	// The terminal is opened before the upgrade so that a missing session or
 	// account is an ordinary HTTP error the UI can show.
 	term, err := open(r.Context(), cols, rows)

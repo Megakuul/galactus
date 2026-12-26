@@ -457,8 +457,21 @@ func TestNoSandboxNoAgentsForMembers(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"cat /etc/shadow"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/start", ""), 403)
+	// An answer is told to the agent as well.
+	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"cat /etc/shadow"}`), 403)
+	// And a deployment of what does not say how it runs starts one.
+	e.loginAs(e.user("Mia", access.RoleMaintainer))
+	e.confirmAgo(time.Second)
+	res := e.do("POST", "/api/v1/deployments", `{"project_id":"undeclared","cluster":"main"}`)
+	if body := readBody(t, res); res.StatusCode < 400 || strings.Contains(body, `"session"`) {
+		t.Errorf("a maintainer's deployment: %d %s", res.StatusCode, body)
+	}
+	if calls := e.rec.all(); strings.Contains(calls, "Sessions.Start") || strings.Contains(calls, "Inbox.Answer") {
+		t.Errorf("an agent was reached:\n%s", calls)
+	}
 	e.login()
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"yes"}`), 200)
 }
 
 // A member's project does not open what the installation's GitHub access

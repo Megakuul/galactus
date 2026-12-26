@@ -49,16 +49,34 @@ checklist for the user. It counts where another document is older.
 
 ## Security
 
-A review on 2026-12-21 found C1, H1 to H3, M1 and M2. All are fixed
-(H2 for Antigravity since D169); `VERIFIED.md` says how each was tested. The review of
-the rest on 2026-12-25 found that a member could open any repository Galactus
-reaches and that anybody's agent could deploy; both are closed (D135). Still true:
+**No serious hole is known to be open** (2026-12-26). That is what two reviews and
+the attacks below say, not a proof.
+
+- **The findings of 2026-12-21** (C1, H1 to H3, M1, M2) were attacked again on the
+  current code, in the real sandbox and with stand-ins. All hold. H2 did not for
+  Antigravity, whose sessions shared their account's settings; now each has a copy (D165).
+- **The second review** read what the first had not: machines and their helper,
+  deployments, clusters, backups, logins, users, GitHub, Discord, public services, live
+  screens, and secrets in logs. What it found is fixed (D165), the worst being
+  that a deployed project could read what is root's on its server. `VERIFIED.md`
+  says how each fix was tried, and what was only read.
+- **The fixes reach** the servers of a cluster with the next look at them, once Galactus
+  itself runs this version; every service restarts once for it. Machines need the new helper.
+
+Still true, and accepted:
 
 - Lending an account hands over its login in effect: a session can read it.
 - On a machine without isolation (Windows, and the Mac unless switched on) a job
   can read what the helper can, its key included.
+- **`/nix/store` is readable by everybody on a machine.** Jobs of one project can read the
+  sources of others that ran there with a Nix environment; services can read what
+  is built on their server. Do not share machines between people who must not see each other's code.
+- Services of one cluster share a network.
+- A WebSocket to a deployed app that is open when somebody loses access ends within an hour.
 - Pictures, archives and repositories are not checked for attacks.
-- The internet is open to sessions, private networks are not (D24).
+- The internet is open to sessions, private networks are not (D24). The owner was asked
+  on 2026-12-26 whether to allow listed sites only, and whether a member may have
+  a maintainer's session deploy.
 
 ## How it is tested
 

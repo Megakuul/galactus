@@ -440,9 +440,9 @@ func (n *Node) indexOf(from, id string, epoch int64) (index, error) {
 	if out.ID == "" {
 		return out, nil
 	}
-	err := walk(n.copyDir(id, "data"), func(p string, e entry) error {
+	err := walk(n.copyDir(id, "data"), func(root *os.Root, e entry) error {
 		if e.file() {
-			got, err := sums(p, blocks{}, func(int, []byte, blockSum) error { return nil })
+			got, err := sums(root, e.Path, blocks{}, func(int, []byte, blockSum) error { return nil })
 			if err != nil {
 				return err
 			}
@@ -834,7 +834,7 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 		changed = true
 		return emit(r)
 	}
-	err = walk(dir, func(p string, e entry) error {
+	err = walk(dir, func(root *os.Root, e entry) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -847,7 +847,7 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 			c.there[e.Path] = e
 			return tell(record{Put: &e})
 		}
-		st, err := os.Lstat(p)
+		st, err := root.Lstat(e.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		} else if err != nil {
@@ -882,7 +882,7 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 			}
 		}
 		at := int64(0)
-		got, err := sums(p, r.blocks, func(i int, b []byte, sum blockSum) error {
+		got, err := sums(root, e.Path, r.blocks, func(i int, b []byte, sum blockSum) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -963,8 +963,8 @@ func zero(b []byte) bool {
 
 // sums reads a file block by block. What is as in was, when it was read before,
 // is not summed up again.
-func sums(path string, was blocks, f func(i int, b []byte, sum blockSum) error) (blocks, error) {
-	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func sums(root *os.Root, path string, was blocks, f func(i int, b []byte, sum blockSum) error) (blocks, error) {
+	in, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return blocks{}, err
 	}
@@ -1041,37 +1041,60 @@ func readQuick(in *os.File, off int64, buf []byte, quick []uint64) (int, error) 
 }
 
 // walk visits what is in dir, a directory before what is in it, and dir itself
-// as ".". Sockets, pipes and devices are nothing that could be copied.
-func walk(dir string, f func(path string, e entry) error) error {
-	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && p != dir {
+// as ".". Sockets, pipes and devices are nothing that could be copied. f opens
+// what it is told of through root: the service can replace a directory by a link
+// at any time, and this program may read everything.
+func walk(dir string, f func(root *os.Root, e entry) error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return visit(root, ".", f)
+}
+
+// visit is walk from p on. It is not fs.WalkDir, which refuses names that are
+// not UTF-8.
+func visit(root *os.Root, p string, f func(root *os.Root, e entry) error) error {
+	gone := func(err error) bool { return errors.Is(err, fs.ErrNotExist) && p != "." }
+	st, err := root.Lstat(p)
+	if gone(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	sys := st.Sys().(*syscall.Stat_t)
+	e := entry{Path: p, Mode: uint32(sys.Mode), UID: sys.Uid, GID: sys.Gid}
+	switch e.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+		e.Size = st.Size()
+	case unix.S_IFLNK:
+		if e.Link, err = root.Readlink(p); err != nil {
 			return nil
-		} else if err != nil {
+		}
+	case unix.S_IFDIR:
+	default:
+		return nil
+	}
+	if err := f(root, e); err != nil || !e.dir() {
+		return err
+	}
+	d, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
+	if gone(err) || errors.Is(err, syscall.ENOTDIR) {
+		return nil // removed or replaced meanwhile
+	} else if err != nil {
+		return err
+	}
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	if err != nil && !gone(err) {
+		return err
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		if err := visit(root, filepath.Join(p, n), f); err != nil {
 			return err
 		}
-		st, err := os.Lstat(p)
-		if errors.Is(err, fs.ErrNotExist) && p != dir {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		sys := st.Sys().(*syscall.Stat_t)
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		e := entry{Path: rel, Mode: uint32(sys.Mode), UID: sys.Uid, GID: sys.Gid}
-		switch e.Mode & unix.S_IFMT {
-		case unix.S_IFREG:
-			e.Size = st.Size()
-		case unix.S_IFLNK:
-			if e.Link, err = os.Readlink(p); err != nil {
-				return nil
-			}
-		case unix.S_IFDIR:
-		default:
-			return nil
-		}
-		return f(p, e)
-	})
+	}
+	return nil
 }

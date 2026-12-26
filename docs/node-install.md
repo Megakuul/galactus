@@ -185,6 +185,11 @@ What it does not cover: a hole in the kernel (containers share it), VPN routes
 to public addresses, and the downloads of Nix builds, which Nix's own service
 makes from the machine's network. It is no virtual machine (D3, D4).
 
+**A Nix installed for a single user** (no daemon) is a gap in `standard`: its
+store belongs to you and is writable in jobs, because Nix could not work in
+them otherwise, so a job can replace a program you run later. `galactus-node
+probe` and the node's page say so. Installing Nix with its daemon closes it.
+
 **The macOS sandbox** (`standard`) blocks home directories, keychains, other
 programs' windows and events, and launching programs outside of it. Compilers,
 Nix and the network work. Programs that need a window session or start a

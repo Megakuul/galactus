@@ -333,22 +333,125 @@ func (a *applier) prepareStateDir() error {
 	// Keeps `git status` in a synced tree quiet about our state.
 	ign := filepath.Join(StateDir, ".gitignore")
 	if _, err := a.root.Lstat(ign); err != nil {
-		a.root.WriteFile(ign, []byte("*\n"), 0o644)
+		a.writeNew(StateDir+"/.gitignore", []byte("*\n"), 0o644)
 	}
 	return nil
 }
 
-func (a *applier) loadState() state {
-	s := state{Files: map[string]stateFile{}}
-	b, err := a.root.ReadFile(filepath.FromSlash(stateRel))
+// The state of a tree with a million files has some 200 MB. A larger one is
+// read as none.
+const (
+	maxStateBytes = 256 << 20
+	maxStateFiles = 1 << 20
+)
+
+// openPlain opens a regular file of the tree for reading. Jobs may be running
+// in it and can put a FIFO there, which would block the open for ever.
+func (a *applier) openPlain(p string) (*os.File, fs.FileInfo, error) {
+	f, err := a.root.OpenFile(filepath.FromSlash(p), os.O_RDONLY|openNonblock, 0)
 	if err != nil {
-		return s
+		return nil, nil, err
 	}
-	var loaded state
-	if json.Unmarshal(b, &loaded) != nil || loaded.Version != 1 || loaded.Files == nil {
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = errNotPlain
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, fi, nil
+}
+
+// writeNew writes a file that must not exist yet: what a job put there is not
+// opened.
+func (a *applier) writeNew(name string, b []byte, perm fs.FileMode) error {
+	f, err := a.root.OpenFile(filepath.FromSlash(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// readState decodes piece by piece: a few bytes for each of very many files
+// would take many times their size in memory.
+func readState(r io.Reader) (state, error) {
+	s := state{Files: map[string]stateFile{}}
+	d := json.NewDecoder(r)
+	open := func() error {
+		t, err := d.Token()
+		if err == nil && t != json.Delim('{') {
+			err = errors.New("wsync: the state is not an object")
+		}
+		return err
+	}
+	key := func() (string, error) {
+		t, err := d.Token()
+		k, _ := t.(string)
+		return k, err
+	}
+	if err := open(); err != nil {
+		return s, err
+	}
+	for d.More() {
+		k, err := key()
+		if err != nil {
+			return s, err
+		}
+		switch k {
+		case "version":
+			err = d.Decode(&s.Version)
+		case "workspace_id":
+			err = d.Decode(&s.WorkspaceID)
+		case "files":
+			if err = open(); err != nil {
+				return s, err
+			}
+			for d.More() {
+				if len(s.Files) >= maxStateFiles {
+					return s, errOverLimit
+				}
+				name, err := key()
+				if err != nil {
+					return s, err
+				}
+				var f stateFile
+				if err := d.Decode(&f); err != nil {
+					return s, err
+				}
+				s.Files[name] = f
+			}
+			_, err = d.Token()
+		default:
+			err = errors.New("wsync: the state has an unknown field")
+		}
+		if err != nil {
+			return s, err
+		}
+	}
+	_, err := d.Token()
+	return s, err
+}
+
+func (a *applier) loadState() state {
+	none := state{Files: map[string]stateFile{}}
+	f, fi, err := a.openPlain(stateRel)
+	if err != nil {
+		return none
+	}
+	defer f.Close()
+	if fi.Size() > maxStateBytes {
+		return none
+	}
+	loaded, err := readState(io.LimitReader(f, maxStateBytes))
+	if err != nil || loaded.Version != 1 {
 		// Unreadable state means we no longer know what we put here; the
 		// safe reading is "nothing", which deletes nothing.
-		return s
+		return none
 	}
 	// The state file lives in the tree, where any job can rewrite it. An
 	// entry no manifest could have put there is ignored: nothing below may
@@ -367,7 +470,10 @@ func (a *applier) saveState(s state) error {
 		return err
 	}
 	tmp := filepath.FromSlash(stateRel + ".tmp")
-	if err := a.root.WriteFile(tmp, b, 0o600); err != nil {
+	if err := a.root.RemoveAll(tmp); err != nil {
+		return fmt.Errorf("wsync: save state: %w", err)
+	}
+	if err := a.writeNew(stateRel+".tmp", b, 0o600); err != nil {
 		return fmt.Errorf("wsync: save state: %w", err)
 	}
 	return a.rename(tmp, filepath.FromSlash(stateRel))
@@ -436,12 +542,12 @@ func (a *applier) classify(e proto.ManifestEntry, prev state) (plan, error) {
 	if old, ok := prev.Files[e.Path]; ok && old.SHA256 != "" && old.Size == fi.Size() && old.MTime == fi.ModTime().UnixNano() {
 		sum = old.SHA256
 	} else {
-		f, err := a.root.Open(filepath.FromSlash(e.Path))
+		f, _, err := a.openPlain(e.Path)
 		if err != nil {
 			return p, nil
 		}
 		h := sha256.New()
-		_, err = io.Copy(h, f)
+		_, err = io.Copy(h, io.LimitReader(f, e.Size+1)) // it can grow meanwhile
 		f.Close()
 		if err != nil {
 			return p, nil
@@ -475,7 +581,7 @@ func (a *applier) stage(ctx context.Context, e proto.ManifestEntry, localSrc str
 		return tmp, false, 0, err
 	}
 	if localSrc != "" {
-		if f, err := a.root.Open(filepath.FromSlash(localSrc)); err == nil {
+		if f, _, err := a.openPlain(localSrc); err == nil {
 			tmp, err = a.writeTmp(e, f)
 			f.Close()
 			if err == nil {
@@ -500,7 +606,7 @@ func (a *applier) stage(ctx context.Context, e proto.ManifestEntry, localSrc str
 }
 
 func (a *applier) copyToTmp(srcTmp string, e proto.ManifestEntry) (string, error) {
-	f, err := a.root.Open(filepath.FromSlash(srcTmp))
+	f, _, err := a.openPlain(srcTmp)
 	if err != nil {
 		return "", err
 	}

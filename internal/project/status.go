@@ -93,6 +93,8 @@ func (in inspection) wouldLose(p core.Project) string {
 
 // inspect gathers the status. Callers hold the project lock.
 func (s *Service) inspect(ctx context.Context, p core.Project, dir string) (inspection, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, inspectTimeout, errViewTimeout)
+	defer cancel()
 	in := inspection{unpushedRef: map[string]int{}}
 	in.DefaultBranch = p.DefaultBranch
 	refs, err := s.sessionRefs(ctx, p, dir)
@@ -204,7 +206,7 @@ func (s *Service) objectsDir(p core.Project) string { return s.repoDir(p) + "/ob
 // (newline separated) and not from those in not ("^sha" lines). Objects the
 // checkout claims but does not have are ignored rather than fatal.
 func (v *indexView) countNotIn(ctx context.Context, tips, not string) (int, error) {
-	out, err := v.s.gitWith(ctx, v.dir, gitOpts{env: v.env, stdin: []byte(tips + not)},
+	out, err := v.gitWith(ctx, []byte(tips+not),
 		"rev-list", "--count", "--ignore-missing", "--stdin")
 	if err != nil {
 		return 0, err
@@ -214,6 +216,6 @@ func (v *indexView) countNotIn(ctx context.Context, tips, not string) (int, erro
 
 // gitRaw is git without trimming, for -z output.
 func (v *indexView) gitRaw(ctx context.Context, args ...string) (string, error) {
-	b, err := v.s.gitBytes(ctx, v.dir, gitOpts{env: v.env}, args...)
+	b, err := v.gitBytes(ctx, nil, args...)
 	return string(b), err
 }

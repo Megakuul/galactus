@@ -303,6 +303,11 @@
             inherit (p) galactus-node;
             download = p."galactus-node-linux-${pkgs.stdenv.hostPlatform.go.GOARCH}";
           };
+          # The Nix store sessions share, with the real nix.
+          vm-nix-store = import ./nix/tests/nix-store.nix {
+            inherit pkgs;
+            inherit (p) galactus-node;
+          };
           # The generated Caddyfile parses and provisions with this Caddy.
           caddyfile = import ./nix/tests/caddyfile.nix {
             inherit pkgs modules;

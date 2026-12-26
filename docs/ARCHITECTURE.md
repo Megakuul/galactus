@@ -140,8 +140,8 @@ The node CA is in the database, not in a directory of its own.
    service makes a clone on a new branch (`work/...`) and the session gets
    its directories under `sessions/<id>`. The Galactus rules and the user's
    global defaults are placed where the CLI reads them (D32). The agent API
-   opens the session's socket. The CLI starts in bubblewrap with the
-   account's config directory, the working tree and the socket mounted.
+   opens the session's socket. The CLI starts in bubblewrap with its
+   own config directory, the working tree and the socket mounted.
 2. **Turns.** User messages go into a queue; one goroutine per session takes
    them one at a time, so a message sent mid-turn waits. "Send now"
    interrupts the turn and goes first. Every CLI line is stored as an event;
@@ -280,8 +280,8 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   destructive actions, a `__Host-` session cookie, same-origin checks on
   every API request, rate limiting; previews on separate origins (D18).
 - **Clusters:** a session may deploy to any cluster if its user may (D15, D135).
-  What it deploys is built on the server by its Nix daemon and runs there
-  without privileges, under a user of its own, but in one network with the
+  What it deploys is evaluated and built on the server by a user made for that
+  build, through the Nix daemon (D165), and runs there without privileges, under a user of its own, but in one network with the
   services of the other projects.
 
 ## Known gaps

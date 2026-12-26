@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -38,6 +39,11 @@ type gitOpts struct {
 	// stdout, if set, receives the output instead of the returned buffer
 	// (packs, which can be large).
 	stdout io.Writer
+	// waitDelay is how long after its end, or that of the context, git's
+	// children may hold on to its output; 0 is for ever.
+	waitDelay time.Duration
+	// memory bounds what git allocates; 0 is no bound.
+	memory uint64
 }
 
 // git runs the git binary in dir with a scrubbed environment and returns
@@ -65,6 +71,7 @@ func (s *Service) gitBytes(ctx context.Context, dir string, o gitOpts, args ...s
 	cmd := exec.CommandContext(ctx, s.gitBin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(env, o.env...)
+	cmd.WaitDelay = o.waitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	if o.stdout != nil {
@@ -74,7 +81,17 @@ func (s *Service) gitBytes(ctx context.Context, dir string, o gitOpts, args ...s
 	if o.stdin != nil {
 		cmd.Stdin = bytes.NewReader(o.stdin)
 	}
-	if err := cmd.Run(); err != nil {
+	err = cmd.Start()
+	if err == nil {
+		if o.memory > 0 {
+			// It has just started and read nothing of the agent's yet.
+			if lerr := limitMemory(cmd.Process.Pid, o.memory); lerr != nil {
+				s.warn("project: git runs without a memory limit", "err", lerr)
+			}
+		}
+		err = cmd.Wait()
+	}
+	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		msg = scrubToken(msg, token)
 		return nil, &gitError{args: args, msg: msg, err: err}

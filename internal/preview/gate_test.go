@@ -517,3 +517,47 @@ func TestAttachAfterRevoke(t *testing.T) {
 		t.Fatalf("%d live connections", n)
 	}
 }
+
+func TestWithdraw(t *testing.T) {
+	e, a, b, _, _ := twoPreviews(t)
+	token := func(p core.Preview, user string) string {
+		t.Helper()
+		u, err := e.svc.OpenURL(core.WithActor(context.Background(), user), p.ID, "login-"+user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u[strings.Index(u, authPath):]
+	}
+	enter := func(p core.Preview, user string) (*http.Cookie, *websocket.Conn) {
+		t.Helper()
+		res := e.do("GET", hostOf(p), token(p, user), navigate())
+		status(t, res, http.StatusSeeOther)
+		c := res.Cookies()[0]
+		conn, _, err := dialWS(t, e, p, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, conn
+	}
+	bobA, bobConnA := enter(a, "bob")
+	bobB, bobConnB := enter(b, "bob")
+	eveA, eveConnA := enter(a, "eve")
+	bobLate, eveLate := token(a, "bob"), token(a, "eve")
+
+	e.svc.Withdraw(func(user string, p core.Preview) bool { return user != "bob" || p.ID != a.ID })
+
+	status(t, e.do("GET", hostOf(a), "/", cookie(bobA)), http.StatusUnauthorized)
+	if !socketClosed(bobConnA) {
+		t.Error("the socket survived")
+	}
+	status(t, e.do("GET", hostOf(a), bobLate, navigate()), http.StatusForbidden)
+
+	status(t, e.do("GET", hostOf(b), "/", cookie(bobB)), http.StatusOK)
+	status(t, e.do("GET", hostOf(a), "/", cookie(eveA)), http.StatusOK)
+	status(t, e.do("GET", hostOf(a), eveLate, navigate()), http.StatusSeeOther)
+	for _, conn := range []*websocket.Conn{bobConnB, eveConnA} {
+		if got := echo(t, conn, "still"); !strings.HasSuffix(got, "still") {
+			t.Errorf("echo %q", got)
+		}
+	}
+}

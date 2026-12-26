@@ -274,8 +274,7 @@ func TestLostLoginRespectsAccess(t *testing.T) {
 	}
 }
 
-// Antigravity works in the account's own directory; the conversation stays
-// there and the session starts a new one on the other account.
+// An Antigravity session takes its conversation along to the other account.
 func TestLostLoginAntigravity(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	b := h.account("agy-a")
@@ -285,16 +284,18 @@ func TestLostLoginAntigravity(t *testing.T) {
 	h.login("agy-b", "tb")
 	s := h.start(core.StartSession{Agent: core.AgentAntigravity, AccountID: "agy-a", Prompt: "say:remember_this"})
 	h.waitState(s.ID, core.SessionIdle)
+	got, _ := h.m.Get(ctx, s.ID)
+	ref := got.AgentRef
 	h.revoke("ta")
 	seq := h.lastSeq(s.ID)
 	h.send(s.ID, "token say:onward")
 	h.waitEvent(s.ID, seq, core.EventAssistant, "onward")
-	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "agy-b" {
+	if got = h.waitState(s.ID, core.SessionIdle); got.AccountID != "agy-b" {
 		t.Fatalf("on account %s", got.AccountID)
 	}
 	h.waitEvent(s.ID, seq, core.EventAssistant, "tb")
-	if !strings.Contains(h.handover(s.ID), "remember_this") {
-		t.Error("the new conversation was not given the old one")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AgentRef != ref {
+		t.Errorf("the conversation changed from %s to %s", ref, got.AgentRef)
 	}
 }
 

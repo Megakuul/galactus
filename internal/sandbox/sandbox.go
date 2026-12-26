@@ -76,9 +76,6 @@ type Spec struct {
 	// directory a linked worktree points to, or the CLI's own files).
 	RW []string
 	RO []string
-	// Binds show a directory at another path, read-write and over whatever
-	// is mounted there. Without effect when the sandbox is disabled.
-	Binds []Bind
 
 	// PTY, if set, runs the process on a pseudo terminal of that size instead
 	// of piped stdio.
@@ -89,9 +86,6 @@ type Spec struct {
 	// host's network. Ignored (with a warning) when the sandbox is disabled.
 	Egress *Egress
 }
-
-// Bind shows the host directory Source at Target. Target must exist.
-type Bind struct{ Source, Target string }
 
 // Toolbox is what an agent expects to find on its PATH. Runner.MissingTools
 // reports which of them the sandbox's PATH lacks.
@@ -134,13 +128,6 @@ func (s Spec) validate() error {
 	}
 	for i, p := range s.RO {
 		check[fmt.Sprintf("ro path %d", i)] = p
-	}
-	for i, b := range s.Binds {
-		if b.Source == "" || b.Target == "" {
-			return fmt.Errorf("sandbox: bind %d needs a source and a target", i)
-		}
-		check[fmt.Sprintf("source of bind %d", i)] = b.Source
-		check[fmt.Sprintf("target of bind %d", i)] = b.Target
 	}
 	for what, p := range check {
 		if p == "" {

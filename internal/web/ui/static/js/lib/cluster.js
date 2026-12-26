@@ -38,7 +38,7 @@ export function domainsProblem(domains, preview, clusterDomain) {
   for (const d of domains) {
     if (d.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d)) return `“${d}” is not a full host name like app.example.org.`;
     if (preview && (d === preview || d.endsWith(`.${preview}`))) return `${d} is under the preview domain: use the address for that.`;
-    if (clusterDomain && d.slice(d.indexOf('.') + 1) === clusterDomain) return `${d} is under the cluster’s domain: use the address for that.`;
+    if (clusterDomain && d.endsWith(`.${clusterDomain}`)) return `${d} is under the cluster’s domain: use the address for that.`;
   }
   return '';
 }

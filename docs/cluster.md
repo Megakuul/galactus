@@ -122,7 +122,7 @@ all at once. `targets`, from before there were clusters, is refused.
 | `command` | program inside the package, and its arguments | `bin/<package>` |
 | `memory_mb` | reserved on the machine, and the hard limit | 256 |
 | `public` | the project's [address](#the-address-of-a-project) leads to this service. One per project | false; without any, the only service with `domains` |
-| `domains` | host names of your own requests arrive for | none |
+| `domains` | host names of your own requests arrive for; not under the domain of a cluster or the preview domain, where projects have their addresses | none |
 | `health_path` | must answer with 2xx or 3xx before a version counts as good. Without it any answer below 500 will do for a service that is public or has domains; one without any of these has to stay up for ten seconds | |
 | `health_timeout_seconds` | how long to wait for that | 60 |
 | `env` | environment variables. The file is in the repository: no secrets | |
@@ -142,7 +142,14 @@ What a service gets in its environment:
 - The project's [secrets](#secrets).
 
 Each service runs under a user of its own, without privileges, and cannot
-read the machine's keys.
+read the machine's keys. It can listen on any port outside 20000 to 29999, and in that
+range on its own only: the others belong to other services.
+
+The flake is evaluated and built on the server by a user made for that build. It sees the
+source, the internet and what everybody on the server may read, so an input like
+`path:/etc/...` that only root can read fails, and so does a private repository that only root's
+settings on the server open. What is built is in `/nix/store`, which the services of other
+projects on that server can read: no secrets in the repository.
 
 ## Secrets
 

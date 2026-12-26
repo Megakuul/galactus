@@ -46,7 +46,6 @@ func (r *run) lookSpec(cmd agent.Command, as agent.Session, config, home string,
 	}
 	r.mu.Lock()
 	gitDir := r.meta.GitDir
-	spec.Binds = r.binds
 	r.mu.Unlock()
 	if gitDir != "" {
 		spec.RO = append(spec.RO, gitDir)
@@ -83,11 +82,8 @@ func (r *run) look(ctx context.Context, l look, started func(func()), emit func(
 	if err := os.MkdirAll(c.base, 0o700); err != nil {
 		return answered{}, "", err
 	}
-	if err := c.prepareConfig(); err != nil {
+	if err := c.prepareConfig(l.ref); err != nil {
 		return answered{}, "", fmt.Errorf("the %s config directory: %w", l.account.Provider, err)
-	}
-	if err := c.bindPrivateDirs(l.ref); err != nil {
-		return answered{}, "", err
 	}
 	as := agent.Session{
 		Bin: c.bin, WorkDir: r.dir, ConfigDir: c.configDir,
@@ -119,7 +115,6 @@ func (r *run) look(ctx context.Context, l look, started func(func()), emit func(
 		return answered{}, "", err
 	}
 	spec := r.lookSpec(cmd, as, c.configDir, home, l.read...)
-	spec.Binds = c.binds // of its own conversation, not of the session's
 	if r.m.egress {
 		eg, err := r.m.newEgress(c.base, c.adapter, func(host string) {
 			r.m.log.Warn("session: the proxy refused a connection of a look at a session", "session", r.id, "host", host, "reason", r.m.egressReason())

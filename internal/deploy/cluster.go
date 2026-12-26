@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,9 @@ const (
 	clusterPortBase  = 20000
 	clusterPortEnd   = clusteragent.Port // not included
 	clusterNetPort   = 51871
+	// clusterAskPort is where the proxy asks itself which domains it may order
+	// certificates for (proxyConfig).
+	clusterAskPort = 9180
 	// clusterSyncTime bounds one look at a machine.
 	clusterSyncTime = 90 * time.Second
 	// clusterRetry is the pause before a move that failed is tried again.
@@ -662,12 +666,17 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
+# Its own port and none of the others: one that is free now may be given to
+# another project, whose visitors would then come here.
+SocketBindDeny=tcp:%d-%d
+SocketBindDeny=tcp:%d
+SocketBindAllow=tcp:%d
 # What is not meant for services: the machine's own keys and credentials.
 InaccessiblePaths=-%s -%s
 
 [Install]
 WantedBy=multi-user.target
-`, v.Spec.MemoryMB, v.ID, clusterBase, remoteBase)
+`, v.Spec.MemoryMB, v.ID, clusterPortBase, clusteragent.Port, clusterAskPort, v.Port, clusterBase, remoteBase)
 	return b.String()
 }
 
@@ -728,12 +737,12 @@ func proxyConfig(ms []clusterMachine, svcs []clusterService, f front) string {
 {
 	admin unix//run/galactus-cluster-proxy/admin.sock
 	on_demand_tls {
-		ask http://127.0.0.1:9180/
+		ask http://127.0.0.1:` + strconv.Itoa(clusterAskPort) + `/
 	}
 	{$GALACTUS_PROXY_GLOBAL}
 }
 
-http://127.0.0.1:9180 {
+http://127.0.0.1:` + strconv.Itoa(clusterAskPort) + ` {
 	bind 127.0.0.1
 ` + allow + `	handle {
 		respond 404
@@ -982,10 +991,10 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, left []leftov
 		}
 	}
 	names := sortedKeys(specs)
-	if own := s.domainOf(h.clusterID); own != "" {
-		for _, name := range names {
-			if d := underDomain(specs[name].Domains, own); d != "" {
-				return nil, invalidf("%s wants the domain %s, but names under %s are the addresses of projects: leave it out of \"domains\", set \"public\": true, and choose the name when you deploy", name, d, own)
+	for _, name := range names {
+		for _, d := range specs[name].Domains {
+			if err := s.reservedDomain(d); err != nil {
+				return nil, fmt.Errorf("%s: leave it out of \"domains\": %w", name, err)
 			}
 		}
 	}

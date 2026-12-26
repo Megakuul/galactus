@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/megakuul/galactus/internal/proto"
 )
@@ -85,10 +86,18 @@ func nixEnvKey(nix, tree, flakeDir string, files []string) string {
 		sorted = append(sorted, n)
 	}
 	sort.Strings(sorted)
+	// A link to another file of the tree is read as nix reads it.
+	root, err := os.OpenRoot(tree)
+	if err == nil {
+		defer root.Close()
+	}
 	h := sha256.New()
 	fmt.Fprintf(h, "v1\x00%s\x00%s/%s\x00%s\x00", nix, runtime.GOOS, runtime.GOARCH, rel)
 	for _, n := range sorted {
-		b, err := os.ReadFile(filepath.Join(flakeDir, filepath.FromSlash(n)))
+		if root == nil {
+			break
+		}
+		b, err := readIn(root, filepath.Join(filepath.FromSlash(rel), filepath.FromSlash(n)), maxEnvFile)
 		if err != nil {
 			continue
 		}
@@ -98,7 +107,7 @@ func nixEnvKey(nix, tree, flakeDir string, files []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// prepareFlakeSource returns the directory nix should read the flake from.
+// flakeShadow returns the directory nix should read the flake from.
 //
 // The working tree on a node holds build outputs next to the sources, and
 // nix copies a flake directory that is not a git repository into the store
@@ -108,11 +117,22 @@ func nixEnvKey(nix, tree, flakeDir string, files []string) string {
 // would have the same effect for nix but would change what `go build`,
 // `cargo` and friends see.) When the file list is unknown the tree itself
 // is used.
+//
+// Other jobs of the workspace may be running, and the tree is theirs: a
+// directory can become a link to somewhere else between two looks at it. The
+// shadow is mounted into those same jobs, so a file of the machine must not
+// be in there even for a moment. Hence a link is made in a directory no job
+// sees and moved into the shadow once it is known to be the tree's file.
 func (r *Runner) flakeShadow(tree string, files []string) (string, error) {
 	if files == nil {
 		return tree, nil
 	}
-	shadow := filepath.Join(filepath.Dir(tree), "flake-src")
+	const shadowName = "flake-src"
+	wsRoot := filepath.Dir(tree)
+	shadow := filepath.Join(wsRoot, shadowName)
+	l := r.wsLock(shadow) // not the workspace's: a sync can take long
+	l.Lock()
+	defer l.Unlock()
 	if err := os.MkdirAll(shadow, 0o700); err != nil {
 		return "", err
 	}
@@ -145,49 +165,121 @@ func (r *Runner) flakeShadow(tree string, files []string) (string, error) {
 	for i := len(dirs) - 1; i >= 0; i-- {
 		os.Remove(dirs[i]) // fails, as intended, when not empty
 	}
-	for rel := range want {
-		src, dst := filepath.Join(tree, rel), filepath.Join(shadow, rel)
-		sfi, err := os.Lstat(src)
-		if err != nil {
-			continue
+
+	ws, err := os.OpenRoot(wsRoot)
+	if err != nil {
+		return "", err
+	}
+	defer ws.Close()
+	in, err := os.OpenRoot(tree)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	out, err := os.OpenRoot(shadow)
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+	staging, err := os.MkdirTemp(wsRoot, ".flake-src-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	staged := filepath.Join(filepath.Base(staging), "new")
+
+	made := map[string]bool{".": true}
+	// place moves what was staged to its name in the shadow.
+	place := func(rel string) error {
+		if err := shadowDir(out, filepath.Dir(rel), made); err != nil {
+			return err
 		}
-		dfi, derr := os.Lstat(dst)
-		if sfi.Mode()&fs.ModeSymlink != 0 {
-			target, err := os.Readlink(src)
+		if fi, err := out.Lstat(rel); err == nil && fi.IsDir() {
+			if err := out.RemoveAll(rel); err != nil {
+				return err
+			}
+			clear(made)
+			made["."] = true
+		}
+		return ws.Rename(staged, filepath.Join(shadowName, rel))
+	}
+	for rel := range want {
+		sfi, err := in.Lstat(rel)
+		if err != nil {
+			continue // gone, or behind a link that leads out of the tree
+		}
+		dfi, derr := out.Lstat(rel)
+		switch {
+		case sfi.Mode()&fs.ModeSymlink != 0:
+			target, err := in.Readlink(rel)
 			if err != nil {
 				continue
 			}
 			if derr == nil {
-				if cur, err := os.Readlink(dst); err == nil && cur == target {
+				if cur, err := out.Readlink(rel); err == nil && cur == target {
 					continue
 				}
-				os.RemoveAll(dst)
 			}
-			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			if err := ws.Symlink(target, staged); err != nil {
 				return "", err
 			}
-			if err := os.Symlink(target, dst); err != nil {
-				return "", err
-			}
-			continue
-		}
-		if !sfi.Mode().IsRegular() {
-			continue
-		}
-		if derr == nil {
-			if os.SameFile(sfi, dfi) {
+		case sfi.Mode().IsRegular():
+			if derr == nil && os.SameFile(sfi, dfi) {
 				continue
 			}
-			os.RemoveAll(dst)
+			err := ws.Link(filepath.Join(filepath.Base(tree), rel), staged)
+			if err != nil {
+				if changedMeanwhile(err) {
+					continue
+				}
+				return "", err
+			}
+			if got, err := ws.Lstat(staged); err != nil || !os.SameFile(sfi, got) {
+				if err := ws.Remove(staged); err != nil {
+					return "", err
+				}
+				continue
+			}
+		default:
+			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return "", err
-		}
-		if err := os.Link(src, dst); err != nil {
+		if err := place(rel); err != nil {
 			return "", err
 		}
 	}
 	return shadow, nil
+}
+
+// changedMeanwhile tells a path that is no longer what it was a moment ago
+// from a file that cannot be linked. That a link leads out of the workspace
+// is os.Root's own error, not one of the system.
+func changedMeanwhile(err error) bool {
+	var no syscall.Errno
+	return !errors.As(err, &no) || no == syscall.ENOENT || no == syscall.ENOTDIR || no == syscall.ELOOP
+}
+
+// shadowDir makes dir in the shadow, in place of any file or link that is in
+// its way. made holds the directories known to exist.
+func shadowDir(out *os.Root, dir string, made map[string]bool) error {
+	if made[dir] {
+		return nil
+	}
+	if err := shadowDir(out, filepath.Dir(dir), made); err != nil {
+		return err
+	}
+	fi, err := out.Lstat(dir)
+	if err == nil && !fi.IsDir() {
+		if err := out.Remove(dir); err != nil {
+			return err
+		}
+	}
+	if err != nil || !fi.IsDir() {
+		if err := out.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	made[dir] = true
+	return nil
 }
 
 // shadowFlakeDir maps the flake directory inside the tree to the shadow.

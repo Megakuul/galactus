@@ -204,7 +204,7 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 		InstallDir: filepath.Join(base, "ro"),
 		StateDir:   filepath.Join(base, "state"),
 	}
-	pc, private := adapter.(agent.LoginFile)
+	pc, private := adapter.(agent.PrivateConfig)
 	if private {
 		as.ConfigDir = filepath.Join(base, "config")
 	}
