@@ -80,9 +80,11 @@ var followWaits = [maxFollowUps]int{1, 3, 12}
 type followRecord struct {
 	// Rounds counts the checks of a session that ended its turn properly,
 	// Retries the turns in a row because something had gone down.
-	Rounds  int       `json:"rounds,omitempty"`
-	Retries int       `json:"retries,omitempty"`
-	At      time.Time `json:"at,omitzero"` // when the last of them was sent
+	Rounds int `json:"rounds,omitempty"`
+	// ToldToFile: the last check named the question the agent had only written.
+	ToldToFile bool      `json:"told_to_file,omitempty"`
+	Retries    int       `json:"retries,omitempty"`
+	At         time.Time `json:"at,omitzero"` // when the last of them was sent
 	// Question was filed in the session's name when these were used up.
 	Question string `json:"question,omitempty"`
 	// Left: the user said to leave the session as it is.
@@ -150,6 +152,12 @@ func parseVerdict(text string) (v followVerdict, left string, ok bool) {
 	return v, left, ok
 }
 
+// onlyVerdict reports whether a message is only the verdict of a check.
+func onlyVerdict(text string) bool {
+	_, _, ok := parseVerdict(text)
+	return ok && !strings.Contains(strings.TrimSpace(text), "\n")
+}
+
 func readFollowPast(events []core.Event) followPast {
 	var p followPast
 	for _, e := range events {
@@ -167,7 +175,11 @@ func readFollowPast(events []core.Event) followPast {
 			p.asked, p.stopped, p.failure, p.said = true, false, "", ""
 			p.prompt = d.Text
 		case core.EventAssistant:
-			p.said = d.Text
+			if onlyVerdict(d.Text) && p.said != "" {
+				p.said += "\n\n" + d.Text // a verdict by itself: what it is about came before
+			} else {
+				p.said = d.Text
+			}
 			if v, left, ok := parseVerdict(d.Text); ok {
 				p.verdict, p.left, p.judged = v, left, e.Time
 			}
@@ -217,23 +229,33 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	return p, nil
 }
 
-// asksSomething reports whether a message ends with a question to the user.
-func asksSomething(text string) bool { return closingQuestion(text) != "" }
-
 var (
 	// A question mark inside of an address is none.
 	questionMark = regexp.MustCompile(`\?($|[^\w=&/%])`)
 	listLine     = regexp.MustCompile(`^\s*([-*+•]|\(?\w{1,2}[.):])\s`)
+	inlineCode   = regexp.MustCompile("`[^`\n]*`")
+	// request is how a choice is left to the user without a question mark, in
+	// the languages agents answer in here.
+	request = regexp.MustCompile(`(?i)\b(tell me|let me know (wh|how|your)|(please|kindly) (choose|pick|decide|confirm|say|specify|select)|` +
+		`(choose|pick|decide) (one|between|which|whether)|(your|you) (choice|call|decision|decide|choose)|up to you|` +
+		`i need (your|you to)|(waiting|wait) for your|(which|whether|what) (\S+ ){0,6}you (want|prefer|would like)|` +
+		`sag(e|en sie)? mir|gib(t)? mir bescheid|bitte (w[äa]hl|entscheid|best[äa]tig)|deine (wahl|entscheidung)|entscheide (du|bitte|dich))`)
 )
 
-// closingQuestion is the question a message ends with, with the choices listed
-// below it, or "". The verdict of a check is no part of what is said.
-func closingQuestion(text string) string {
+// askedIn is what a message asks of the user, from there to its end, or "".
+// It is sure when the message ends with it, or with the choices listed below;
+// anywhere else it may be a figure of speech, which only the agent can tell.
+// The verdict of a check is no part of what is said, and neither is code.
+func askedIn(text string) (asked string, sure bool) {
 	var paragraphs []string
-	open := false
+	open, code := false, false
 	for line := range strings.Lines(text) {
 		line = strings.TrimRight(line, " \t\r\n")
-		if _, _, verdict := parseVerdict(line); verdict || strings.Trim(line, " \t-*_") == "" {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			code, open = !code, false
+			continue
+		}
+		if _, _, verdict := parseVerdict(line); code || verdict || strings.Trim(line, " \t-*_") == "" {
 			open = false
 			continue
 		}
@@ -244,17 +266,23 @@ func closingQuestion(text string) string {
 		}
 		open = true
 	}
+	sure = true
 	for i := len(paragraphs) - 1; i >= 0; i-- {
-		if questionMark.MatchString(paragraphs[i]) {
-			return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n"))
+		p := inlineCode.ReplaceAllString(paragraphs[i], "x")
+		mark := questionMark.MatchString(p)
+		if mark || request.MatchString(p) {
+			return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n")), sure && mark
 		}
-		for line := range strings.Lines(paragraphs[i]) {
-			if !listLine.MatchString(line) {
-				return ""
-			}
+		for line := range strings.Lines(p) {
+			sure = sure && listLine.MatchString(line)
 		}
 	}
-	return ""
+	return "", false
+}
+
+func mayAsk(text string) bool {
+	asked, _ := askedIn(text)
+	return asked != ""
 }
 
 // ---------------------------------------------------------------- settings
@@ -419,7 +447,7 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 // not filed and that no check is going to have filed soon.
 func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
-		s.State == core.SessionFailed || st.past.failure != "" || !asksSomething(st.past.said) {
+		s.State == core.SessionFailed || st.past.failure != "" || !mayAsk(st.past.said) {
 		return false
 	}
 	switch st.act {
@@ -535,7 +563,12 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	failed := s.State == core.SessionFailed || st.past.failure != ""
 	st.down = failed
 	if !st.rec.At.IsZero() && !failed && st.past.judged.After(st.rec.At) {
+		asked, sure := askedIn(st.past.said)
+		settled := asked == "" || sure || st.open > 0 || st.rec.Question != "" || st.rec.ToldToFile || st.rec.Rounds >= maxFollowUps
 		switch {
+		case st.past.verdict == verdictDone && !settled:
+			// What it wrote may be a question: it is told to file it, or to
+			// leave it out if it is none. Until then "done" does not count.
 		case st.past.verdict == verdictDone && st.past.unchecked == "" && (st.past.undelivered == "" || st.rec.Rounds > 1):
 			// Told once that its work is not delivered, it says so again:
 			// the user may not have wanted a delivery.
@@ -575,7 +608,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		switch {
 		case st.rec.Question != "":
 			st.State, st.Reason = core.FollowUpAsked, "it waits for your answer"
-		case failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")):
+		case failed || (st.open == 0 && (mayAsk(st.past.said) || st.past.undelivered != "")):
 			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
 		default:
 			st.unasked = true
@@ -682,7 +715,7 @@ func (m *Manager) followed(ctx context.Context, v survey, s core.Session, meta s
 		}
 		// Nobody asks it whether it is done (Antigravity, or switched off),
 		// but the agent that checked its work before the delivery said so.
-		if !st.unasked || asksSomething(st.past.said) || !meta.Work.passed() {
+		if !st.unasked || mayAsk(st.past.said) || !meta.Work.passed() {
 			return false, false, nil
 		}
 		left, err := m.unfinished(ctx, s, meta)
@@ -1005,6 +1038,7 @@ func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) er
 		st.rec.Retries++
 	} else {
 		st.rec.Rounds++
+		st.rec.ToldToFile = st.open == 0 && mayAsk(st.past.said)
 		st.rec.Retries = 0
 	}
 	st.rec.At = time.Now()
@@ -1048,8 +1082,8 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 			}
 		}
 	}
-	if q := closingQuestion(st.past.said); q != "" {
-		out = append(out, "Your last message ended with a question. If the user has to decide it, file it now: "+clip(q, 500))
+	if q, _ := askedIn(st.past.said); q != "" && st.open == 0 {
+		out = append(out, "Your last message seems to ask the user something. If they have to decide it, file it now; if not, leave it out of your last message: "+clip(q, 500))
 	}
 	if st.open > 0 {
 		out = append(out, fmt.Sprintf("Questions the user has not answered yet: %d (`galactus questions`)", st.open))
@@ -1124,8 +1158,8 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 	}
 	text := fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title)
 	details := told + why
-	if q := closingQuestion(st.past.said); q != "" && st.past.failure == "" {
-		text = fmt.Sprintf("The session %q ended with a question to you. What do you answer?", s.Title)
+	if q, _ := askedIn(st.past.said); q != "" && st.past.failure == "" {
+		text = fmt.Sprintf("The session %q stopped with a question to you. What do you answer?", s.Title)
 		said := []rune(strings.TrimSpace(st.past.said))
 		if n := max(1000, len([]rune(q))+200); len(said) > n {
 			said = append([]rune("…"), said[len(said)-n:]...)

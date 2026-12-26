@@ -21,7 +21,8 @@ taken back.
   conversation, starts a new one with the record once the files are gone, takes another
   account when its own is disabled, and is refused for a handed-over session; a last
   message that ends with a question becomes a real one, also with the checks or the account
-  off, at a weekly limit, and above a line that says "done"; an answer that cannot reach
+  off, at a weekly limit, and above a line that says "done", with a recommendation below it
+  or put as a request ("tell me which"), in English and German; an answer that cannot reach
   its session lists the session under "Needs you".
 - Which failures need the user (`TestStuck`), and that Home, badge, push and Discord follow it:
   `internal/api`, `internal/discord`, `internal/web/test/{render,sessions,notify}.test.mjs`.

@@ -686,7 +686,9 @@ alone. Antigravity's provider does not allow turns nobody asked for, so there
 you only get the question, also when it stopped with work not delivered. A question an
 agent only wrote down reaches you in any case: Galactus files it itself when no
 check is due soon (the checks or the account are switched off, the account is at
-its limit) or when the agent calls itself done all the same. The checks use allowance of the session's account.
+its limit) or when the agent
+calls itself done all the same. Where it is not clear whether something was a
+question, the agent is asked once more before the session counts as done. The checks use allowance of the session's account.
 **Settings > Follow-up** switches them off, changes the wait and lists what is
 open; the side panel of a session says what happens next with it.
 
