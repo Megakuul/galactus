@@ -885,6 +885,10 @@ Tripo has refused a file, so that no further credits are lost; the card says so.
 plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
 sent to Tripo.
 
+If the card says that the login does not allow editing models, press **Log in again** and
+allow it on Tripo's page. Your login is then from before Galactus asked for that; making
+models works either way.
+
 The login lasts: Galactus renews it by itself, also when nobody uses it. When Tripo
 ends it all the same, you are told on your devices and in Discord, and the card shows
 **Login ended**. It also shows when Tripo did not take the last order, for example

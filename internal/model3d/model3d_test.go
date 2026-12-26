@@ -115,7 +115,7 @@ func newStudio(t *testing.T) *studio {
 			"face_limit":{"type":["integer","null"]},` + wantsID + `},"required":["image","idempotency_key"],"$defs":{"Image":{"type":"object","properties":{"object_key":{"type":"string"}}}}}`,
 		"tripo_multiview_to_model": `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
 		"tripo_get_model_task":     `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
-		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
+		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},"texture_packaging":{"enum":["zip","embedded"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
 		"tripo_get_model_export":   `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
 		"tripo_get_model_asset":    `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
 	}}
@@ -251,6 +251,9 @@ func (f *studio) tool(name string, args map[string]any) any {
 	case "tripo_export_model":
 		if f.noExport != "" {
 			return fail(f.noExport)
+		}
+		if args["texture_packaging"] != nil { // as Tripo answered on 2026-12-26
+			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj."}`)
 		}
 		f.exports++
 		return is(obj{"task": obj{"task_id": "wrap"}})

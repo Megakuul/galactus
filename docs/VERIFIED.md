@@ -1688,9 +1688,13 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   address to come back to, and refuses the device flow; its MCP server answers a
   request without a login with 401. The way before it, with an API key, came as far as
   "Insufficient balance".
-- **No real login and no real model yet.** Tripo publishes neither the names of its tools'
-  arguments nor the form of their answers. They are read from what the server says after a login;
-  `galactus make3d --tools` prints it.
+- Real, 2026-12-26, with the owner's login: Tripo offers 29 tools and describes their arguments;
+  `galactus make3d --tools` prints that. One picture of a tank was uploaded, ordered (45 credits)
+  and made within 90 seconds. Its file did not arrive: `tripo_export_model` refuses
+  `texture_packaging` for a GLB, which Galactus sent. Corrected; not yet seen with the real server.
+- Tripo shows a login only the tools it has the permission for. Those that edit models (parts,
+  low poly, skeleton, movements, new textures) are missing, most likely because Galactus did not ask for `asset:edit`.
+  It does now; a login from before goes on and the card asks to log in again.
 - Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
   callers at once that renew it once; a token refused early; a full disk while
   renewing; a login that ends, told once; orders with several views and with one into
