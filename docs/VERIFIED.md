@@ -1553,7 +1553,7 @@ The second review read what the first had not. How its fixes were tried:
   `TestJobOfWhatSomebodyElseWrote`. Not tried with two real people.
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
-  commit ac397b11; `checks.failover` again with the fixes of the third look. The first takes about 26 minutes there and longer on the laptop, so it does not fit
+  commit ac397b11, and both again with the fixes of the third look. The first takes about 26 minutes there and longer on the laptop, so it does not fit
   into a check of a session, which ends after 30.
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
@@ -1579,7 +1579,8 @@ In the sandbox of a session, where bubblewrap runs inside bubblewrap, `TestResta
 `TestSandboxInterrupt` hangs unless it runs alone, with and without these changes.
 Known to fail at times, before this too: `TestHostileNodeIsBounded` and
 `FuzzNodeMessages` ("job did not end with the service"), `TestStopWaitsForInstall`, `TestUpdate` of the helper on a
-busy machine, and the guard tests of `internal/deploy` when many run at once.
+busy machine, and the guard tests of `internal/deploy`, `TestStateBackupAndRestore` and
+`TestTrialFindsDamage` when many run at once; each passes alone.
 
 ### Files attached to ideas, Ask and new sessions (D102): what was run
 
