@@ -112,10 +112,9 @@ only; storage keys without a right against a real S3 (the messages are tested).
   bubblewrap works (built on a machine with `go test -c`, fetched, and run with
   `GIT_CONFIG_GLOBAL=/dev/null`). Skipped: a session's Nix store on a disk of its
   own, the limits and the Nix daemon in the sandbox, which this place lacks.
-- **Failover of services with data** (D142): against fake servers only. The test
-  with virtual servers has a part for it that has not run to its end, because the
-  machine with KVM needs its helper updated first. Run `checks.cluster` before
-  relying on it.
+- **Failover of services with data** (D142): against fake servers, and on 2026-12-26 with
+  virtual servers (`checks.cluster`, all 15 parts): one service waited for the user, one
+  started elsewhere from its backup. Not on the real cluster.
 - Own domains (D148): a real Caddy with a test authority; one run of the virtual
   servers switched all three to the shared certificate.
 - Not tried: linking on GitHub.com, moving to another Claude account at a real
@@ -1594,3 +1593,17 @@ the requests.
 - **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, a
   job with a display through a helper installed on a machine, the memory session from
   the console of this installation.
+
+## Trouble in the background (D163)
+
+- Tests with a clock and made-up servers, backups and disks (`internal/trouble`): a
+  service that dies again and again and looks well in between is told once, a restart for
+  a deployment is not; what cannot be seen (server silent, source fails, Galactus just
+  started) neither ends nor starts anything, except that a backup is not called failed
+  because its server is gone; a disk that deleting caches relieves is not told.
+- Push and Discord: told once, over a restart too, again when it became worse, and taken
+  back or crossed out when it is over. The push service and Discord were stand-ins.
+- Home and the bell: tests, and the demo server in headless Chromium, wide and as on a
+  phone.
+- `galactus brief` names a machine that is paused or short of memory or disk space.
+- **Not run:** a real service, backup or update that fails.

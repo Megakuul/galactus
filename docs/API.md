@@ -60,6 +60,7 @@ in needs no token.
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's caches on the control plane; its other files and its working tree follow after `folder_days`, a tree with unsaved work only when the session is closed once more |
+| GET | `/trouble` | what is wrong in the background, the oldest first: `[{"id", "kind", "severe"?, "title", "text", "url", "since"}]` (`core.Trouble`), kinds `service`, `backup`, `update`, `disk`. Needs `instance.manage` |
 | GET | `/disk` | free space of the data directory: `{"settings": {"warn_gb", "stop_gb"}, "level", "free_bytes", "total_bytes", "checked_at", "further"?}` (`core.DiskStatus`); `further` has `name`, `level`, `free_bytes`, `total_bytes` of the other disks in use. `level` is `ok`, `low` (below `warn_gb`), `full` (below `stop_gb`: starting a session, a delegate or a handoff is 507) or `unknown` |
 | PUT | `/disk` | any of the settings, in GiB (0: never); the others stay -> as GET. Needs `instance.manage` |
 | GET | `/disk/usage?refresh=1` | what uses the disks, all of them together: `{"kinds": [{"kind", "bytes"}], "measured_at", "measuring"}` (`core.DiskUsage`), kinds `sessions`, `caches`, `projects`, `logs`, `system` (everything else). Answers at once with the last measurement (`kinds` is null before the first) and starts a new one in the background when that is older than 10 minutes, or with `refresh`; ask again while `measuring`. Needs `instance.manage` |
@@ -293,7 +294,9 @@ Further SSE topics: `project`, `deployment`, `clusters` (payload:
 `[ClusterView]`, every cluster, administrators and maintainers only), `machines` (payload: every
 `MachineInstall`, administrators and maintainers only), `guard` (payload:
 `GuardReport`, new or changed, administrators only), `disk` (payload: `DiskStatus`, when the
-level changes and every 30 s while space is short), `preview`,
+level changes and every 30 s while space is short), `trouble` (payload: `[Trouble]`, all that
+is wrong in the background, when that changes and every minute while there is any;
+administrators and maintainers only), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
 `node.removed` and `account.removed` (payload: the ID as a JSON string). The
@@ -525,7 +528,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `clusters`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
+  `clusters`, `machines`, `disk`, `trouble`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -1309,7 +1312,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | account `manage` | remove, disable, the login terminal |
 | node `use` | `GET /nodes/{id}` |
 | node `manage` | remove, limits, screenshot |
-| `instance.manage` (administrators, maintainers) | `/server`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `GET /disk/usage`, `POST /disk/clean` |
+| `instance.manage` (administrators, maintainers) | `/server`, `/trouble`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `GET /disk/usage`, `POST /disk/clean` |
 | `settings.manage` (administrators) | `/settings/*`, `PUT /disk`, `PUT /sessions/cleanup`, `PUT /ideas/auto` |
 | `users.manage` (administrators) | `PATCH`, `DELETE /users/{id}`, `POST /users/{id}/unblock`, `/invites`, `/guard/reports` |
 | being an administrator | `/sessions/{id}/terminal`: what is typed there cannot be checked |

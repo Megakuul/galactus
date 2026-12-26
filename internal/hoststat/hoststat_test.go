@@ -67,11 +67,11 @@ func TestStatus(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "status.json")
 	m := &Monitor{booted: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
-	if u := m.update(); u != nil {
+	if u := m.Update(); u != nil {
 		t.Errorf("without a self-update: %+v", u)
 	}
 	m.o.UpdateStatusFile = file
-	if u := m.update(); u == nil || *u != (core.ServerUpdate{}) {
+	if u := m.Update(); u == nil || *u != (core.ServerUpdate{}) {
 		t.Errorf("before its first run: %+v", u)
 	}
 	write := func(s string) *core.ServerUpdate {
@@ -79,7 +79,7 @@ func TestUpdate(t *testing.T) {
 		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return m.update()
+		return m.Update()
 	}
 	u := write(`{"phase":"building","phase_since":"2026-12-24T11:00:00Z","target":{"commit":"b"},"current":{"commit":"a","committed_at":"2026-12-24T09:00:00Z"},
 		"failed":{"commit":"c","step":"build","at":"2026-12-24T10:30:00Z","log":"no"}}`)

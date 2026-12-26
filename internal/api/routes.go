@@ -129,6 +129,7 @@ func (s *Server) routes() {
 	h("GET /sessions", ruleOpen, s.listSessions)
 	h("POST /sessions", ruleOpen, s.startSession)
 	h("GET /disk", ruleOpen, s.getDisk)
+	h("GET /trouble", ruleCan(access.ManageInstance), s.listTrouble)
 	h("PUT /disk", ruleCan(access.ManageSettings), s.putDisk)
 	h("GET /disk/usage", ruleCan(access.ManageInstance), s.getDiskUsage)
 	h("POST /disk/clean", ruleCan(access.ManageInstance), s.cleanDisk)

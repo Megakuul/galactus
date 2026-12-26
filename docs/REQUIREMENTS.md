@@ -58,8 +58,8 @@ project.
   goes on within a minute and starts the lost ones again.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: twice on 2026-12-25 in
   the middle of the work. Named to the agent, what was cut off: not yet.
-- **Note:** After a hard crash a session and its delegate can both continue in
-  the same folder (open).
+  A hard crash: no; tests only, where a delegate is closed and its session told of it,
+  so that the two never go on in the same folder.
 
 ### R1.3a Galactus gets over every disruption
 
@@ -126,9 +126,10 @@ project.
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
-  used-up quota (2026-12-25), but not going on with a second Google account, and no
-  model from the image-to-3D service: nobody has logged in to it yet.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly:
+  pictures (2026-12-24) and a used-up quota (2026-12-25) yes; going on with a second
+  Google account, a 3D model with generated textures, and a model from the image-to-3D
+  service (nobody has logged in to it yet) no.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -167,8 +168,9 @@ project.
 
 - **Wants:** What you send while the agent works, or is at its limit, is never
   lost and never sent twice.
-- **Behaves:** Messages wait in order, can be changed, reordered or sent now,
-  and go in as soon as the agent can take them.
+- **Behaves:** Messages wait in order and go in as soon as the agent can take
+  them. Each can be put first by its priority, sent now or taken out; its text is
+  changed by taking it out and writing it again.
 - **Proof:** Send three messages at a limit: all three are worked on after it,
   in order.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for delivery during
@@ -263,7 +265,8 @@ project.
 ### R2.4 Change the account or the model
 
 - **Wants:** Go on elsewhere when you want to.
-- **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
+- **Behaves:** **Switch model or account** in the session's menu, **Hand off** where a
+  session stands at a limit, `/handoff` on Discord. A session at
   a limit goes on with another of your Claude accounts by itself when the limit
   lasts longer than 5 hours; for shorter ones it waits (D31, D141). Accounts has
   a switch for it. Wherever a session waits and another account of the provider
@@ -287,9 +290,9 @@ project.
 ### R2.6 Limits are used, not lost
 
 - **Wants:** Ideas get done while you sleep, as many as the allowance allows.
-- **Behaves:** After a while an idea starts by itself when the account has room
-  for it beside what already runs, your own sessions included. A session that
-  only waits for your answer does not hold the place (D45, D71).
+- **Behaves:** Once an administrator has switched it on, an idea starts by itself
+  after a while, when the account has room for it beside what already runs, your own
+  sessions included. A session that only waits for your answer does not hold the place (D45, D71).
 - **Proof:** Five ideas in the evening, a fresh week: several run at night, one
   after the other in the same project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
@@ -314,14 +317,14 @@ project.
   then continues by itself after the login. Logins are renewed before they end
   (D98 to D101).
 - **Proof:** A token is revoked at night: one message, and no failed session.
-- **Built:** yes. **Stand-ins:** yes. **For real:** renewing yes, a lost login
-  no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no: neither a renewal nor a
+  lost login was provoked, because it can cost the login.
 
 ### R2.9 Keep a part for yourself
 
 - **Wants:** Galactus does not use up what you need for your own work.
 - **Behaves:** **Keep free for me** on an account; Galactus treats that part as
-  used up (D96). Until now this was a second R2.8.
+  used up (D96).
 - **Proof:** At 20 % Galactus stops at 80 %, and your own Claude Code still
   works.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -334,8 +337,8 @@ project.
   in order (D57).
 - **Proof:** The provider lifts a limit three hours early: the sessions go on
   within the hour.
-- **Built:** yes. **Stand-ins:** yes. **For real:** a reset yes, an early one
-  no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no: neither a reset nor an early
+  one was watched.
 
 ### R2.11 Windows that end at the right time
 
@@ -363,7 +366,8 @@ project.
 - **Proof:** A new model appears in the choice without an update of Galactus.
 - **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three.
 - **Note:** A limit of a single model closes the whole account; Antigravity's
-  list is read only at the login and on **Check now**. Open.
+  list is read at the login, once after a start of Galactus when it is not known, and
+  on **Check now**. Open.
 
 ### R2.13 No training on your data
 
@@ -497,8 +501,8 @@ project.
 - **Built:** partly. **Stand-ins:** yes. **For real:** no: not set up on the
   real server.
 - **Note:** It can only be set in the server's NixOS configuration, and the
-  console does not show it. Pipelines (checks before delivery) do not exist.
-  Open.
+  console does not show it. Another agent checks work before
+  delivery (D134); a command of yours that must pass cannot be set. Open.
 
 ### R5.2 Projects may differ
 
@@ -543,7 +547,7 @@ project.
 - **Wants:** From anywhere, without a password.
 - **Behaves:** HTTPS and a passkey; dangerous actions ask again; machines prove
   who they are with certificates (D26).
-- **Proof:** A stranger who opens a preview gets the login page.
+- **Proof:** A stranger who opens a deployed project gets the login page.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the refusal of strangers
   yes.
 
@@ -559,9 +563,10 @@ project.
 ### R6.6 A full disk stops nothing
 
 - **Wants:** Warned in time, and all disks are used.
-- **Behaves:** Every disk in use is watched: first a warning with its name, on
-  the phone too, then cleaning, and only when the main disk is full nothing new
-  starts (D83, D91, D139).
+- **Behaves:** Every disk in use is watched. When one runs short the console names
+  it on every page and caches are deleted; if that was not enough within five minutes,
+  or it is full, it reaches the phone and Discord and stands on Home. Only when the main
+  disk is full nothing new starts (D83, D91, D139, D163).
 - **Proof:** Fill the second disk: a warning names it, its caches are deleted,
   and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
@@ -584,7 +589,8 @@ project.
 - **Behaves:** Processor, memory, graphics, display, virtualisation, load.
 - **Proof:** `--gpu-api vulkan` lands on a machine where Vulkan works in the
   job.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes on all five.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on all five,
+  except `/dev/kvm`, which two older helpers promised and did not give.
 
 ### R7.3 You decide how much
 
@@ -600,7 +606,8 @@ project.
 
 - **Wants:** A job cannot see your files.
 - **Behaves:** Rootless containers with access to the graphics card, else
-  bubblewrap (D33, D77).
+  bubblewrap (D33, D77). Where neither works a job runs directly as the helper's user,
+  unless the machine asks for isolation, and the machine says so (D70).
 - **Proof:** `ls ~` in a job shows an empty folder.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
   Vulkan on two AMD cards; NVIDIA no.
@@ -641,16 +648,17 @@ project.
   D133).
 - **Proof:** A laptop takes jobs for months without anybody cleaning it.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a full NixOS laptop cleaned
-  itself up; the Mac, Windows, the desktop and the server not yet.
+  itself up; the Mac, Windows, the desktop and `thebeast` not yet.
 
 ### R7.9 Helpers stay current
 
 - **Wants:** No more updates by hand.
-- **Behaves:** Signed builds, installed when no job runs, taken back when they
+- **Behaves:** Signed builds, installed when no job runs (on NixOS after 24 hours
+  at the latest, which interrupts what still runs), taken back when they
   do not work; a machine that lags behind is shown with the reason (D78).
 - **Proof:** Two days after a release all machines run it or say why not.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows, the
-  Mac, the laptop and once on the server, where newer versions wait since; the desktop got
+  Mac, the laptop and once on `thebeast`, where newer versions wait since; the desktop got
   its last update by hand and has not needed another yet.
 
 ### R7.10 You choose the walls
@@ -672,8 +680,8 @@ project.
 ### R7.12 What is shown is true
 
 - **Wants:** "Free" means that it takes a job.
-- **Behaves:** A machine short of disk or memory says so everywhere, and no
-  hint sends an agent there.
+- **Behaves:** A machine short of disk or memory says so everywhere, in
+  `galactus brief` too, and no hint sends an agent there.
 - **Proof:** A Mac with a full disk is shown as "short of disk space", not as
   free.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the fault was seen for
@@ -836,8 +844,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Behaves:** Built on the servers from the flake, switched when healthy,
   otherwise the old version goes on. A rollback finds the data again, also of a
   service that was renamed or left out (D143).
-- **Proof:** An agent renames `db` and deploys: the old data is offered, not
-  lost.
+- **Proof:** An agent renames `db` and deploys: that is refused, and `db` runs on. You
+  do it yourself: the old data is listed and comes back with the old name.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment, a broken
   version taken back and a rollback yes (2026-12-25); a renamed service no.
 
@@ -859,7 +867,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
   backup before it yes; the refusal for members no.
 
-### R10.13 What is on the default branch is what runs
+### R10.15 What is on the default branch is what runs
 
 - **Wants:** "Every update to main automatically updates the application wherever
   it is already deployed, without anyone running `galactus deploy` by hand", and
@@ -899,8 +907,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   (D66, D142). The console says when the others have no room.
 - **Proof:** Switch off one of three servers: within minutes every address
   answers again.
-- **Built:** yes. **Stand-ins:** without data yes, with virtual servers; the
-  choice for data only against fake servers. **For real:** no.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers, also both
+  choices for data (2026-12-26). **For real:** no: not on the cluster of three servers.
 - **Note:** It starts with a build, one service after the other, so it can take
   long for big projects. Open.
 
@@ -961,16 +969,17 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Behaves:** For each domain, your own included: the records to create,
   whether they are right, the state of the certificate, and a button to order
   it again. Own domains can point to all servers (D127, D131, D148).
-- **Proof:** "No record yet" turns into "points here" after **Check again**.
+- **Proof:** "no record" turns into "points here" after **Check again**.
 - **Built:** yes. **Stand-ins:** yes, with a stand-in for the authority. **For
   real:** a certificate for the cluster's domain yes; own domains no.
 
 ### R10.14 You hear of trouble
 
 - **Wants:** Not when you happen to look.
-- **Behaves:** A lost server, a service that keeps failing, a failed backup or
-  update reach the phone and Discord, stand on Home, and go when it is over
-  (D140).
+- **Behaves:** A lost server, a service that keeps failing (for three minutes, so not
+  a restart), a failed or overdue backup, a failed update of a server or of Galactus
+  and a full disk of the server reach administrators and maintainers on the phone and
+  Discord once, stand on Home, and go when it is over (D140, D163).
 - **Proof:** A server dies at night: one message that names it and what waits
   for you.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -1030,8 +1039,9 @@ Code in `internal/access`.
 ### R11.7 Maintainers
 
 - **Wants:** Somebody who runs everything but not the people.
-- **Behaves:** Sees and does everything except users, settings, GitHub apps and
-  unblocking.
+- **Behaves:** Sees and does everything except users, settings, GitHub apps,
+  unblocking, the sharing of what others own (D110) and the terminal of a session
+  (D111).
 - **Proof:** A maintainer deploys, but cannot change a role.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
 

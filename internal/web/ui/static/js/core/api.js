@@ -495,6 +495,9 @@ export const attachments = {
   discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
 };
 
+/** What is wrong in the background: [{id, kind: 'service'|'backup'|'update'|'disk', severe, title, text, url, since}]; administrators and maintainers only. */
+export const trouble = (o) => optional(list('/trouble', o), []);
+
 export const disk = {
   /** Free space on the server: {settings: {warn_gb, stop_gb}, level: 'ok'|'low'|'full'|'unknown', free_bytes, total_bytes}. */
   status: (o) => optional(get('/disk', o), null),

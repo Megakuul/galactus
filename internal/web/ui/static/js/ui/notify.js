@@ -98,13 +98,14 @@ function waiting(n) {
     case 'question': return { kind: 'question', tone: 'attention', title: 'Question from an agent', body: n.question.text, url: `/sessions/${n.question.session_id}`, time: n.question.asked_at };
     case 'login': return { kind: 'account', tone: 'danger', title: 'Account needs a login', body: n.account.label, url: loginPath(n.account.id) };
     case 'server': return { kind: 'deployment', tone: 'danger', title: `Server ${n.machine.name} is gone`, body: lostText(n.services, data.projectName), url: clusterPath(n.cluster.id), time: n.machine.last_seen };
+    case 'trouble': return { kind: 'deployment', tone: 'danger', title: n.trouble.title, body: n.trouble.text, url: n.trouble.url, time: n.trouble.since };
     case 'deploy-failed': return { kind: 'deployment', tone: 'danger', title: 'Deployment failed', body: `${about} → ${data.clusterName(n.deployment.cluster_id)}`, url: `/deploy/deployments/${n.deployment.id}`, time: n.deployment.ended_at };
     default: return { kind: 'session', tone: n.kind === 'failed' ? 'danger' : 'warning', title: n.kind === 'failed' ? 'Session failed' : 'Usage limit reached', body: about, url: `/sessions/${s.id}`, time: s.updated_at };
   }
 }
 
 // The key of a need (lib/overview.js) by the first part of a notification's ID.
-const NEED = { q: 'q', fail: 's', limit: 's', login: 'a', dep: 'd', server: 'm' };
+const NEED = { q: 'q', fail: 's', limit: 's', login: 'a', dep: 'd', server: 'm', trouble: 't' };
 const needKey = (n) => { const [first, id] = String(n.id).split(':'); return NEED[first] ? `${NEED[first]}:${id}` : ''; };
 
 /** The notification centre: what waits for the user, then what else happened

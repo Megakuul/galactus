@@ -73,6 +73,10 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if v, ok := payload[[]core.ClusterView](m.Payload); ok {
 			b.onClusters(ctx, v)
 		}
+	case core.TopicTrouble:
+		if v, ok := payload[[]core.Trouble](m.Payload); ok {
+			b.onTrouble(ctx, v)
+		}
 	}
 }
 
@@ -137,6 +141,57 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 			}
 		}
 		b.kvDel(ctx, nsServer, id)
+	}
+}
+
+// troublePost is the message about a core.Trouble.
+type troublePost struct {
+	Title     string `json:"title"`
+	ChannelID string `json:"channel_id"`
+	MessageID string `json:"message_id"`
+	Severe    bool   `json:"severe,omitempty"`
+}
+
+// onTrouble tells in the inbox once of each trouble, again when it became
+// worse, and crosses it out when it is over. What fails is tried again with
+// the next message, which comes every minute while there is any.
+func (b *Bot) onTrouble(ctx context.Context, open []core.Trouble) {
+	told, err := b.deps.Store.KVList(ctx, nsTrouble)
+	if err != nil {
+		b.log.Warn("kv list", "ns", nsTrouble, "err", err)
+		return
+	}
+	over := func(id string, rec troublePost, text string) bool {
+		if _, err := b.getAPI().Edit(&dg.MessageEdit{ID: rec.MessageID, Channel: rec.ChannelID, Content: &text, AllowedMentions: noMentions()}); err != nil && !isUnknown(err) {
+			b.log.Warn("edit the notice about a trouble", "trouble", id, "err", err)
+			return false
+		}
+		return true
+	}
+	for _, t := range open {
+		var rec troublePost
+		was := told[t.ID] != nil && json.Unmarshal(told[t.ID], &rec) == nil
+		delete(told, t.ID)
+		if was && (!t.Severe || rec.Severe) {
+			continue
+		}
+		msg := b.postInbox(ctx, fmt.Sprintf("%s ⚠️ **%s**\n%s", b.userMention(), t.Title, truncate(t.Text, 1000)), "trouble "+t.ID)
+		if msg == nil {
+			continue
+		}
+		if was {
+			over(t.ID, rec, fmt.Sprintf("~~%s~~ It became worse, see below.", rec.Title))
+		}
+		if err := b.kvPutJSON(ctx, nsTrouble, t.ID, troublePost{t.Title, msg.ChannelID, msg.ID, t.Severe}); err != nil {
+			b.log.Warn("kv put", "err", err)
+		}
+	}
+	for id, raw := range told {
+		var rec troublePost
+		if json.Unmarshal(raw, &rec) == nil && !over(id, rec, fmt.Sprintf("✅ ~~%s~~ It is over.", rec.Title)) {
+			continue
+		}
+		b.kvDel(ctx, nsTrouble, id)
 	}
 }
 

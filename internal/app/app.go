@@ -49,6 +49,7 @@ import (
 	"github.com/megakuul/galactus/internal/settings"
 	"github.com/megakuul/galactus/internal/storage"
 	"github.com/megakuul/galactus/internal/store"
+	"github.com/megakuul/galactus/internal/trouble"
 	"github.com/megakuul/galactus/internal/web"
 )
 
@@ -85,6 +86,7 @@ type App struct {
 	Attachments *attach.Store
 	Host        *hoststat.Monitor
 	Disk        *disk.Guard
+	Trouble     *trouble.Watch
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
 	// or negative EventRetention or EventPruneInterval switches pruning off.
@@ -390,6 +392,8 @@ func (a *App) build() error {
 		},
 	})
 	a.Disk.Name = a.Host.DiskName
+	a.Trouble = trouble.New(trouble.Sources{Clusters: a.Deployments.Clusters, Backups: a.Backups.List, Disk: a.Disk.Status,
+		Update: a.Host.Update, Project: a.Projects.Get}, a.Store, a.Bus, log)
 
 	if a.API, err = api.New(cfg, api.Deps{
 		Store:    a.Store,
@@ -430,6 +434,7 @@ func (a *App) build() error {
 		AutoIdeas:            a.AutoIdeas,
 		Backups:              a.Backups,
 		Disk:                 a.Disk,
+		Trouble:              a.Trouble,
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,
 			SetToken:    a.Settings.SetGitHubToken,
@@ -670,6 +675,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Disk.Run(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.Trouble.Run(runCtx)
 	}()
 	a.bg.Add(1)
 	go func() {

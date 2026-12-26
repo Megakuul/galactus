@@ -106,7 +106,7 @@ func (m *Monitor) Status(ctx context.Context) (core.ServerStatus, error) {
 		Hostname: c.Hostname, OSVersion: c.OSVersion, Kernel: c.Kernel, Arch: c.Arch, CPUModel: c.CPU.Model, Threads: c.CPU.Threads,
 		BootedAt: m.booted, StartedAt: m.started, Version: m.o.Version,
 		MemoryBytes: c.MemoryBytes, SwapBytes: c.SwapBytes, SwapUsedBytes: probe.Swap(),
-		Load: m.loadAverage(), Disks: m.listDisks(), Update: m.update(),
+		Load: m.loadAverage(), Disks: m.listDisks(), Update: m.Update(),
 	}
 	m.mu.Lock()
 	s.CPUPercent, s.MemoryUsedBytes = m.now.CPUPercent, m.now.MemoryUsedBytes
@@ -119,8 +119,8 @@ func (m *Monitor) Status(ctx context.Context) (core.ServerStatus, error) {
 	return s, err
 }
 
-// update is what the self-update wrote down, nil if there is none.
-func (m *Monitor) update() *core.ServerUpdate {
+// Update is what the self-update wrote down, nil if there is none.
+func (m *Monitor) Update() *core.ServerUpdate {
 	if m.o.UpdateStatusFile == "" {
 		return nil
 	}

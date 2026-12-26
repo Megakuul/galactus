@@ -42,8 +42,9 @@ piece of work of its own.
 9. [ ] **What was seen, per person** instead of per browser (R9.6).
 10. [ ] **Windows tools tried for real** with a small project (R8.2), which installs
     Scoop on the laptop.
-11. [ ] **One worker per folder after a crash** (R1.3): a session and its delegate
-    must not both go on in it.
+11. [b] **One worker per folder after a crash** (R1.3): a session and its delegate
+    must not both go on in it. The delegate is closed and the session hears what it
+    was at (`TestDelegateOverRestart`, with a crash too).
 
 What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
 

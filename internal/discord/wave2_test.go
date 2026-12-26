@@ -877,6 +877,35 @@ func TestLostServerNotice(t *testing.T) {
 	}
 }
 
+func TestTroubleNotice(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	inbox := h.kv(nsMeta, "inbox")
+	before := len(h.api.msgsIn(inbox))
+	tell := func(open ...core.Trouble) []*sentMsg {
+		h.bot.handleBus(context.Background(), core.Message{Topic: core.TopicTrouble, Payload: append([]core.Trouble{}, open...)})
+		return h.api.msgsIn(inbox)[before:]
+	}
+	low := core.Trouble{ID: "disk/main", Title: "The server's disk is nearly full", Text: "5 GB free."}
+	full := core.Trouble{ID: "disk/main", Title: "The server's disk is full", Text: "2 GB free.", Severe: true}
+	tell(low)
+	msgs := tell(low)
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "**The server's disk is nearly full**\n5 GB free.") || !pinged(*msgs[0]) {
+		t.Fatalf("posts = %+v", msgs)
+	}
+	tell(full)
+	tell(low)
+	if msgs = tell(full); len(msgs) != 2 || !strings.Contains(msgs[0].Content, "became worse") || !strings.Contains(msgs[1].Content, "is full") {
+		t.Fatalf("worse: %+v", msgs)
+	}
+	if msgs = tell(); len(msgs) != 2 || !strings.Contains(msgs[1].Content, "It is over") {
+		t.Fatalf("over: %+v", msgs)
+	}
+	if msgs = tell(low); len(msgs) != 3 {
+		t.Fatalf("again: %+v", msgs)
+	}
+}
+
 type freeSessions struct {
 	*fakeSessions
 	free *core.FreeAccount

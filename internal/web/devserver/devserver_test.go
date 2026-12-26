@@ -273,6 +273,7 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/deploy/keys/import", obj{"name": "imported", "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbg==\n-----END OPENSSH PRIVATE KEY-----\n"}, 200, false, []string{"id"}},
 		{"DELETE", "/deploy/keys/key-deploy", nil, 409, false, nil},
 		{"DELETE", "/deploy/keys/key-hetzner", nil, 409, false, nil},
+		{"GET", "/trouble", nil, 200, true, []string{"id", "kind", "title", "text", "url", "since"}},
 		{"GET", "/clusters", nil, 200, true, []string{"id", "name", "created_at", "machines", "services"}},
 		{"POST", "/clusters", obj{"name": "canary"}, 200, false, []string{"id", "name", "created_at"}},
 		{"POST", "/clusters", obj{"name": "Bad Name"}, 400, false, nil},

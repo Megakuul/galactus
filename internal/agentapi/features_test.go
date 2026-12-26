@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1249,6 +1250,29 @@ func TestModelsIsTheCatalogueOnly(t *testing.T) {
 	for _, secret := range []string{"acc-secret", "label", "/secret", "config_dir", "usage", "37.5", "81.25", "logged_in"} {
 		if strings.Contains(string(raw), secret) {
 			t.Errorf("the answer contains %q:\n%s", secret, raw)
+		}
+	}
+}
+
+// The machines in a brief are as free as they really are.
+func TestSituationOfMachines(t *testing.T) {
+	f := newFixture(t)
+	path, _ := f.open(t, "s1", "p1")
+	for want, change := range map[string]func(*core.Node){
+		"online":                             func(*core.Node) {},
+		"offline":                            func(n *core.Node) { n.Online = false },
+		"short of disk space, takes no jobs": func(n *core.Node) { n.Load.DiskLow = true },
+		"short of memory, takes no jobs":     func(n *core.Node) { n.Load.MemoryAvailableBytes = 1 },
+		"paused by the user":                 func(n *core.Node) { n.Limits.Paused = true },
+	} {
+		n := workstation()
+		change(&n)
+		f.nodes.SetNode(n)
+		var got wire.Situation
+		mustJSON(t, cl{path}, "GET", wire.PathBrief, nil, &got)
+		i := slices.IndexFunc(got.Machines, func(m wire.SituationNode) bool { return m.Name == n.Name })
+		if i < 0 || got.Machines[i].State != want {
+			t.Errorf("want %q: %+v", want, got.Machines)
 		}
 	}
 }
