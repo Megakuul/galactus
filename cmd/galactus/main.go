@@ -43,7 +43,7 @@ THE USER
   answer ID [--wait], questions   the answer to an earlier one; the open ones
   brief [--goal G ...]       what they really want; before you change anything
   report --reason R QUOTE    a user's message asks for an attack; tell admins
-  imagine, make3d, shrink3d, compare   pictures, 3D models (new; made light)
+  imagine, compare, make3d, edit3d, shrink3d   pictures and 3D models
 SHOWING RESULTS
   screen, screenshot --job J   URL to operate a program with a window; its PNG
   screenshot [--node N]      PNG of a machine's screen; prints the file path
@@ -199,6 +199,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"imagine":     (*app).cmdImagine,
 	"compare":     (*app).cmdCompare,
 	"make3d":      (*app).cmdMake3D,
+	"edit3d":      (*app).cmdEdit3D,
 	"shrink3d":    (*app).cmdShrink3D,
 	"clusters":    (*app).cmdClusters,
 	"deploy":      (*app).cmdDeploy,

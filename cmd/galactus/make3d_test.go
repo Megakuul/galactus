@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -40,6 +41,7 @@ type sculptor struct {
 	mu     sync.Mutex
 	orders []model3d.Order
 	file   []byte
+	edits  []string
 }
 
 func (s *sculptor) Name() string              { return "Sculptor" }
@@ -56,6 +58,17 @@ func (s *sculptor) Start(_ context.Context, _, _ string, o model3d.Order) (strin
 }
 func (s *sculptor) Task(context.Context, string, string) (model3d.Progress, error) {
 	return model3d.Progress{State: model3d.Done, Credits: 45, URL: "model", PreviewURL: "preview"}, nil
+}
+func (s *sculptor) StepCredits(string) int { return 20 }
+func (s *sculptor) StartEdit(_ context.Context, _ string, file io.ReadSeeker, _ int64, steps []model3d.Step) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := io.ReadAll(file)
+	s.edits = append(s.edits, fmt.Sprint(len(b), " ", len(steps)))
+	return "t", err
+}
+func (s *sculptor) Motions(context.Context, string, string) ([]model3d.Motion, error) {
+	return []model3d.Motion{{ID: "preset:biped:walk", Title: "Walk"}, {ID: "preset:biped:idle"}}, nil
 }
 func (s *sculptor) Fetch(_ context.Context, url string) (io.ReadCloser, error) {
 	if url == "preview" {

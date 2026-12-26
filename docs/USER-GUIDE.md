@@ -897,8 +897,8 @@ plan the refused model is fetched after all, without paying again. Which rights 
 sent to Tripo.
 
 If the card says that the login does not allow editing models, press **Log in again** and
-allow it on Tripo's page. Your login is then from before Galactus asked for that. Agents cannot edit
-models yet; the permission prepares for it. Making models works either way.
+allow it on Tripo's page. Your login is then from before Galactus asked for that. Agents need it to
+cut models into parts and to give them skeletons and movements. Making models works either way.
 
 The login lasts: Galactus renews it by itself, also when nobody uses it. When Tripo
 ends it all the same, you are told on your devices and in Discord, and the card shows

@@ -112,7 +112,7 @@ type Deps struct {
 	CheckoutStatus func(ctx context.Context, projectID, sessionID string) (core.CheckoutStatus, error)
 
 	// Models3D has a paid service turn pictures into 3D models. Nil:
-	// `galactus make3d` is not available.
+	// `galactus make3d` and `edit3d` are not available.
 	Models3D *model3d.Service
 
 	// SignCommit signs a git commit with the key of the user the session
@@ -484,6 +484,8 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathModel3D, ss.handleModel3D)
 	mux.HandleFunc("GET "+wire.PathModel3DFile, ss.handleModel3DFile)
 	mux.HandleFunc("GET "+wire.PathModel3DTools, ss.handleModel3DTools)
+	mux.HandleFunc("POST "+wire.PathModel3DEdits, ss.handleModel3DEdit)
+	mux.HandleFunc("GET "+wire.PathModel3DMoves, ss.handleModel3DMoves)
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)

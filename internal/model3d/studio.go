@@ -62,7 +62,8 @@ func (t *Studio) Credits(o Order) int { return studioQuality[o.Quality].credits 
 // studioTask is where a model stands: it is made first and exported then,
 // each a task of its own.
 type studioTask struct {
-	Make   string `json:"make"`
+	Make   string `json:"make,omitempty"`
+	Edit   []Step `json:"edit,omitempty"` // instead of Make
 	Model  string `json:"model,omitempty"`
 	Wrap   string `json:"wrap,omitempty"` // the task that exports it
 	Export string `json:"export,omitempty"`
@@ -159,15 +160,16 @@ func certain(err error) error {
 
 func (t *Studio) upload(ctx context.Context, token string, p Picture) (string, error) {
 	kind := map[string]string{".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[p.Ext]
-	const name = "tripo_create_image_upload_grant"
+	return t.send(ctx, token, "tripo_create_image_upload_grant", wish{names: []string{"content_type"}, values: []any{kind}, need: true}, kind, bytes.NewReader(p.Data), int64(len(p.Data)))
+}
+
+// send uploads a file with the leave a tool gives, and returns its key.
+func (t *Studio) send(ctx context.Context, token, name string, format wish, kind string, data io.Reader, size int64) (string, error) {
 	tl, err := t.mcp.tool(ctx, token, name)
 	if err != nil {
 		return "", err
 	}
-	args, err := tl.arguments([]wish{
-		{names: []string{"content_type"}, values: []any{kind}, need: true},
-		{names: []string{"size_bytes"}, values: []any{len(p.Data)}, need: true},
-	})
+	args, err := tl.arguments([]wish{format, {names: []string{"size_bytes"}, values: []any{int(size)}, need: true}})
 	if err != nil {
 		return "", err
 	}
@@ -177,23 +179,24 @@ func (t *Studio) upload(ctx context.Context, token string, p Picture) (string, e
 	}
 	to, key := findString(out, "upload_url"), findString(out, "object_key")
 	if to == "" || key == "" {
-		return "", fmt.Errorf("%w: %s gave no address for the picture", errShape, name)
+		return "", fmt.Errorf("%w: %s gave no address for the file", errShape, name)
 	}
 	u, err := t.address(to)
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, "PUT", u, bytes.NewReader(p.Data))
+	req, err := http.NewRequestWithContext(ctx, "PUT", u, io.NopCloser(data))
 	if err != nil {
-		return "", errors.New("it named an address for the picture that is none")
+		return "", errors.New("it named an address for the file that is none")
 	}
+	req.ContentLength = size
 	req.Header.Set("Content-Type", kind)
 	headers, _ := find(out, "required_headers").(map[string]any)
 	for k, v := range headers {
 		switch s := fmt.Sprint(v); {
 		case strings.EqualFold(k, "Host"):
 			req.Host = s
-		case !strings.EqualFold(k, "Content-Length"): // is set from the picture
+		case !strings.EqualFold(k, "Content-Length"): // is set from the size
 			req.Header.Set(k, s)
 		}
 	}
@@ -256,8 +259,15 @@ func ended(status string) bool {
 func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error) {
 	p := Progress{State: Running, Credits: -1, Task: task}
 	var at studioTask
-	if err := json.Unmarshal([]byte(task), &at); err != nil || at.Make == "" {
+	if err := json.Unmarshal([]byte(task), &at); err != nil || at.Make == "" && at.Edit == nil {
 		return p, fmt.Errorf("%w: this order is not one of Tripo Studio", ErrRefused)
+	}
+	if at.Edit != nil && at.Model == "" {
+		done, err := t.edit(ctx, token, &at, &p)
+		p.Task, p.Steps = at.String(), at.Edit
+		if err != nil || !done {
+			return p, err
+		}
 	}
 	if at.Model == "" {
 		out, status, err := t.task(ctx, token, at.Make)
@@ -320,12 +330,17 @@ func (t *Studio) export(ctx context.Context, token string, at *studioTask) (stri
 		if err != nil {
 			return "", err
 		}
-		args, err := tl.arguments([]wish{
+		// The same model is exported once, however often this is asked.
+		key := fmt.Sprintf("galactus-export-%s-%d", at.Model, at.Tries)
+		wishes := []wish{
 			{names: []string{"source_model_id", "model_id"}, values: []any{at.Model}, need: true},
 			{names: []string{"format"}, values: []any{"glb", "GLB"}, need: true}, // carries its textures by itself
-			// The same model is exported once, however often this is asked.
-			{names: []string{"idempotency_key"}, values: []any{fmt.Sprintf("galactus-export-%s-%d", at.Model, at.Tries)}},
-		})
+		}
+		if clips := clips(at.Edit); clips != nil {
+			wishes = append(wishes, wish{names: []string{"animations"}, values: []any{clips}, need: true})
+			key += "-" + hashed(clips...)[:12]
+		}
+		args, err := tl.arguments(append(wishes, wish{names: []string{"idempotency_key"}, values: []any{key}}))
 		if err != nil {
 			return "", err
 		}

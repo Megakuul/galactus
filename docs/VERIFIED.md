@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Limits of single models (D181): what was run
+### Limits of single models (D182): what was run
 
 - The parsers read what the real CLIs printed on 2026-12-22 and 2026-12-25: Claude's structured
   report with Fable at 17 % beside a week of 9 %, its text form with a Sonnet row, and

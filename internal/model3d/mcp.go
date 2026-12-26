@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -515,6 +516,9 @@ func fits(schema map[string]any, v any) bool {
 		}
 		return slices.Contains(kinds, any("integer")) || slices.Contains(kinds, any("number"))
 	}
+	if _, ok := v.([]any); ok {
+		return slices.Contains(kinds, any("array"))
+	}
 	if _, ok := v.(bool); ok {
 		return slices.Contains(kinds, any("boolean"))
 	}
@@ -528,6 +532,8 @@ func number(v any) any {
 	return v
 }
 
+func sortedKeys(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }
+
 // find looks for the first value under one of the names, the outermost first.
 func find(v any, names ...string) any {
 	for level := []any{v}; len(level) > 0; {
@@ -540,12 +546,7 @@ func find(v any, names ...string) any {
 						return x
 					}
 				}
-				keys := make([]string, 0, len(v))
-				for k := range v {
-					keys = append(keys, k)
-				}
-				slices.Sort(keys)
-				for _, k := range keys {
+				for _, k := range sortedKeys(v) {
 					next = append(next, v[k])
 				}
 			case []any:

@@ -123,8 +123,8 @@ project.
   The main objects come from a paid image-to-3D service when an
   administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
   galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
-  as before when there is none. Splitting such a model, skeletons and movements are asked
-  for and not built (`REQUESTS.md`, "more of Tripo"). A heavy model the user attaches is made light for the
+  as before when there is none. Such a model, or any other GLB, can be cut into
+  parts and get a skeleton and movements when it needs them (`galactus edit3d`, D181; being tried). A heavy model the user attaches is made light for the
   game, compared with the original in pictures, and found later under the user's name
   for it (`galactus shrink3d`, D175).
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
@@ -307,7 +307,7 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
   that way.
 - **Note:** What a session is expected to use goes by the size of the plan, so a small
-  one gets fewer at once than a large one (D181). How much it really uses is not measured.
+  one gets fewer at once than a large one (D182). How much it really uses is not measured.
 
 ### R2.7 Ask
 
@@ -375,7 +375,7 @@ project.
 - **Wants:** Exact models, plan and usage, never guessed.
 - **Behaves:** Read from each CLI after the login, on demand and now and then. A used-up
   limit of one model stops the sessions on that model only; the account goes on with the
-  others, and the console, Discord and `galactus brief` name the model (D181).
+  others, and the console, Discord and `galactus brief` name the model (D182).
 - **Proof:** A new model appears in the choice without an update of Galactus. With Fable used
   up until Monday a session on Sonnet starts on the same account.
 - **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three; a used-up model:
