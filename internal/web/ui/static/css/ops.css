@@ -487,6 +487,8 @@ a.dp-who { color: var(--accent); }
 .dp-key .label { display: block; margin-bottom: 6px; }
 .dp-cols .kv { margin: 0; }
 .dp-cols .section-head { min-height: var(--touch); }
+/* Two buttons: below the title where a phone has no room beside it. */
+.dp-dns .section-head, .dp-dns .section-actions { flex-wrap: wrap; }
 .dp-form > div:empty { display: none; }
 .dp-secret-in { min-height: calc(var(--touch) + var(--s-2)); }
 

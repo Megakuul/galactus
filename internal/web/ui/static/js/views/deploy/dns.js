@@ -52,6 +52,7 @@ export function dnsSection(s, id) {
   const again = button('Check again', { icon: 'refresh', size: 'sm', onclick: () => load() });
   const keep = button('Keep them up to date…', { icon: 'refresh', size: 'sm', onclick: () => openKeeper(cluster) });
   const el = section('DNS records', { actions: [keep, again] });
+  el.classList.add('dp-dns');
   const kept = h('div');
   const out = h('div');
   el.append(kept, out);

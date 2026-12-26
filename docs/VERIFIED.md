@@ -79,7 +79,8 @@ taken back.
   the last three were seen failing without the fix). With one processor core for each, all tests of `TestGuard…` passed 8 times of 8.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
-- The console in headless Chromium against the demo server, wide and phone-sized.
+- The console in headless Chromium against the demo server, wide and phone-sized, also the line of a service that was
+  stopped for safety.
 - **Secrets** (D162): the server that took over with Galactus away had them in a file for root alone, and the service in its
   environment (`checks.failover`); no other server is told them (`TestGuardWithoutGalactus`).
 - **Long copies** over the encrypted connection that real agents have: 8 GB of which hardly anything changes arrived whole
