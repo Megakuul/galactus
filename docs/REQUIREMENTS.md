@@ -109,7 +109,7 @@ project.
   correct the result.
 - **Behaves:** When the look matters and is open, the agent generates two to
   four pictures, you pick one, and it builds after that picture. Needs an
-  Antigravity account (D107). When Google refuses for a used-up quota, you are
+  Antigravity account, or a Codex account with a paid ChatGPT plan (D107, D169). When Google refuses for a used-up quota, you are
   asked whether to go on with another of your accounts ("Only when I say so",
   D149); the account that made or refused them is named.
   For a 3D model or scene the agent then gets views of it from the other sides and
@@ -425,8 +425,8 @@ project.
   user.
 - **Proof:** `ls` of the projects folder in a session shows one project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
-- **Note:** Antigravity sessions share the settings folder of their account,
-  writable. Open.
+- **Note:** an Antigravity session has its own copy of its account's settings too
+  (D169). Without the sandbox there are no mounts, and they are shared.
 
 ### R4.2 Every project on GitHub
 
@@ -604,11 +604,11 @@ project.
 - **Wants:** Work on your computer while it helps.
 - **Behaves:** Limits per machine that apply at once, a pause, and always a
   reserve for you (D74).
-- **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
-  once.
   A job never makes the machine unusable. macOS cannot limit the memory of a
   process, so there the helper ends a job that holds more than it may, with
   everything it started, and says why (D168).
+- **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
+  once.
 - **Built:** yes. **Stand-ins:** yes. **For real:** fixed limits yes on Linux,
   Windows and the Mac; changing cores live on Windows yes, on Linux only in
   tests.

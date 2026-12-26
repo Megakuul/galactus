@@ -164,6 +164,19 @@ func imagesIn(text string, dirs ...string) (out []string) {
 	return out
 }
 
+// picturesInTree returns the pictures that a prompt lists, one "- path" to a
+// line, by their absolute path in the working tree.
+func picturesInTree(prompt, dir string) (out []string) {
+	for line := range strings.Lines(prompt) {
+		path, ok := strings.CutPrefix(strings.TrimSpace(line), "- "+dir+"/")
+		if !ok || !filepath.IsLocal(path) || len(out) >= maxImages {
+			continue
+		}
+		out = append(out, imagesIn(filepath.Join(dir, path), filepath.Join(dir, filepath.Dir(path)))...)
+	}
+	return out
+}
+
 // writeRecord puts the session's conversation as Galactus has it into dir and
 // returns the path and the text for a prompt that needs it.
 func (r *run) writeRecord(ctx context.Context, dir string) (path, tail string, err error) {

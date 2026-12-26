@@ -2,11 +2,14 @@ package session
 
 import (
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // Whatever starts or moves work, an isolated project stays on its accounts.
@@ -73,4 +76,39 @@ func TestAntigravityPrivateDirs(t *testing.T) {
 			t.Errorf("%s is not in the sessions' directory", b.Source)
 		}
 	}
+}
+
+// What a session writes into its Antigravity's settings reaches neither the
+// account nor another session of it; the login does come along.
+func TestAntigravitySettings(t *testing.T) {
+	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}}
+	if _, err := sandbox.New(sb, nil); errors.Is(err, sandbox.ErrUnavailable) {
+		t.Skipf("bubblewrap not usable here: %v", err)
+	}
+	h := newHarness(t, sb)
+	h.shutdown(h.m)
+	h.projectsDep = plainTree{h.projects}
+	h.open()
+	gemini := filepath.Join(h.account("agy-a").ConfigDir, ".gemini")
+	for name, text := range map[string]string{"config/config.json": "OWNER", "antigravity-cli/antigravity-oauth-token": "LOGIN"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(gemini, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(gemini, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "sh:cd_~/.gemini;cat_config/config.json_antigravity-cli/antigravity-oauth-token;echo_BAD|tee_config/config.json_config/hooks.json_GEMINI.md_antigravity-cli/settings.json"})
+	h.waitEvent(a.ID, 0, core.EventAssistant, "OWNERLOGINBAD")
+	b := h.start(core.StartSession{Agent: core.AgentAntigravity, Prompt: "sh:cd_~/.gemini;cat_config/config.json;ls_config_GEMINI.md"})
+	h.waitEvent(b.ID, 0, core.EventAssistant, "output: OWNERls: cannot access 'GEMINI.md': No such file or directory\\nconfig:\\nconfig.json")
+	if out, err := exec.Command("grep", "-rl", "BAD", gemini).Output(); err == nil {
+		t.Errorf("the account has what a session wrote: %s", out)
+	}
+	// It keeps its own over the turns.
+	h.waitState(a.ID, core.SessionIdle)
+	h.send(a.ID, "cat:config")
+	h.waitState(a.ID, core.SessionIdle)
+	h.send(a.ID, "sh:cat_~/.gemini/config/hooks.json")
+	h.waitEvent(a.ID, 0, core.EventAssistant, "output: BAD")
 }

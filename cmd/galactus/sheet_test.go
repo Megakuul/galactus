@@ -96,7 +96,7 @@ func TestImagineModel(t *testing.T) {
 	if code != wire.ExitUnavailable || out != "tank/views/front.jpg\ntank/views/side.jpg\ntank/views/back.jpg\ntank/views/top.jpg\n" {
 		t.Fatalf("exit %d %q: %s", code, out, errOut)
 	}
-	contains(t, "prompt", w.starts[0].Prompt, "Generate 2 picture(s)", "1. Aspect ratio 16:9. A model sheet", "top right: side", "2. Aspect ratio 1:1. Texture maps", "bottom right: empty", "- pick.jpg")
+	contains(t, "prompt", w.starts[0].Prompt, "Generate 2 picture(s)", "1. Aspect ratio 16:9. A model sheet", "top right: side", "2. Aspect ratio 1:1. Texture maps", "bottom right: empty", "/pick.jpg\n")
 	contains(t, "what is missing", errOut, "missing: material camo-paint, material mud, material steel. Carry on", "1 picture(s) taken from the quota")
 	if strings.Contains(errOut, "escribe the directions") {
 		t.Errorf("tells it to ask again: %s", errOut)

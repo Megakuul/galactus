@@ -1078,7 +1078,10 @@ Run with real accounts (ChatGPT Plus, Google), Codex 0.179.0 and Antigravity 1.6
 - **Codex and pictures** [RUN]: a small model does not open a picture named by its path;
   `--image FILE` works with `exec`, `resume` and `fork`. The CLI also **makes** pictures with
   its `image_generation` tool and puts them in `$CODEX_HOME/generated_images/<thread>/`. On
-  2026-12-24 it had said that it has none.
+  2026-12-24 it had said that it has none, and the plan is why it may: on ChatGPT's **free**
+  plan the CLI has no `image_gen` tool, on Plus it has (same prompt, model and version on
+  both). The `imagegen` skill is listed on both, so asking the model whether it can is no
+  test. The event is `{"type":"tool_call","tool":"image_generation"}`, without a path.
 - **Antigravity does not branch** [RUN]: `/fork` and `/btw` are "not available in print mode". Its
   ACP mode (`agy acp`) has `session/fork`. A picture is read by its path.
 - **Hooks before an edit** [RUN]: Codex, `hooks.PreToolUse` with the matcher

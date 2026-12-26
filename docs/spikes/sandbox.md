@@ -363,14 +363,14 @@ What a session gets instead (`internal/session/config.go`,
 Account checks, renewals and login terminals run on copies as well, never on
 the account directory itself (`internal/session/credentials.go`).
 
-**Antigravity is covered in part.** agy keeps everything under `$HOME/.gemini`
-and its credential store is not known (keyring or a file that only exists
-after a real login), so there is nothing galactusd could carry. Its sessions
-still link `$HOME/.gemini` to the account directory. Since D106 the
-directories with conversations, logs and other memories are mounted from the
-session's own directory over those of the account (`agent.PrivateDirs`), so
-sessions do not see each other's. Settings and hooks are still shared, with
-the exposure H2 describes, among sessions on the same Antigravity account.
+**Antigravity is covered by mounts.** agy keeps everything under `$HOME/.gemini`
+and has no variable for another place. The sandbox therefore mounts the session's own
+copy of that directory over the account's (`agent.PrivateDirs`, D169), made once without
+the login and the conversations of others; over it come the session's directories for
+conversations, logs and memories (D106). The login is one plain file,
+`antigravity-cli/antigravity-oauth-token`. It is copied in whole, and again whenever
+the account's changes: as with Gemini CLI, a session renews its own copy, because
+Google's refresh tokens work more than once, and nothing is copied back.
 Without the sandbox there are no mounts and everything is shared.
 
 **Residual risk, plainly:**
@@ -398,7 +398,6 @@ cut the agent off from the network and the agent socket.
 - The private network and the private config directory are unproven with
   real logins (above). `config.Sandbox` has no fields for the network mode,
   the PATH or the nix daemon; environment variables stand in.
-- Antigravity sessions still share their account's directory (above).
 - The forwarder is reached through `os.Executable()`: a galactusd that is
   not in a directory the sandbox shows is bound into it read-only.
 - `/etc/resolv.conf` that is a symlink out of `/etc` is bound as the file it

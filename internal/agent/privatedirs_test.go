@@ -33,13 +33,15 @@ func TestPreparePrivateDirs(t *testing.T) {
 	put(t, filepath.Join(base, "conversations", refB+".db"), "b")
 	put(t, filepath.Join(base, "conversation_summaries.db"), "index")
 	put(t, filepath.Join(base, "settings.json"), "{}")
+	put(t, filepath.Join(account, ".gemini", "config", "mcp_config.json"), "mcp")
+	put(t, filepath.Join(base, "antigravity-oauth-token"), "login")
 
 	for range 2 { // the second time changes nothing
 		mounts, err := PreparePrivateDirs(Antigravity{}, account, private, refA)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(mounts) != len(dirs) {
+		if len(mounts) != len(dirs)+1 {
 			t.Fatalf("%d mounts for %d directories", len(mounts), len(dirs))
 		}
 		for _, m := range mounts {
@@ -61,6 +63,70 @@ func TestPreparePrivateDirs(t *testing.T) {
 			t.Errorf("%s links to %q", name, got)
 		}
 	}
+}
+
+// A session's settings are a copy, and its login follows the account's while
+// what the session's CLI renewed itself stays.
+func TestPrivateSettings(t *testing.T) {
+	account, private := t.TempDir(), filepath.Join(t.TempDir(), "private")
+	pd := Antigravity{}
+	config, token := filepath.Join(account, ".gemini", "config", "config.json"), filepath.Join(account, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	put(t, config, "owner")
+	put(t, token, "login 1")
+	prepare := func(account string) string {
+		t.Helper()
+		mounts, err := PreparePrivateDirs(pd, account, private, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mounts[0][1] != filepath.Join(account, ".gemini") {
+			t.Fatalf("the settings are mounted on %s", mounts[0][1])
+		}
+		if err := SyncPrivateLogin(pd, account, private); err != nil {
+			t.Fatal(err)
+		}
+		return mounts[0][0]
+	}
+	want := func(path, text string) {
+		t.Helper()
+		if b, _ := os.ReadFile(path); string(b) != text {
+			t.Errorf("%s: %q, want %q", path, b, text)
+		}
+	}
+	own := prepare(account)
+	ownConfig, ownToken := filepath.Join(own, "config", "config.json"), filepath.Join(own, "antigravity-cli", "antigravity-oauth-token")
+	want(ownConfig, "owner")
+	want(ownToken, "login 1")
+
+	put(t, ownConfig, "session")
+	put(t, ownToken, "renewed by the session")
+	prepare(account)
+	want(ownConfig, "session")
+	want(ownToken, "renewed by the session")
+	want(config, "owner")
+	want(token, "login 1")
+
+	put(t, token, "login 2") // the owner signed in again
+	prepare(account)
+	want(ownToken, "login 2")
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	prepare(account)
+	want(ownToken, "")
+
+	// Another account: nothing of the first comes along, wherever a link of
+	// the agent points.
+	other, outside := t.TempDir(), filepath.Join(t.TempDir(), "outside")
+	put(t, filepath.Join(other, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "other")
+	put(t, outside, "untouched")
+	if err := os.Symlink(outside, ownToken); err != nil {
+		t.Fatal(err)
+	}
+	prepare(other)
+	want(ownConfig, "")
+	want(ownToken, "other")
+	want(outside, "untouched")
 }
 
 func TestForgetConversations(t *testing.T) {

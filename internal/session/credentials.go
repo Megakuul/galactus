@@ -34,7 +34,8 @@ import (
 // token to the running sessions.
 //
 // An adapter without agent.PrivateConfig (Antigravity) works in the account's
-// own directory; there only the checks are kept apart from each other.
+// own directory, or in a private copy mounted over it (agent.PrivateDirs), which
+// gets the login whole; the checks are kept apart from each other.
 
 const (
 	// renewAhead is how long before its expiry a login is renewed. Claude

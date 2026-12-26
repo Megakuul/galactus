@@ -1045,6 +1045,7 @@ func mcpTools() []*mcpTool {
 				{name: "variants", typ: "array", flag: "variant", desc: "What sets each picture apart, one entry per picture, e.g. [\"desert, noon\", \"winter forest, dusk\"]."},
 				{name: "n", typ: "integer", flag: "n", desc: "Number of pictures when there are no variants, 1 to 6. Default 3."},
 				{name: "aspect", typ: "string", flag: "aspect", desc: "Aspect ratio, e.g. \"16:9\"."},
+				{name: "agent", typ: "string", flag: "agent", desc: "Whose account makes them: antigravity (Google) or codex (OpenAI). Default: Antigravity, or Codex when no Google account is signed in. ChatGPT's free plan makes none."},
 				{name: "references", typ: "array", flag: "ref", desc: "Paths of pictures in the working tree to start from or to change."},
 				{name: "out", typ: "string", flag: "out", desc: "Directory in the working tree for the pictures. Default: a new one under .visuals, which git ignores."},
 				{name: "views", typ: "string", flag: "views", desc: "For a 3D model, after the pick, with the picked picture in references: up to four views of the same object, e.g. \"front,side,back,top\". They share one picture, which is cut apart."},
@@ -1058,7 +1059,7 @@ func mcpTools() []*mcpTool {
 				{name: "retry", typ: "boolean", flag: "retry", desc: "Try the account although its last pictures were refused."},
 				{name: "timeout", typ: "string", flag: "timeout", desc: "Give up after this long, e.g. \"10m\". Default 20m."},
 			},
-			desc: "Generate pictures with an image model through the user's Antigravity (Google) account. Use it before building something whose look matters (a game, a 3D model, a page, a logo) and the user has not settled the look: make a few directions, let the user pick with ask (options and images), then build after the picked picture. For a 3D model or scene, call it again with the pick, views and materials, build with all of them, and use compare on your render. If the object moves and that matters, order its key poses too, build the animation after them and compare its frames. Takes a few minutes; the quota for pictures is small. Returns the paths and what is missing; carry on without that, the session is told when it can be made."},
+			desc: "Generate pictures with an image model through the user's Antigravity (Google) or Codex (OpenAI) account. Use it before building something whose look matters (a game, a 3D model, a page, a logo) and the user has not settled the look: make a few directions, let the user pick with ask (options and images), then build after the picked picture. For a 3D model or scene, call it again with the pick, views and materials, build with all of them, and use compare on your render. If the object moves and that matters, order its key poses too, build the animation after them and compare its frames. Takes a few minutes; the quota for pictures is small. Returns the paths and what is missing; carry on without that, the session is told when it can be made."},
 		{name: "make3d", title: "3D model from pictures", cli: "make3d", fixed: []string{"--json"}, skip: sel("json", skipJSON, "tools", "it is for finding out why the service refuses orders"),
 			params: []mcpParam{
 				{name: "picture", typ: "string", pos: 1, desc: "One picture of the object alone and complete, on a plain background. Required without views."},

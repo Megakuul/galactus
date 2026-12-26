@@ -40,10 +40,11 @@ piece of work of its own.
    comparison (`AGENTS-COMPARED.md`, also in the console), side questions everywhere and with files (R1.11), ideas in Antigravity
    projects by a Claude or Codex account, which also checks stopped Antigravity sessions
    and finishes them (R1.7), edits held back before the brief, skills in
-   Antigravity (D167). Found on the way: Codex 0.179.0 makes pictures itself, which
-   `galactus imagine` does not use yet.
-7. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
-   CLI keeps its login.
+   Antigravity (D167), pictures by Codex and Antigravity's settings per session (D169).
+   Open: whether an Antigravity conversation opens on another Google account, which
+   takes two of them to try.
+7. [b] **Antigravity's settings per session** (R4.1): each session has its own copy,
+   the login is carried over (D169).
 8. [ ] **What was seen, per person** instead of per browser (R9.6).
 9. [x] **Windows tools tried for real** (R8.2). Seen 2026-12-26: Go and a pinned
     jq came from a `scoopfile.json` on the laptop and ran (`TestRealScoop`).
