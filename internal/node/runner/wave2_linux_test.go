@@ -263,14 +263,16 @@ func TestCgroupLauncherKeepsFallbackNotes(t *testing.T) {
 // unless the job sets its own.
 func TestContainerProxyEnvironment(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
-	t.Setenv("no_proxy", "localhost")
+	t.Setenv("no_proxy", "internal.example")
 	t.Setenv("ALL_PROXY", "socks5://helper")
 	l := &containerLauncher{cfg: &Config{Image: "img"}, rtName: "docker", uid: os.Getuid()}
-	args, _ := l.runArgs(launchSpec{dir: "/w", runDir: t.TempDir(), env: map[string]string{"ALL_PROXY": "socks5://job"}}, "n")
-	joined := "\x00" + strings.Join(args, "\x00") + "\x00"
-	for _, want := range []string{"HTTPS_PROXY=http://proxy.example:3128", "no_proxy=localhost", "ALL_PROXY=socks5://job"} {
-		if !strings.Contains(joined, "\x00--env\x00"+want+"\x00") {
-			t.Errorf("no --env %s in %q", want, args)
+	args, env, _ := l.runArgs(launchSpec{dir: "/w", runDir: t.TempDir(), env: map[string]string{"ALL_PROXY": "socks5://job"}}, "n")
+	for k, want := range map[string]string{"HTTPS_PROXY": "http://proxy.example:3128", "no_proxy": "internal.example", "ALL_PROXY": "socks5://job"} {
+		if env[k] != want {
+			t.Errorf("%s=%q, want %q", k, env[k], want)
+		}
+		if strings.Contains(strings.Join(args, "\x00"), want) {
+			t.Errorf("%s is on the command line, which every user of the machine can read: %q", k, args)
 		}
 	}
 }

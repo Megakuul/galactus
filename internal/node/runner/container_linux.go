@@ -55,8 +55,6 @@ var hostSystemDirs = []string{
 	"/run/current-system", "/run/opengl-driver", "/run/opengl-driver-32",
 }
 
-const nixDaemonSocket = "/nix/var/nix/daemon-socket/socket"
-
 type containerLauncher struct {
 	cfg     *Config
 	rt      string // binary
@@ -214,7 +212,10 @@ func (l *containerLauncher) trial() error {
 		tree: filepath.Join(dir, "tree"), dir: filepath.Join(dir, "tree"), home: filepath.Join(dir, "home"), runDir: filepath.Join(dir, "run"),
 		lim: alloc{cores: 1, mem: 256 << 20}}
 	ls.argv = l.strongArgv(ls, []string{helperInContainer, helperOK})
-	args, _ := l.runArgs(ls, "galactus-trial-"+randSuffix())
+	args, env, _ := l.runArgs(ls, "galactus-trial-"+randSuffix())
+	if err := prepareRun(ls, env); err != nil {
+		return err
+	}
 	out, err := rtOutput(60*time.Second, l.rt, args...)
 	if err != nil {
 		return err
@@ -473,9 +474,10 @@ func (l *containerLauncher) environ(ls launchSpec) map[string]string {
 	return env
 }
 
-// runArgs builds the runtime command line for a job.
-func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []string) {
-	var notes []string
+// runArgs builds the runtime command line for a job and returns the job's
+// environment, which prepareRun hands over apart from it: every user of the
+// machine can read the command lines of others, and it may hold secrets.
+func (l *containerLauncher) runArgs(ls launchSpec, name string) (args []string, env map[string]string, notes []string) {
 	// --rm removes the container when it ends. The label lets a later
 	// helper find containers that outlived the one that started them.
 	a := []string{"run", "--rm", "--name", name, "--label", helperLabel + "=" + strconv.Itoa(os.Getpid()), "-i", "--read-only", "--security-opt", "label=disable", "--oom-score-adj", jobOOMScore}
@@ -495,7 +497,7 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	if !l.docker() {
 		// The user is the same person inside and outside: files in the
 		// workspace keep their owner and the nix daemon sees the real uid.
-		a = append(a, "--userns=keep-id", "--conmon-pidfile", filepath.Join(ls.runDir, conmonPidFile))
+		a = append(a, "--userns=keep-id", "--conmon-pidfile", filepath.Join(controlDir(ls.runDir), conmonPidFile))
 	} else {
 		a = append(a, "--tmpfs", "/run")
 	}
@@ -511,7 +513,7 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 			l.ensureMountpoint(ls, f[0], f[1])
 		}
 	}
-	env := l.environ(ls)
+	env = l.environ(ls)
 	for _, v := range l.volumes(ls) {
 		vol(v)
 	}
@@ -572,16 +574,37 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	for k, v := range ls.env {
 		env[k] = v
 	}
-	for k, v := range env {
-		a = append(a, "--env", k+"="+v)
-	}
 	a = append(a, "-w", ls.dir)
 	if l.rootfs != "" {
 		a = append(a, "--rootfs", l.rootfs)
 	} else {
 		a = append(a, l.cfg.Image)
 	}
-	return append(a, ls.argv...), notes
+	a = append(a, helperInContainer, helperEnv, filepath.Join(ls.runDir, envFileName), "--")
+	return append(a, ls.argv...), env, notes
+}
+
+// controlDir is where the runtime writes what the helper acts on: next to
+// the job's run directory, not in it, or a job could name any process of the
+// user as its own. No job ID starts with a dot.
+func controlDir(runDir string) string {
+	return filepath.Join(filepath.Dir(runDir), ".control-"+filepath.Base(runDir))
+}
+
+// prepareRun makes what the runtime's command line refers to.
+func prepareRun(ls launchSpec, env map[string]string) error {
+	ctl := controlDir(ls.runDir)
+	if err := os.RemoveAll(ctl); err != nil {
+		return err
+	}
+	if err := os.Mkdir(ctl, 0o700); err != nil {
+		return err
+	}
+	err := writeEnv(filepath.Join(ls.runDir, envFileName), env)
+	if err != nil {
+		os.RemoveAll(ctl)
+	}
+	return err
 }
 
 func (l *containerLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
@@ -595,7 +618,10 @@ func (l *containerLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 			return nil, nil, fmt.Errorf("the root directory of job containers: %w", err)
 		}
 	}
-	args, notes := l.runArgs(ls, name)
+	args, env, notes := l.runArgs(ls, name)
+	if err := prepareRun(ls, env); err != nil {
+		return nil, nil, err
+	}
 	if ls.note != nil {
 		for _, n := range notes {
 			ls.note(n)
@@ -603,13 +629,13 @@ func (l *containerLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 	}
 	cmd := exec.Command(l.rt, args...)
 	cmd.Dir = ls.dir
-	return cmd, &containerCtl{l: l, name: name, pidfile: filepath.Join(ls.runDir, conmonPidFile), resolved: make(chan struct{})}, nil
+	return cmd, &containerCtl{l: l, name: name, dir: controlDir(ls.runDir), resolved: make(chan struct{})}, nil
 }
 
 type containerCtl struct {
-	l       *containerLauncher
-	name    string
-	pidfile string
+	l    *containerLauncher
+	name string
+	dir  string // see controlDir
 
 	mu       sync.Mutex
 	client   int
@@ -754,6 +780,7 @@ func (c *containerCtl) close() {
 	c.mu.Unlock()
 
 	rtOutput(15*time.Second, c.l.rt, "rm", "--force", "--ignore", c.name)
+	os.RemoveAll(c.dir)
 }
 
 // dial reaches a port inside the container's network namespace by running
@@ -901,7 +928,7 @@ func (c *containerCtl) initPID() int {
 		}
 		return 0
 	}
-	conmon, err := strconv.Atoi(readTrim(c.pidfile))
+	conmon, err := strconv.Atoi(readTrim(filepath.Join(c.dir, conmonPidFile)))
 	if err != nil || conmon <= 0 {
 		return 0
 	}

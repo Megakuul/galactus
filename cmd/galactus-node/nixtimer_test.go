@@ -93,7 +93,7 @@ case "$*" in
 esac
 `)
 			write("tools/nix-env", "#!/bin/sh\n")
-			write("tools/runuser", "#!/bin/sh\nshift 3\nexec \"$@\"\n")
+			write("tools/runuser", "#!/bin/sh\n[ \"$2\" = checker ] || { echo \"runs as $2\" >&2; exit 1; }\nshift 3\nexec \"$@\"\n")
 			// The helper starts with the system that is current.
 			write("tools/systemctl", `#!/bin/sh
 case "$*" in *restart*) ;; *) exit 0 ;; esac
@@ -104,7 +104,7 @@ esac >`+filepath.Join(dir, "status.json")+"\n")
 			write("tools/sleep", "#!/bin/sh\n")
 			cmd := exec.Command("bash", "-euo", "pipefail", script)
 			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "tools")+":"+os.Getenv("PATH"),
-				"FLAKE=/etc/nixos", "ATTRIBUTE=host", "INPUT=galactus", "REPOSITORY=github:x/y", "NODE_USER=alice", "HELPER="+helper,
+				"FLAKE=/etc/nixos", "ATTRIBUTE=host", "INPUT=galactus", "REPOSITORY=github:x/y", "NODE_USER=alice", "CHECK_USER=checker", "HELPER="+helper,
 				"STATUS="+filepath.Join(dir, "status.json"), "STATE="+filepath.Join(dir, "state"), "CURRENT_SYSTEM="+filepath.Join(dir, "current"),
 				"POSTPONE_MINUTES=60", "HEALTH_SECONDS=3")
 			b, err := cmd.CombinedOutput()

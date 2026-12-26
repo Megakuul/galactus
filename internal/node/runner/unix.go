@@ -16,8 +16,8 @@ import (
 )
 
 // setupStdio wires the command to pipes or to a pseudo-terminal and puts it
-// in its own process group (session, with a TTY) so the whole tree can be
-// signalled.
+// in a session, and with that a process group, of its own so the whole tree
+// can be signalled.
 func setupStdio(cmd *exec.Cmd, tty bool, cols, rows int) (*stdio, error) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -68,7 +68,10 @@ func setupStdio(cmd *exec.Cmd, tty bool, cols, rows int) (*stdio, error) {
 		return nil, err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
-	cmd.SysProcAttr.Setpgid = true
+	// A session and not only a group: it has no controlling terminal. A job
+	// of a helper that was started in a terminal could open that as /dev/tty
+	// and, where the kernel still allows it, type into it.
+	cmd.SysProcAttr.Setsid = true
 	var inOnce, allOnce sync.Once
 	closeIn := func() { inOnce.Do(func() { inW.Close() }) }
 	return &stdio{

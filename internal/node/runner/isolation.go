@@ -140,6 +140,9 @@ func (r *Runner) Info() Info {
 	}
 	info.Level = level
 	info.Notes = append(append([]string{}, info.Notes...), r.notes...)
+	if r.storeNote != "" && info.Isolated() {
+		info.Notes = append(info.Notes, r.storeNote)
+	}
 	info.Unavailable = map[proto.Isolation]string{}
 	for _, lv := range []proto.Isolation{proto.IsolationStandard, proto.IsolationStrong} {
 		if _, err := r.launchers.get(lv); err != nil {

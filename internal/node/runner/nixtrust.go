@@ -2,11 +2,31 @@ package runner
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strings"
 	"time"
 )
+
+const nixDaemonSocket = "/nix/var/nix/daemon-socket/socket"
+
+// singleUserNixNote warns when Nix, installed at root (/nix), works without
+// its daemon. The store then belongs to the user and jobs write to it, or
+// Nix would not work in them, so what a job leaves there runs as the user
+// outside of any walls. The strong level refuses this; at the others it was
+// allowed all along.
+func singleUserNixNote(root string) string {
+	if fi, err := os.Stat(filepath.Join(root, "store")); err != nil || !fi.IsDir() {
+		return ""
+	}
+	rel, _ := filepath.Rel("/nix", nixDaemonSocket)
+	if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+		return ""
+	}
+	return "Nix is installed for a single user here: a job can change the programs that user runs from " + root + ", isolated or not. Install Nix with its daemon (multi-user) to close this"
+}
 
 // nixTrustNote warns when the helper's user is a trusted user of the nix
 // daemon. Jobs reach the daemon as that user, and a trusted user can make

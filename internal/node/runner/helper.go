@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -15,6 +16,7 @@ import (
 //
 //	__shim <ready-file> -- argv...   mark the toolchain as ready, then exec argv
 //	__tunnel <port>                  relay stdin/stdout to 127.0.0.1:<port>
+//	__env <file> -- argv...          take the environment from a file, then exec argv, see envMain
 //	__ok                             print "ok" (container self-test)
 //	__init <usage-file> -- argv...   run argv as a child, see initMain
 //	__nixenv ...                     run argv in the flake's cached dev environment, see nixEnvMain
@@ -26,6 +28,7 @@ const (
 	helperShim   = "__shim"
 	helperTunnel = "__tunnel"
 	helperOK     = "__ok"
+	helperEnv    = "__env"
 	helperInit   = "__init"
 	helperNixEnv = "__nixenv"
 	helperCat    = "__cat"
@@ -36,6 +39,7 @@ const (
 	helperBwrapInit = "__bwrap-init"
 
 	usageFileName = "usage.json"
+	envFileName   = "environment"
 )
 
 // MaybeHelper runs one of the internal sub-commands when the process was
@@ -51,6 +55,8 @@ func MaybeHelper() {
 		os.Exit(0)
 	case helperShim:
 		os.Exit(shimMain(os.Args[2:]))
+	case helperEnv:
+		os.Exit(envMain(os.Args[2:]))
 	case helperInit:
 		os.Exit(initMain(os.Args[2:]))
 	case helperStrong:
@@ -88,6 +94,45 @@ func shimMain(args []string) int {
 	}
 	if err := execReplace(path, argv); err != nil {
 		fmt.Fprintf(os.Stderr, "galactus-node: exec %s: %v\n", path, err)
+		return 126
+	}
+	return 0
+}
+
+// writeEnv writes the environment for envMain.
+func writeEnv(file string, env map[string]string) error {
+	var b strings.Builder
+	for k, v := range env {
+		b.WriteString(k + "=" + v + "\x00")
+	}
+	return os.WriteFile(file, []byte(b.String()), 0o600)
+}
+
+// envMain is the first program of a container. It adds the job's environment
+// to what the container has and becomes the given command. The runtimes could
+// read it from a file themselves, but not values of more than one line.
+func envMain(args []string) int {
+	if len(args) < 3 || args[1] != "--" {
+		fmt.Fprintln(os.Stderr, "galactus-node: bad env invocation")
+		return 125
+	}
+	b, err := os.ReadFile(args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "galactus-node: the job's environment:", err)
+		return 125
+	}
+	os.Remove(args[0])
+	for _, kv := range strings.Split(string(b), "\x00") {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			if err := os.Setenv(k, v); err != nil {
+				fmt.Fprintf(os.Stderr, "galactus-node: the job's environment: %s: %v\n", k, err)
+				return 125
+			}
+		}
+	}
+	argv := args[2:]
+	if err := execReplace(argv[0], argv); err != nil {
+		fmt.Fprintf(os.Stderr, "galactus-node: exec %s: %v\n", argv[0], err)
 		return 126
 	}
 	return 0

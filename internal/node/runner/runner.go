@@ -237,6 +237,7 @@ type Runner struct {
 	launchers *launchers
 	nix       string   // resolved nix binary, empty if none
 	notes     []string // remarks beyond the launcher's, for Info
+	storeNote string   // one more, where jobs are isolated
 
 	mu     sync.Mutex
 	jobs   map[string]*job
@@ -314,6 +315,9 @@ func New(cfg Config) (*Runner, error) {
 		r.nix = p
 		if n := nixTrustNote(p); n != "" && os.Getuid() != 0 {
 			r.notes = append(r.notes, n)
+		}
+		if os.Getuid() != 0 {
+			r.storeNote = singleUserNixNote("/nix")
 		}
 	}
 	r.wg.Add(1)
@@ -1048,11 +1052,12 @@ func (r *Runner) run(j *job) proto.JobExit {
 		// Under the persistent home: it is mounted into containers at the
 		// same path, which the garbage collector root nix registers for
 		// the profile relies on.
-		cacheDir := filepath.Join(home, ".cache", "galactus-nix-env")
+		cache := filepath.Join(".cache", "galactus-nix-env")
+		cacheDir := filepath.Join(home, cache)
 		if spec.Env[EnvNixFresh] == "1" {
-			os.Remove(filepath.Join(cacheDir, "key"))
+			removeWithin(home, filepath.Join(cache, "key"))
 		}
-		_, sh := nixEnvCached(cacheDir, key)
+		_, sh := nixEnvCached(home, cache, key)
 		cached = sh != ""
 		ls.argv = r.nixArgv(helper, cacheDir, key, flakeDir, ready, ls.argv)
 	}
@@ -1258,7 +1263,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 		}
 	}
 	// Exact totals written by the init wrapper, where one was used.
-	if b, err := os.ReadFile(filepath.Join(runDir, usageFileName)); err == nil {
+	if b, err := readWithin(runDir, usageFileName, maxNoteFile); err == nil {
 		var rec usageRecord
 		if json.Unmarshal(b, &rec) == nil {
 			u.cpuSeconds = max(u.cpuSeconds, rec.CPUSeconds)
