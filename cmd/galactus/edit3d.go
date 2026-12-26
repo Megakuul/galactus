@@ -38,6 +38,7 @@ when the object needs it:
   --rig        20  a skeleton, for a character or creature: biped, quadruped,
                    hexapod, octopod, avian, serpentine or aquatic. It stands
                    alone, limbs apart from the body and from each other.
+                   At most 300000 triangles.
   --move       10  a ready-made movement, by its name from --moves BODY.
   --move       30  a movement in words, 1 to 10 seconds, for a biped only:
                    "wave 3s: raises the right hand and waves twice"
@@ -64,6 +65,9 @@ EXIT CODES
        tell the user in one sentence what was missing.
   126  the user this session works for may not spend those credits: the same.
 `
+
+// maxRigFaces is where Tripo warns that a skeleton may fail (2026-12-26).
+const maxRigFaces = 300_000
 
 func (a *app) cmdEdit3D(args []string) int {
 	fs := a.flags("edit3d", edit3dUsage)
@@ -149,8 +153,12 @@ func (a *app) cmdEdit3D(args []string) int {
 	if fi.Size() > wire.MaxModel3DFile {
 		return fs.usageErr("%s is larger than %s: make it lighter with galactus shrink3d first", pos[0], wire.FormatBytes(wire.MaxModel3DFile))
 	}
-	if _, err := readGLB(f, fi.Size()); err != nil {
+	info, err := readGLB(f, fi.Size())
+	if err != nil {
 		return fs.usageErr("%s: %v", pos[0], err)
+	}
+	if e.Rig != "" && e.LowPoly == 0 && info.Triangles > maxRigFaces {
+		return fs.usageErr("%s has %d triangles, and the service gives a skeleton to %d at most: make it lighter with galactus shrink3d first", pos[0], info.Triangles, maxRigFaces)
 	}
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)

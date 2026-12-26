@@ -65,12 +65,16 @@ const (
 // Step is one thing the service does for an edit.
 type Step struct {
 	Kind string `json:"kind"`
-	// Key is the same for the same step on the same model.
-	Key     string  `json:"key"`
+	// Key is the same for the same step on the same model, Order for what was
+	// ordered once: the service takes an order with the same name only once.
+	Key   string    `json:"key"`
+	Order string    `json:"order"`
+	From  string    `json:"from,omitempty"` // the orders it builds on
+	At    time.Time `json:"at"`
+
 	Arg     string  `json:"arg,omitempty"`
 	Number  float64 `json:"number,omitempty"`
 	Credits int     `json:"credits,omitempty"`
-	Try     int     `json:"try,omitempty"`    // of those that failed before
 	Task    string  `json:"task,omitempty"`   // at the service
 	Result  string  `json:"result,omitempty"` // the ID of what came out
 	Reused  bool    `json:"reused,omitempty"` // an earlier edit has paid for it
@@ -170,31 +174,58 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 	return out
 }
 
-// known fills in what earlier edits have paid for, and counts how often a step
-// went wrong: the service remembers an order by its key, so another try needs
-// another one.
-func known(steps []Step, all []Model, now time.Time) {
+// known gives each step its order. What an earlier edit has paid for, or has
+// under way, is used once more if it is not too old and was made from the very
+// thing this edit has at that point: a movement belongs to one skeleton, not to
+// any that was ever made for the same model. Everything else gets an order of
+// its own, named after salt; fresh takes nothing from before.
+func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
+	failed := map[string]bool{} // orders nothing will come of
+	for _, m := range all {
+		if i := slices.IndexFunc(m.Steps, func(st Step) bool { return st.Result == "" }); i >= 0 && m.State == Failed {
+			failed[m.Steps[i].Order] = true
+		}
+	}
+	model, words := "", map[string]string{}
 	for i := range steps {
 		st := &steps[i]
-		var at time.Time
+		switch st.Kind {
+		case StepImport, StepMotion:
+		case StepMove:
+			st.From = model + words[st.Arg]
+		default:
+			st.From = model
+		}
+		var best *Step
 		for _, m := range all {
-			if now.Sub(m.CreatedAt) > reuseFor {
-				continue
-			}
-			for _, old := range m.Steps {
-				switch {
-				case old.Key != st.Key:
-				case old.Result == "":
-					if m.State == Failed {
-						st.Try = max(st.Try, old.Try+1)
-					}
-				case !st.Reused || m.CreatedAt.After(at):
-					st.Task, st.Result, st.Reused, at = old.Task, old.Result, true, m.CreatedAt
+			for k, old := range m.Steps {
+				if fresh || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
+					old.Result == "" && m.State != Running && m.State != Starting {
+					continue
+				}
+				if best == nil || old.At.After(best.At) || old.Order == best.Order && old.Result != "" {
+					best = &m.Steps[k]
 				}
 			}
 		}
+		if best != nil {
+			st.Order, st.At, st.Task, st.Result = best.Order, best.At, best.Task, best.Result
+			st.Reused = best.Task != ""
+		} else {
+			st.Order, st.At = hashed(st.Key, salt), now
+		}
+		switch st.Kind {
+		case StepMotion:
+			words[st.Key] = st.Order
+		case StepMove:
+		default:
+			model = st.Order
+		}
 	}
 }
+
+// old: the service may have deleted what the step made.
+func (st Step) old(now time.Time) bool { return now.Sub(st.At) > reuseFor }
 
 // stepsPrice is what steps still cost, paid what was really made of them.
 func stepsPrice(steps []Step) (n int) {

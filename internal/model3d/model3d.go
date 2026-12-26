@@ -443,7 +443,7 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, w wa
 		switch {
 		case now.Sub(m.CreatedAt) > forgetAll:
 			_ = s.KV.KVDelete(ctx, kvModels, m.ID)
-		case m.Order == w.order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed:
+		case m.Order == w.order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed && !slices.ContainsFunc(m.Steps, func(st Step) bool { return st.old(now) }):
 			if same == nil || m.CreatedAt.After(same.CreatedAt) {
 				same = &all[i]
 			}
@@ -460,16 +460,7 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, w wa
 	}
 	id, price := core.NewID(), w.price
 	if len(w.steps) > 0 {
-		if again {
-			for i := range w.steps { // nothing of before is known by these
-				w.steps[i].Key = hashed(w.steps[i].Key, id)
-				if w.steps[i].Kind == StepMove && i > 0 && w.steps[i-1].Kind == StepMotion {
-					w.steps[i].Arg = w.steps[i-1].Key
-				}
-			}
-		} else {
-			known(w.steps, all, now)
-		}
+		known(w.steps, all, now, id, again)
 		price = stepsPrice(w.steps)
 	}
 	switch {

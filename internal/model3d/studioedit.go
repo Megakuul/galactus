@@ -48,7 +48,7 @@ func (t *Studio) submit(ctx context.Context, token, name string, st Step, wishes
 	if err != nil {
 		return "", err
 	}
-	args, err := tl.arguments(append(wishes, wish{names: []string{"idempotency_key"}, values: []any{fmt.Sprintf("galactus-%s-%d", st.Key, st.Try)}, need: true}))
+	args, err := tl.arguments(append(wishes, wish{names: []string{"idempotency_key"}, values: []any{"galactus-" + st.Order}, need: true}))
 	if err != nil {
 		return "", err
 	}

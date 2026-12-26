@@ -102,6 +102,7 @@ retarget {"motion_id":"preset:biped:walk","motion_source":"preset","source_model
 	e := Edit{Parts: "balanced"}
 	at := s.now()
 	steps := s.steps("p", "x", e)
+	known(steps, nil, at, "down", false)
 	down := Model{ID: "down", ProjectID: "p", Order: "o", State: Starting, Credits: 40, CreatedAt: at, Steps: steps}
 	before = spentNow()
 	if err := s.put(ctx, down); err != nil {
@@ -118,5 +119,91 @@ retarget {"motion_id":"preset:biped:walk","motion_source":"preset","source_model
 	made = len(f.edits)
 	if _, err := edit("golem", walk, false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "no tool") || len(f.edits) != made || spentNow() != before {
 		t.Errorf("no such tool: %v", err)
+	}
+}
+
+// What was made is used again for six days and no longer, and later edits build
+// on the newest of it.
+func TestEditLater(t *testing.T) {
+	ctx := t.Context()
+	s, f, set := newService(t)
+	set.limit = 5000
+	now := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	edit := func(again bool, moves ...string) Model {
+		t.Helper()
+		e := Edit{Rig: "biped"}
+		for _, m := range moves {
+			e.Moves = append(e.Moves, Move{Name: m})
+		}
+		m, err := s.StartEdit(ctx, "p", "s", strings.NewReader("knight"), e, again)
+		if err == nil {
+			reused := m.Reused
+			m, err = s.Wait(ctx, "p", m.ID, 2*time.Second)
+			m.Reused = reused
+		}
+		if err != nil || m.State != Done {
+			t.Fatalf("%+v %v", m, err)
+		}
+		return m
+	}
+	edit(false, "walk")
+	if f.exported != "m of rig-2 [retarget-3]" {
+		t.Fatal(f.exported)
+	}
+	now = now.AddDate(0, 0, 5)
+	if m := edit(false, "walk", "idle"); m.Credits != 10 || f.exported != "m of rig-2 [retarget-3 retarget-4]" {
+		t.Errorf("day 5: %d credits, %s", m.Credits, f.exported)
+	}
+	// Day 7: the skeleton is too old, though it was used two days ago, and also
+	// for the very order of day 5.
+	now = now.AddDate(0, 0, 2)
+	if m := edit(false, "walk", "idle"); m.Reused || m.Credits != 40 || f.exported != "m of rig-6 [retarget-7 retarget-8]" {
+		t.Errorf("day 7: %d credits, %s", m.Credits, f.exported)
+	}
+	// All anew, because the skeleton is bad: what follows is put on the new one.
+	now = now.Add(time.Hour)
+	if m := edit(true); m.Credits != 20 || f.exported != "m of rig-10 <nil>" {
+		t.Errorf("anew: %d credits, %s", m.Credits, f.exported)
+	}
+	now = now.Add(time.Hour)
+	if m := edit(false, "walk"); m.Credits != 10 || f.exported != "m of rig-10 [retarget-11]" {
+		t.Errorf("after the new one: %d credits, %s", m.Credits, f.exported)
+	}
+
+	// Two at once share the skeleton that is under way.
+	made := len(f.edits)
+	one, err := s.StartEdit(ctx, "p", "s", strings.NewReader("archer"), Edit{Rig: "biped", Moves: []Move{{Name: "walk"}}}, false)
+	two, err2 := s.StartEdit(ctx, "p", "s", strings.NewReader("archer"), Edit{Rig: "biped", Moves: []Move{{Name: "idle"}}}, false)
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
+	}
+	for _, m := range []Model{one, two} {
+		if m, err := s.Wait(ctx, "p", m.ID, 2*time.Second); err != nil || m.State != Done {
+			t.Errorf("%+v %v", m, err)
+		}
+	}
+	if len(f.edits) != made+4 { // the model, a skeleton, two movements
+		t.Errorf("two at once: %v", f.edits[made:])
+	}
+	// A step that failed is ordered anew, not looked at again.
+	f.breaks = "rig"
+	broken := func() Model {
+		m, err := s.StartEdit(ctx, "p", "s", strings.NewReader("golem"), Edit{Rig: "biped"}, false)
+		if err == nil {
+			m, err = s.Wait(ctx, "p", m.ID, 2*time.Second)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if m := broken(); m.State != Failed {
+		t.Errorf("%+v", m)
+	}
+	f.breaks = ""
+	made = len(f.edits)
+	if m := broken(); m.State != Done || len(f.edits) != made+1 {
+		t.Errorf("%+v, %v", m, f.edits[made:])
 	}
 }
