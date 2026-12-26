@@ -58,3 +58,6 @@ func reprobeSignal(ctx context.Context) <-chan struct{} {
 	}()
 	return out
 }
+
+// unattended is for the installer package of Windows.
+func unattended([]string, func([]string) error) (bool, error) { return false, nil }

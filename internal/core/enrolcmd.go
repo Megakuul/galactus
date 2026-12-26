@@ -32,6 +32,11 @@ type EnrolCommand struct {
 	// It takes PermissionFlags too, but not IsolationFlag: Windows nodes
 	// have no isolation and would refuse every job.
 	Setup string `json:"setup"`
+	// MSI is the same with the installer package, which also asks for NodeURL
+	// and Token when it is opened by hand. Empty until a release carries it
+	// (HelperMSI). It takes no flags.
+	MSI     string `json:"msi,omitempty"`
+	NodeURL string `json:"node_url"`
 	// Install and Script do the same on Linux and macOS, for the user who
 	// runs them: enrol, background service, no sleep, tray icon. Install
 	// needs Nix; Script downloads the program instead, and is empty when the
@@ -47,6 +52,11 @@ type EnrolCommand struct {
 // defaultHelperFlake is where the helper comes from when the configuration
 // names no flake and only a flake will do.
 const defaultHelperFlake = "github:megakuul/galactus"
+
+// HelperMSI is the installer package for Windows in the rolling release of the
+// helper. It is published only after it was tried (node-release.yml), so there
+// may be none yet.
+const HelperMSI = "https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.msi"
 
 // NewEnrolCommand builds the commands for a helper run from flake
 // (`nix run <flake>#galactus-node`), or, when that is empty, for one that is
@@ -74,6 +84,8 @@ func NewEnrolCommand(flake, nodeURL, token string) EnrolCommand {
 		Run:             helper + " run",
 		Service:         helper + " service install",
 		Setup:           `.\galactus-node-windows-amd64.exe setup` + where,
+		MSI:             `msiexec /i galactus-node-windows-amd64.msi URL=` + nodeURL + " TOKEN=" + token,
+		NodeURL:         nodeURL,
 		Install:         helper + " setup" + where,
 		Script:          script,
 		Machine:         "nix run " + flake + "#install-fleet-machine -- root@ADDRESS --ssh-key ~/.ssh/id_ed25519" + where,

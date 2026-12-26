@@ -20,6 +20,10 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	if os.Getenv("GALACTUS_TEST_SLEEP") != "" {
+		time.Sleep(5 * time.Minute)
+		return
+	}
 	// A binary built elsewhere, to test exactly what will be handed out.
 	if binary = os.Getenv("GALACTUS_NODE_BINARY"); binary != "" {
 		os.Exit(m.Run())
@@ -189,10 +193,21 @@ func TestEnrolRunShutdown(t *testing.T) {
 	}
 
 	// A long job, then the user stops the helper.
+	// The job is this test, which only sleeps: macOS hides the environment of
+	// its own programs, by which a helper knows the jobs of an earlier one.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(t.TempDir(), "pid")
 	c.Send(proto.MsgJobStart, "long", proto.JobSpec{JobID: "long", WorkspaceID: "ws", Toolchain: proto.ToolchainNone,
-		Argv: []string{"sh", "-c", "echo $$ > " + marker + "; echo up; sleep 300"}})
+		Argv: []string{"sh", "-c", "echo $$ > " + marker + `; echo up; GALACTUS_TEST_SLEEP=1 exec "` + self + `"`}})
 	c.Next(t, 30*time.Second, "job output", func(e proto.Envelope) bool { return e.Type == proto.MsgJobOutput && e.ID == "long" })
+	// Looking at the node, or starting a helper that is refused, leaves the
+	// job alone: it still ends by the signal below.
+	for _, args := range [][]string{{"status", "--mode", "native"}, {"probe", "--mode", "native"}, {"run", "--mode", "native"}} {
+		run(t, append(args, "--state-dir", state)...)
+	}
 	cmd.Process.Signal(syscall.SIGTERM)
 	r := c.Job(t, "long", 30*time.Second)
 	if r.Exit.Reason != "shutdown" || r.Exit.Error != "" {
@@ -209,7 +224,7 @@ func TestEnrolRunShutdown(t *testing.T) {
 	pid, _ := os.ReadFile(marker)
 	if p := strings.TrimSpace(string(pid)); p != "" {
 		if _, err := os.Stat("/proc/" + p); err == nil && runtime.GOOS == "linux" {
-			if b, _ := os.ReadFile("/proc/" + p + "/cmdline"); strings.Contains(string(b), "sleep 300") {
+			if b, _ := os.ReadFile("/proc/" + p + "/cmdline"); strings.Contains(string(b), self) {
 				t.Errorf("the job's process %s survived the helper", p)
 			}
 		}

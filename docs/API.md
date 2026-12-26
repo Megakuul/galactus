@@ -1089,6 +1089,8 @@ version. The other fields are additive and let a client offer variants:
 | `run` | `<helper> run`: what follows `enrol &&` to stay in the foreground |
 | `service` | `<helper> service install`: what follows `enrol &&` to install the background service |
 | `setup` | the whole command for a Windows server: `.\galactus-node-windows-amd64.exe setup --url <node_url> --token <token>`; `permission_flags` may be appended, `isolation_flag` should not (Windows has no containers) |
+| `msi` | the same with the installer package: `msiexec /i galactus-node-windows-amd64.msi URL=<node_url> TOKEN=<token>`; takes no flags. Omitted until a release of the helper carries the package |
+| `node_url` | the address the node connects to; with `token`, what the package asks for when it is opened by hand |
 | `install` | the same for Linux and macOS with Nix: `<helper> setup --url <node_url> --token <token>`; enrols, installs the background service, keeps the machine awake and shows the tray icon. Both kinds of flags may be appended |
 | `script` | the same without Nix: `curl ... packaging/get.sh \| sh -s -- --url <node_url> --token <token>`; omitted when `node_helper_flake` is not on GitHub |
 | `machine` | `nix run <flake>#install-fleet-machine -- root@ADDRESS --ssh-key ~/.ssh/id_ed25519 --url <node_url> --token <token>`: replaces the system of the machine at ADDRESS with a NixOS node (docs/machines.md). Takes no flags |

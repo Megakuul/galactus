@@ -124,6 +124,11 @@ func installTray(e *svcEnv) error {
 	}
 	// Through Explorer, so that it runs as the person at the desktop and not
 	// with this program's administrator rights.
+	// The system, for which the installer package runs this, has no desktop; the
+	// package starts the icon itself.
+	if u, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && u.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
+		return nil
+	}
 	if win, err := windows.GetWindowsDirectory(); err == nil {
 		exec.Command(filepath.Join(win, "explorer.exe"), exe).Start()
 	}

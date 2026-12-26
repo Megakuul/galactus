@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +41,7 @@ const (
 	winInstallDir  = "Galactus"
 	winExeName     = "galactus-node.exe"
 	winPowerFile   = "power-before-setup.json"
+	winSetupLog    = "setup.log" // named in packaging/windows/msi.py
 	// Longer than the helper takes at most to stop its jobs and to deliver
 	// their exits.
 	winStopTimeout = 60 * time.Second
@@ -117,7 +119,46 @@ func stdinIsConsole() bool {
 // program was opened from Explorer, and whoever did that wants it installed.
 func startedByDoubleClick() bool { return len(os.Args) < 2 && ownConsole() }
 
+// winUnattended is given by the installer package (packaging/windows/msi.py),
+// which runs this program as the system: nobody sees its window or can answer.
+const winUnattended = "--unattended"
+
+// unattended runs do without that word in args and with everything it prints
+// in a file that is found next to the program, which every user may read.
+func unattended(args []string, do func(args []string) error) (bool, error) {
+	i := slices.Index(args, winUnattended)
+	if i < 0 {
+		return false, nil
+	}
+	dir, err := programDir()
+	if err != nil {
+		return true, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return true, err
+	}
+	f, err := os.Create(filepath.Join(dir, winSetupLog))
+	if err != nil {
+		return true, err
+	}
+	os.Stdout, os.Stderr = f, f
+	os.Stdin, _ = os.Open(os.DevNull)
+	err = do(slices.Delete(slices.Clone(args), i, i+1))
+	if err != nil {
+		fmt.Fprintf(f, "\ngalactus-node: %v\n", err)
+	}
+	f.Close()
+	if err == nil && args[0] == "uninstall" {
+		os.Remove(filepath.Join(dir, winSetupLog))
+		os.Remove(dir) // stays while something is left in it
+	}
+	return true, err
+}
+
 func cmdSetup(args []string) error {
+	if is, err := unattended(args, setup); is {
+		return err
+	}
 	err := setup(args)
 	if !ownConsole() {
 		return err

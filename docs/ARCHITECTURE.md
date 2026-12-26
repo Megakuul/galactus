@@ -82,7 +82,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/runner` | Runs jobs: rootless container or native process, live limits, pause, Nix devShell, workspaces and their disk budget. |
 | `screencast` | Displays for jobs, and live screens with input as a small web page (D161). |
 | `node/screenshot` | Screen capture with whatever the platform offers. |
-| `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
+| `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (D23). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
 | `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D91). |

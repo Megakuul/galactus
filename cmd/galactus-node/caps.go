@@ -17,6 +17,7 @@ import (
 func describe(ctx context.Context, o probe.Options, info runner.Info, mode string, local localConfig) proto.Capabilities {
 	o.Isolation, o.HardLimits = info.Isolation, info.HardLimits
 	c := probe.Collect(ctx, o)
+	c.EndsAtMemoryLimit = info.EndsAtLimit && !info.HardLimits
 	c.IsolationLevel, c.IsolationUnavailable, c.JobsRefused = info.Level, info.Unavailable, info.Refused
 	installed := c.ContainerRT
 	switch {
@@ -28,7 +29,11 @@ func describe(ctx context.Context, o probe.Options, info runner.Info, mode strin
 		c.ContainerRT = ""
 	}
 	var notes []string
-	if !info.HardLimits {
+	switch {
+	case info.HardLimits:
+	case info.EndsAtLimit:
+		notes = append(notes, "this system enforces no limits itself: the helper ends a job that holds more memory than it may, and cores are best effort: jobs are limited by "+info.Limiter)
+	default:
 		notes = append(notes, "core and memory limits are best effort on this node, not enforced by the kernel: jobs are limited by "+info.Limiter)
 	}
 	notes = append(notes, info.Notes...)

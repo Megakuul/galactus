@@ -55,6 +55,12 @@ func collectPlatform(ctx context.Context, o Options, c *proto.Capabilities) {
 		addDisplay(c, d)
 	}
 	c.IsVM = linuxIsVM(ctx, c.CPU.Flags)
+	dmi := func(name string) string { return readTrim("/sys/class/dmi/id/" + name) }
+	setComputer(c, dmi("sys_vendor"), dmi("product_name"), dmi("product_family"), dmi("board_vendor"), dmi("board_name"))
+	// Boards without such firmware have a device tree with their name.
+	if m := strings.Trim(readTrim("/proc/device-tree/model"), "\x00"); c.Maker == "" && strings.HasPrefix(m, "Raspberry Pi ") {
+		setComputer(c, "Raspberry Pi", m, "", "", "")
+	}
 }
 
 func linuxOSVersion() string {

@@ -158,8 +158,9 @@ func (l *jobObjectLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 		return nil, nil, err
 	}
 	c := &jobObjectCtl{job: h, note: ls.note}
+	c.listen()
 	if err := c.setLimits(ls.lim.cores, 0, ls.lim.mem); err != nil {
-		windows.CloseHandle(h)
+		c.close()
 		return nil, nil, err
 	}
 	// Suspended until it is inside the job object, so it cannot start
@@ -170,9 +171,46 @@ func (l *jobObjectLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 
 type jobObjectCtl struct {
 	job  windows.Handle
+	port windows.Handle // where Windows tells about the job, 0 if it does not
+	full uint64         // times it was refused memory at its limit
 	note func(string)
 	mu   sync.Mutex
 	proc windows.Handle
+}
+
+// listen asks Windows to queue what happens to the job. At its memory limit
+// Windows ends nothing, it refuses more memory, and most programs then fail
+// with an error of their own; only the queue tells that this was the reason.
+func (c *jobObjectCtl) listen() {
+	port, err := windows.CreateIoCompletionPort(windows.InvalidHandle, 0, 0, 1)
+	if err != nil {
+		return
+	}
+	assoc := struct{ Key, Port uintptr }{uintptr(c.job), uintptr(port)}
+	if _, err := windows.SetInformationJobObject(c.job, windows.JobObjectAssociateCompletionPortInformation, uintptr(unsafe.Pointer(&assoc)), uint32(unsafe.Sizeof(assoc))); err != nil {
+		windows.CloseHandle(port)
+		return
+	}
+	c.port = port
+}
+
+// refused counts the queued messages about the memory limit.
+func (c *jobObjectCtl) refused() uint64 {
+	const jobMemoryLimit = 10 // JOB_OBJECT_MSG_JOB_MEMORY_LIMIT
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for c.port != 0 {
+		var message uint32
+		var key uintptr
+		var pid *windows.Overlapped // not a pointer here, a process ID
+		if err := windows.GetQueuedCompletionStatus(c.port, &message, &key, &pid, 0); err != nil {
+			break
+		}
+		if message == jobMemoryLimit {
+			c.full++
+		}
+	}
+	return c.full
 }
 
 func (c *jobObjectCtl) started(pid int) {
@@ -283,6 +321,7 @@ func (c *jobObjectCtl) stats() (usage, bool) {
 	if err := windows.QueryInformationJobObject(c.job, int32(jobObjectExtendedLimitInfo), uintptr(unsafe.Pointer(&ext)), uint32(unsafe.Sizeof(ext)), nil); err == nil {
 		u.memPeak = uint64(ext.PeakJobMemoryUsed)
 	}
+	u.oomKills = c.refused()
 	for _, pid := range c.pids() {
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 		if err != nil {
@@ -343,9 +382,16 @@ func (c *jobObjectCtl) close() {
 		windows.CloseHandle(c.proc)
 		c.proc = 0
 	}
+	if c.port != 0 {
+		windows.CloseHandle(c.port)
+		c.port = 0
+	}
 	if c.job != 0 {
 		// KILL_ON_JOB_CLOSE ends whatever is left.
 		windows.CloseHandle(c.job)
 		c.job = 0
 	}
 }
+
+// endLeftovers: a job object ends with the helper, and all in it.
+func endLeftovers(string, func(string, ...any)) {}

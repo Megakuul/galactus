@@ -3,11 +3,10 @@
 // .vsconfig (Visual Studio's own component list) gets Scoop, the listed
 // buckets and the listed apps before its job starts.
 //
-// NOTHING IN THIS PACKAGE HAS RUN ON WINDOWS. It was written from Scoop's
-// sources and Microsoft's documentation and is tested on Linux against a fake
-// command runner and a fake file system. Every statement about how Scoop,
-// PowerShell or vswhere behave is therefore a reading of documentation, not
-// an observation; the places where that reading is uncertain say so.
+// The Scoop half ran on Windows 11 on 2026-12-26 (docs/VERIFIED.md): a machine
+// without Scoop got it, an app and a pinned app. vswhere and installed Build
+// Tools have not been seen: what is said about them is read in Microsoft's
+// documentation. The tests use a fake command runner and a fake file system.
 //
 // The package is pure logic around an injected command runner, so it compiles
 // and is tested on every OS. Paths that only exist on Windows (the Scoop
@@ -443,7 +442,26 @@ func (e *ensurer) ensureScoop(ctx context.Context) error {
 		}
 	}
 
-	if len(missingBuckets) > 0 && !e.gitPresent() {
+	// The installer unpacks the main bucket from an archive when there is no
+	// git. An older version of an app is found in the bucket's history only,
+	// so a pin needs git and a bucket cloned with it. Without them Scoop makes
+	// a manifest up from the current one and downloads it for every processor
+	// to learn its checksums, which failed for the first app it was tried with.
+	pinned := slices.ContainsFunc(missingApps, func(a app) bool { return a.version != "" && !strings.EqualFold(a.name, "git") })
+	noHistory := pinned && !e.exists(winJoin(e.root, "buckets", "main", ".git"))
+	needsGit := (len(missingBuckets) > 0 || noHistory) && !e.gitPresent()
+	if (needsGit || len(missingApps) > 0) && e.serviceAccount() && !e.exists(winJoin(e.root, "apps", "lessmsi", "current")) {
+		// Windows Installer refuses the account of a service (error 1601), and
+		// with it fails every app that comes as an .msi, 7-Zip and so git
+		// among them. lessmsi unpacks those itself.
+		if err := e.installApp(ctx, app{name: "lessmsi", source: "main"}, "to unpack .msi files, for which Windows does not let a service use its installer"); err != nil {
+			return err
+		}
+		if err := e.scoop(ctx, "telling Scoop to use lessmsi", "config", "use_lessmsi", "true"); err != nil {
+			return err
+		}
+	}
+	if needsGit {
 		// `scoop bucket add` clones with git and refuses without it ("Git
 		// is required for buckets. Run 'scoop install git' and try again.",
 		// lib/buckets.ps1). If the project lists git itself, that entry
@@ -456,7 +474,14 @@ func (e *ensurer) ensureScoop(ctx context.Context) error {
 				break
 			}
 		}
-		if err := e.installApp(ctx, git, "git is needed to add buckets"); err != nil {
+		if err := e.installApp(ctx, git, "git is needed for buckets and pinned versions"); err != nil {
+			return err
+		}
+	}
+	if noHistory {
+		// Replaces a main bucket from an archive with a clone.
+		e.o.Note("Fetching the history of Scoop's main bucket, to find pinned versions in it. This is done once.")
+		if err := e.scoop(ctx, "updating Scoop", "update"); err != nil {
 			return err
 		}
 	}
@@ -519,6 +544,12 @@ func (e *ensurer) appPresent(a app, note bool) bool {
 		e.o.Note(fmt.Sprintf("%s is installed in another version than the pinned %s; leaving it as it is, because the Scoop installation is shared with other workspaces.", a.name, a.version))
 	}
 	return true
+}
+
+// serviceAccount: the helper runs as a service (`galactus-node setup`) and not
+// as a person. The profiles of such accounts are kept in one place.
+func (e *ensurer) serviceAccount() bool {
+	return strings.Contains(strings.ToLower(e.env.get("USERPROFILE")), `\serviceprofiles\`)
 }
 
 func (e *ensurer) gitPresent() bool {

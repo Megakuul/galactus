@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -26,8 +27,15 @@ func lookPathIn(name, dir string, env map[string]string) (string, error) {
 			if !filepath.IsAbs(d) {
 				d = filepath.Join(dir, d)
 			}
+			if runtime.GOOS == "windows" {
+				// Knows which endings make a program there: cmd is cmd.exe.
+				if cand, err := exec.LookPath(filepath.Join(d, name)); err == nil {
+					return cand, nil
+				}
+				continue
+			}
 			cand := filepath.Join(d, name)
-			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && (fi.Mode()&0o111 != 0 || os.PathSeparator == '\\') {
+			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
 				return cand, nil
 			}
 		}

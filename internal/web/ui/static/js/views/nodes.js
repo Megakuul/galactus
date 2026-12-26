@@ -16,7 +16,7 @@ import {
 import { liveLog } from '../ui/content.js';
 import { installList, openMachineInstall } from './machine.js';
 import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
-import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
+import { chipMark, nodeNameProblem, osMark, makerMark, computerName, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { SCREEN_PORT, liveScreen } from '../lib/preview.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
@@ -60,6 +60,8 @@ const kindIcon = (n) => icon(nodeIcon(n), { cls: 'node-kind', label: KIND_NAME[n
 
 /** The mark if there is one, else the plain icon. */
 const markOr = (mark, ic) => (mark ? vendorMark(mark) : icon(ic));
+/** Who made the computer, for beside the kind of machine; not said twice where that is who made its system too. */
+const makerIcon = (n) => { const m = makerMark(capsOf(n)); return m && m !== osMark(capsOf(n)) ? vendorMark(m, computerName(capsOf(n))) : null; };
 /** What stands for a node: the mark of its system, else the kind of machine. */
 const nodeGlyph = (n) => markOr(osMark(capsOf(n)), nodeIcon(n));
 
@@ -248,8 +250,8 @@ function nodeCard(spark, n) {
     part('name', node.name, () => { name.textContent = node.name; });
     part('glyph', osMark(c) + nodeIcon(node), () => fill(glyph, nodeGlyph(node)));
     part('state', st.key, () => fill(state, pill(st.text, st.tone)));
-    part('sub', [nodeIcon(node), c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
-      osMark(c) ? kindIcon(node) : null,
+    part('sub', [nodeIcon(node), c.maker, c.model, c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
+      osMark(c) ? kindIcon(node) : null, makerIcon(node),
       node.online ? null : [timeEl(node.last_seen, { prefix: 'last seen ' }), ' · '],
       [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')));
     cpu.textContent = node.online ? fmtPercent(l.cpu_percent) : '–';
@@ -420,7 +422,7 @@ function overview(s) {
       else if (iso.refusal(n)) cares.push({ key: `${n.id}/refuses`, node: n, icon: 'alert', text: `No jobs start here: ${iso.refusal(n)}` });
       else if (shortOf(n)) cares.push({ key: `${n.id}/short/${shortOf(n)}`, node: n, icon: 'database', text: shortCare(shortOf(n)) });
       if (n.online && loadOf(n).on_battery) cares.push({ key: `${n.id}/battery`, node: n, icon: 'battery', text: 'Running on battery' });
-      if (n.online && !capsOf(n).hard_limits) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
+      if (n.online && !capsOf(n).hard_limits && !capsOf(n).ends_at_memory_limit) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
       const update = n.online && updateCare(n);
       if (update) cares.push({ key: `${n.id}/${update.key}`, node: n, icon: 'info', text: update.text });
     }
@@ -473,7 +475,7 @@ function detailHead(n) {
     const c = capsOf(node);
     const l = loadOf(node);
     const whose = ownerTag('node', node.id);
-    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, shortOf(node), l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, shortOf(node), l.on_battery, c.is_vm, c.maker, c.model, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
     if (next === sig) return;
     sig = next;
     const warn = iso.isolationWarning(node);
@@ -490,6 +492,7 @@ function detailHead(n) {
       warn ? tag(warn.text, { tone: 'warning', icon: 'alert', title: warn.title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(meta,
+      computerName(c) ? item('Computer', [makerIcon(node), computerName(c)]) : null,
       item('System', [osMark(c) ? kindIcon(node) : null, [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')]),
       item('Kernel', c.kernel || 'unknown'),
       item('Helper', node.helper_version ? `galactus-node ${node.helper_version}` : 'unknown'),
@@ -679,14 +682,17 @@ function limitsSection(s, n) {
   const kept = h('p', { class: 'small muted' }, `${fmtCores(keep.cores)} ${keep.cores === 1 ? 'core' : 'cores'} and ${gib(keep.memory)} GiB always stay with the machine, so that it keeps running at the highest setting. If its memory runs out all the same, it gets no new jobs, and then the job that holds the most is ended.`);
   kept.hidden = !known;
   const advisory = note('Limits are advisory on this machine. It has no way to enforce them, so jobs are scheduled within them but a job can use more than it was given.', { tone: 'warning', icon: 'alert' });
+  const ends = note('This system does not enforce limits itself. The helper ends a job that holds more memory than it was given, so that it cannot slow the machine down; cores are shared out but not enforced.');
   const unknown = note('This node has not reported its hardware yet, so there is nothing to divide. The controls unlock when it connects.');
   unknown.hidden = known;
 
   const sec = section('Limits', { actions: status });
-  sec.append(box, kept, error, advisory, unknown);
+  sec.append(box, kept, error, advisory, ends, unknown);
   sec.update = (next) => {
     node = next;
-    advisory.hidden = !!capsOf(node).hard_limits || !known;
+    const c = capsOf(node);
+    advisory.hidden = !!c.hard_limits || !!c.ends_at_memory_limit || !known;
+    ends.hidden = !!c.hard_limits || !c.ends_at_memory_limit || !known;
     if (!dirty && !holding && !inflight) fromServer(); else describe();
   };
   sec.update(n);
@@ -846,13 +852,14 @@ function capabilities(n) {
       ])),
       gpuCards.length ? gpuCards : capCard('Graphics', 'gpu', h('p', { class: 'small muted' }, 'No GPU. Jobs that need one are placed on another node.')),
       capCard('System', markOr(osMark(c), 'settings'), kv([
+        ['Computer', computerName(c) || null],
         ['OS', [osName(n), c.os_version].filter(Boolean).join(' · ')],
         ['Kernel', c.kernel ? mono(c.kernel) : null],
         ['Architecture', c.arch ? mono(c.arch) : null],
         ['Hostname', c.hostname ? mono(c.hostname) : null],
         ['Isolation', iso.current(n)],
         ['Containers', yesNo(!!c.container_rt, (iso.runtime(n) || {}).text)],
-        ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
+        ['Hard limits', c.ends_at_memory_limit && !c.hard_limits ? 'Memory only: a job above its limit is ended' : yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
         ['KVM', yesNo(!!c.kvm, c.kvm_jobs ? 'Usable' : 'Only once the helper is updated')],
         ['Nix', yesNo(!!c.nix, c.nix)],
@@ -1174,7 +1181,7 @@ export function openEnrol() {
       const line = (then) => `${[res.enrol, ...(res.permission_flags || []), isolationFlag()].filter(Boolean).join(' ')} && ${then}`;
       const variant = (title, hint) => {
         const cmd = h('div');
-        const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, h('span', { class: 'field-hint' }, hint));
+        const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, hint ? h('span', { class: 'field-hint' }, hint) : null);
         el.show = (text) => fill(cmd, copyField(text, { wrap: true, label: `Copy command: ${title}` }));
         return el;
       };
@@ -1214,6 +1221,9 @@ export function openEnrol() {
       ], strictCard);
       way('windows', 'Windows', [
         [() => res.setup && words(res.setup, res.permission_flags), 'In PowerShell, next to the downloaded program', ['Download ', h('a', { href: 'https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.exe', rel: 'noreferrer' }, 'galactus-node-windows-amd64.exe'), '. It installs a service that starts at boot and a tray icon, and switches off sleep, hibernation and the action on closing the lid. Windows asks for administrator rights.']],
+        [() => res.msi, 'Or with an installer package (.msi)', ['Download ', h('a', { href: 'https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.msi', rel: 'noreferrer' }, 'galactus-node-windows-amd64.msi'), ' and run this next to it, or open it and enter the two values below. It does the same as the program above.']],
+        [() => res.msi && res.node_url, 'Node URL'],
+        [() => res.msi && res.token, 'Token'],
       ]);
       way('machine', 'Whole machine', [
         [() => res.machine, 'From any computer with Nix', 'Erases the machine at ADDRESS and installs a minimal NixOS that is only a node: jobs in containers, no sleep, and it updates itself with every new version of Galactus. It must be reachable as root over SSH, for example in a rescue system. The key is the one that logs in, now and afterwards. It asks before it erases anything.'],

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -222,6 +223,35 @@ func TestIdeaStart(t *testing.T) {
 		t.Fatalf("calls:\n%s", e.rec.all())
 	}
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/move", `{}`), 400)
+}
+
+// The installer is offered once a release has it, and not before.
+func TestEnrolTokenMSI(t *testing.T) {
+	e := newEnv(t).login()
+	code := http.StatusNotFound
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(code) }))
+	defer gh.Close()
+	e.srv.msi.url = gh.URL
+	ask := func() (out core.EnrolCommand) {
+		body := wantStatus(t, e.do("POST", "/api/v1/nodes/enrol-token", ""), 200)
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := ask(); out.MSI != "" || out.NodeURL != "https://nodes.example:8421" {
+		t.Errorf("before the release: %q, %q", out.MSI, out.NodeURL)
+	}
+	code = http.StatusOK
+	e.srv.msi.asked = time.Time{}
+	out := ask()
+	if want := "msiexec /i galactus-node-windows-amd64.msi URL=https://nodes.example:8421 TOKEN=" + out.Token; out.MSI != want {
+		t.Errorf("%q, want %q", out.MSI, want)
+	}
+	gh.Close() // GitHub is away: known is known
+	if ask().MSI == "" {
+		t.Error("forgotten")
+	}
 }
 
 func TestEnrolTokenCommand(t *testing.T) {

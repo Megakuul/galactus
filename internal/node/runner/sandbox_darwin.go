@@ -56,7 +56,7 @@ func detectSandbox(cfg *Config, notes []string) (launcher, error) {
 }
 
 func (l *sandboxLauncher) info() Info {
-	return Info{Isolation: IsolatedSandbox, Limiter: "soft (duty-cycle CPU throttling, memory reported only)", Notes: l.notes}
+	return Info{Isolation: IsolatedSandbox, EndsAtLimit: softEnforces, Limiter: softLimiter, Notes: l.notes}
 }
 
 func (l *sandboxLauncher) rusage() bool { return true }
@@ -78,13 +78,13 @@ func (l *sandboxLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	return cmd, newSoftCtl(ls.lim.cores, ls.lim.mem, ls.note), nil
+	return cmd, newSoftCtl(ls.lim.cores, ls.lim.mem, ls.runDir, ls.note), nil
 }
 
 // environment is that of a container: the helper's own may hold secrets, and
 // its HOME is out of reach.
 func (l *sandboxLauncher) environment(ls launchSpec) map[string]string {
-	env := map[string]string{"HOME": ls.home, "TMPDIR": filepath.Join(ls.runDir, "tmp") + "/", "SHELL": "/bin/sh"}
+	env := map[string]string{"HOME": ls.home, "TMPDIR": filepath.Join(ls.runDir, "tmp") + "/", "SHELL": "/bin/sh", jobDirVar: ls.runDir}
 	for _, k := range []string{"USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "NIX_PATH", "DEVELOPER_DIR", "SDKROOT", "__CF_USER_TEXT_ENCODING",
 		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
 		if v := os.Getenv(k); v != "" {

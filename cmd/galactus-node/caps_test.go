@@ -90,6 +90,11 @@ func TestDescribeNotes(t *testing.T) {
 	if len(c.Notes) < 3 || !strings.Contains(c.Notes[0], "best effort") || !strings.Contains(c.Notes[0], "duty-cycle") || !strings.Contains(c.Notes[2], "delegated") {
 		t.Fatalf("notes: %q", c.Notes)
 	}
+	ends := soft
+	ends.EndsAtLimit = true
+	if c := describe(ctx, probe.Options{WorkDir: t.TempDir()}, ends, "", localConfig{}); !c.EndsAtMemoryLimit || c.HardLimits || !strings.Contains(c.Notes[0], "ends a job that holds more memory") {
+		t.Fatalf("a helper that ends jobs at their memory limit: %+v", c)
+	}
 	hard := runner.Info{Isolation: "container", HardLimits: true, ContainerRT: "podman 5.4.0", Limiter: "rootless podman (cgroup v2)"}
 	c = describe(ctx, probe.Options{WorkDir: t.TempDir()}, hard, "", localConfig{AllowScreenshots: true, AllowLocalTunnels: true, AllowDisplay: true, MaxCores: 4})
 	if all := strings.Join(c.Notes, "\n"); c.Screenshots != "on" || !strings.Contains(all, "allows tunnels to its own localhost") || !strings.Contains(all, "real display session") || !strings.Contains(all, "cores 4.00") {

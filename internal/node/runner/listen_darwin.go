@@ -42,28 +42,3 @@ func jobListens(pids []int, port int) (bool, error) {
 	}
 	return false, nil
 }
-
-func groupPids(leader int) []int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,sess=").Output()
-	if err != nil {
-		return nil
-	}
-	var rows []procRow
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		var r procRow
-		r.pid, _ = strconv.Atoi(f[0])
-		r.ppid, _ = strconv.Atoi(f[1])
-		r.pgid, _ = strconv.Atoi(f[2])
-		if len(f) > 3 {
-			r.sid, _ = strconv.Atoi(f[3])
-		}
-		rows = append(rows, r)
-	}
-	return treeOf(leader, rows)
-}
