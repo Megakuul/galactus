@@ -245,6 +245,24 @@ func allLimited(as []core.Account, kind core.AgentKind, now time.Time) (first co
 	return first, first.ID != "" && other
 }
 
+// picturesLimited is what goes back when every account of the kind turns out to
+// be at its usage limit and another kind could make the pictures. It reads the
+// accounts anew: a start and a run find out about limits.
+func (ss *session) picturesLimited(ctx context.Context, kind core.AgentKind) (wire.DelegateResult, bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	as, err := ss.pictureAccounts(ctx)
+	if err != nil {
+		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
+		return wire.DelegateResult{}, false
+	}
+	a, ok := allLimited(as, kind, time.Now())
+	if !ok {
+		return wire.DelegateResult{}, false
+	}
+	return wire.DelegateResult{Agent: string(kind), Account: accountLabel(as, a.ID), Refused: ss.pictureRefusal(ctx, a, "")}, true
+}
+
 // askedPictures is the last question of this session about one of the
 // accounts that make no pictures now, and that account.
 func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as []core.Account) (last core.Question, about core.Account, err error) {

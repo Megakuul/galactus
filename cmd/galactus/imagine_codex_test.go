@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,28 @@ func TestImagineWithCodex(t *testing.T) {
 	s.paint = paint("e")
 	if code, _, errOut := h.run(t, "imagine", "--resume", "e", "--question", qs[0].ID); code != 0 || last().AccountID != "o" {
 		t.Fatalf("limited, picked: exit %d with %+v: %s", code, last(), errOut)
+	}
+	h.inbox.Answer(context.Background(), qs[0].ID, wire.PicturesWithout)
+	// The limit is found out by the start, or while the pictures are made.
+	reach := func() {
+		pool.mu.Lock()
+		defer pool.mu.Unlock()
+		pool.as[0].Usage = core.Usage{LimitedUntil: limit}
+	}
+	for i, c := range []func(){
+		func() { s.fresh = reach },
+		func() { s.limited, s.paint = true, func(string) string { reach(); return "" } },
+	} {
+		limit = limit.Add(time.Hour) // another limit is another question
+		pool.as[0].Usage = core.Usage{}
+		c()
+		code, _, errOut := h.run(t, "imagine", "-n", "1", "--out", fmt.Sprintf("late%d", i), "a tank")
+		qs, _ := h.inbox.Open(context.Background(), "p1")
+		if code != wire.ExitNotAnswered || len(qs) != 1 || !slices.Contains(qs[0].Options, "Main (Codex)") {
+			t.Fatalf("limit found late (%d): exit %d, questions %+v: %s", i, code, qs, errOut)
+		}
+		h.inbox.Answer(context.Background(), qs[0].ID, wire.PicturesWithout)
+		s.fresh, s.limited = nil, false
 	}
 	// With no other account it is only said when pictures are possible again.
 	pool.as[1].Usage = core.Usage{LimitedUntil: limit}

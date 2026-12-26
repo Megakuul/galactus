@@ -140,11 +140,16 @@ type studio struct {
 	starts   []core.StartSession
 	paint    func(account string) (says string)
 	says     string
-	hangs    bool // the turn never ends
+	hangs    bool   // the turn never ends
+	fresh    func() // the start reads the usage anew
+	limited  bool   // the turn ends at a usage limit
 }
 
 func (s *studio) StartDelegate(_ context.Context, _ string, in core.StartSession) (core.Session, error) {
 	s.starts = append(s.starts, in)
+	if s.fresh != nil {
+		s.fresh()
+	}
 	as, _ := s.accounts.List(context.Background())
 	a := as[0]
 	for _, x := range as {
@@ -171,6 +176,9 @@ func (s *studio) Events(_ context.Context, _ string, after int64, _ int) ([]core
 		{Seq: 1, Kind: core.EventState, Data: json.RawMessage(`{"state":"running"}`)},
 		{Seq: 2, Kind: core.EventAssistant, Data: text},
 		{Seq: 3, Kind: core.EventState, Data: json.RawMessage(`{"state":"idle"}`)},
+	}
+	if s.limited {
+		evs[2].Data = json.RawMessage(`{"state":"limited"}`)
 	}
 	if s.hangs {
 		evs = evs[:2]
