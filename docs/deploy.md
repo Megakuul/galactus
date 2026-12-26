@@ -454,12 +454,12 @@ nix.settings.system-features = lib.mkForce [ "benchmark" "big-parallel" ]; # no 
 ```
 
 **Screenshots (off by default).** A node only lets the control plane and
-agents capture its real screen (screenshots and live screen streaming for
-GUI tests, R9.3) when its owner allows it locally: `allowScreenshots = true`
+agents capture its real screen when its owner allows it locally: `allowScreenshots = true`
 on NixOS, `galactus-node run --allow-screenshots` everywhere else (add it to
 the service, launch agent or scheduled task below). Leave it off on a
-machine someone works at. **(not run: the flag is being added to the
-helper)**
+machine someone works at. Watching it live is
+`liveScreen = "view"` (or `"control"`), `galactus-node config --live-screen=view`
+elsewhere. Programs with a window need neither on Linux (D161).
 
 **Windows VM (optional, experimental).** `windowsVm.enable` puts QEMU/KVM,
 UEFI firmware with secure boot keys, swtpm and the virtio drivers on the

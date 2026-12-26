@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -28,6 +29,9 @@ type localConfig struct {
 	AllowLocalTunnels bool `json:"allow_local_tunnels"`
 	// AllowDisplay: container jobs may be given the real display session.
 	AllowDisplay bool `json:"allow_display"`
+	// LiveScreen: the real display may be watched live, or operated too.
+	// Whoever allowed screenshots did not allow this.
+	LiveScreen proto.LiveScreen `json:"live_screen,omitempty"`
 	// MaxCores and MaxMemoryBytes cap the limits the control plane can set.
 	MaxCores       float64 `json:"max_cores,omitempty"`
 	MaxMemoryBytes uint64  `json:"max_memory_bytes,omitempty"`
@@ -68,6 +72,9 @@ func loadConfig(stateDir string) (localConfig, error) {
 	if c.MaxCores < 0 {
 		return localConfig{}, fmt.Errorf("%s: max_cores is negative", filepath.Join(stateDir, configFile))
 	}
+	if c.LiveScreen, err = proto.ParseLiveScreen(string(c.LiveScreen)); err != nil {
+		return localConfig{}, fmt.Errorf("%s: %w", filepath.Join(stateDir, configFile), err)
+	}
 	level, err := proto.ParseIsolation(string(c.Isolation))
 	if err != nil {
 		return localConfig{}, fmt.Errorf("%s: %w", filepath.Join(stateDir, configFile), err)
@@ -104,6 +111,7 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 	shots := fs.Bool("allow-screenshots", false, "let the control plane take screenshots of this machine's real display (stored; =false revokes)")
 	tunnels := fs.Bool("allow-local-tunnels", false, "let the control plane open tunnels to this machine's own localhost ports, not only into jobs (stored; =false revokes)")
 	display := fs.Bool("allow-display", false, "let container jobs use this machine's real display session; they can see and control it (stored; =false revokes)")
+	live := fs.String("live-screen", "off", "what the users of the control plane who manage this machine may do with its real display, live: "+liveScreenChoices()+" (stored)")
 	cores := fs.Float64("max-cores", 0, "most cores the control plane can grant jobs, whatever limits it sends (stored; 0: no local cap)")
 	mem := fs.String("max-memory", "", "most memory the control plane can grant jobs, e.g. 8GiB (stored; 0: no local cap)")
 	isolation := fs.String("isolation", "", isolationHelp())
@@ -124,6 +132,17 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 				c.AllowLocalTunnels = *tunnels
 			case "allow-display":
 				c.AllowDisplay = *display
+			case "live-screen":
+				l, perr := proto.ParseLiveScreen(*live)
+				if perr != nil {
+					err = perr
+					return
+				}
+				if l.On(runtime.GOOS) != l {
+					err = fmt.Errorf("--live-screen=%s: a screen cannot be operated from afar on this system yet; --live-screen=view shows it", l)
+					return
+				}
+				c.LiveScreen = l
 			case "max-cores":
 				if *cores < 0 {
 					err = errors.New("--max-cores is negative")
@@ -192,7 +211,7 @@ func (c localConfig) policy() runner.Policy {
 func (c localConfig) report() *proto.OwnerSettings {
 	return &proto.OwnerSettings{
 		AllowScreenshots: c.AllowScreenshots, AllowLocalTunnels: c.AllowLocalTunnels, AllowDisplay: c.AllowDisplay,
-		Isolation: c.Isolation.Norm(), RequireIsolation: c.RequireIsolation, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes,
+		LiveScreen: cmp.Or(c.LiveScreen, proto.LiveScreenOff).On(runtime.GOOS), Isolation: c.Isolation.Norm(), RequireIsolation: c.RequireIsolation, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes,
 	}
 }
 
@@ -238,6 +257,7 @@ func (c localConfig) lines() []string {
 	out := []string{
 		fmt.Sprintf("screenshots:     %s (--allow-screenshots)", onOff(c.AllowScreenshots)),
 		fmt.Sprintf("local tunnels:   %s (--allow-local-tunnels)", onOff(c.AllowLocalTunnels)),
+		fmt.Sprintf("live screen:     %s (--live-screen)", cmp.Or(c.LiveScreen, proto.LiveScreenOff)),
 		fmt.Sprintf("real display:    %s for container jobs (--allow-display)", onOff(c.AllowDisplay)),
 	}
 	cores, mem := "none", "none"
@@ -354,4 +374,11 @@ func cmdConfig(args []string) error {
 		fmt.Println("                 `galactus-node status` shows whether that works on this machine; while it does not, every job is refused.")
 	}
 	return nil
+}
+
+func liveScreenChoices() string {
+	if proto.LiveScreenControl.On(runtime.GOOS) != proto.LiveScreenControl {
+		return "off or view; operating it is not possible on this system yet"
+	}
+	return "off, view, or control (watch it, move the pointer and type)"
 }

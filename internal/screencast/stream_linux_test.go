@@ -527,9 +527,9 @@ func TestVirtualDisplayLifecycle(t *testing.T) {
 				t.Fatalf("no DISPLAY: %s", env)
 			}
 			// What a job would be given never points at another display.
-			environ := d.Environ([]string{"DISPLAY=:0", "WAYLAND_DISPLAY=wayland-1", "HOME=/h"})
+			environ := d.Environ([]string{"DISPLAY=:987", "WAYLAND_DISPLAY=wayland-1", "HOME=/h"})
 			for _, kv := range environ {
-				if kv == "DISPLAY=:0" || kv == "WAYLAND_DISPLAY=wayland-1" {
+				if kv == "DISPLAY=:987" || kv == "WAYLAND_DISPLAY=wayland-1" {
 					t.Errorf("Environ kept %s", kv)
 				}
 			}
@@ -717,6 +717,12 @@ func TestDisplayDiesWithHelper(t *testing.T) {
 			if err := cmd.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
+			defer func() {
+				if t.Failed() {
+					t.Logf("left behind: %q", groupMembers(pgid))
+				}
+			}()
+			t.Logf("processes: %q", groupMembers(pgid))
 			waitFor(t, "the display to end after its helper was killed", func() bool { return !groupAlive(pgid) })
 		})
 	}

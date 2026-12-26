@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 func nav(site string) []reqOpt {
@@ -274,5 +278,34 @@ func TestPreviewHostsAreNotServedTheUI(t *testing.T) {
 	// about the Host header.
 	for _, host := range []string{"localhost", "evilpreview.test", "preview.test.evil.example"} {
 		wantStatus(t, e.do("GET", "/", "", func(r *http.Request) { r.Host = host }), 200)
+	}
+}
+
+// TestOwnScreenNeedsTheMachine: a machine's real screen belongs to who
+// manages the machine, whatever project the preview is filed under.
+func TestOwnScreenNeedsTheMachine(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	bob := e.user("Bob", access.RoleMember)
+	give := func(k access.Kind, id string, l access.Level) { e.share(k, id, map[string]access.Level{bob.ID: l}) }
+	own := func(k access.Kind, id string) {
+		t.Helper()
+		if err := e.srv.access.SetOwner(context.Background(), k, id, bob.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own(access.Project, "p1")
+	give(access.Node, "n1", access.Use)
+	s := e.srv
+	level := func(p core.Preview) access.Level { return s.previewLevel(context.Background(), bob, p) }
+	if got := level(core.Preview{ProjectID: "p1", NodeID: "n1", JobID: "j1", Port: proto.ScreenPort}); got != access.Manage {
+		t.Errorf("the display of a job of their project: %v", got)
+	}
+	if got := level(core.Preview{ProjectID: "p1", SessionID: "s1", NodeID: "n1", Port: proto.ScreenPort}); got != access.None {
+		t.Errorf("the real screen of a machine they only use: %v", got)
+	}
+	own(access.Node, "n1")
+	if got := level(core.Preview{ProjectID: "p1", SessionID: "s1", NodeID: "n1", Port: proto.ScreenPort}); got != access.Manage {
+		t.Errorf("the real screen of a machine they manage: %v", got)
 	}
 }

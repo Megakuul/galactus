@@ -52,6 +52,8 @@ type Deps struct {
 	Projects    core.Projects
 	Bus         core.Bus
 	Deployments core.Deployments
+	// Previews backs `galactus screen`, the only links a session can make.
+	Previews core.Previews
 	// Access, when set, shows each session only the nodes and model
 	// accounts that the user it works for may use.
 	Access core.Access
@@ -446,6 +448,8 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathQuestion, ss.handleQuestion)
 	mux.HandleFunc("POST "+wire.PathQuestionImages, ss.handleQuestionImage)
 	mux.HandleFunc("GET "+wire.PathScreenshot, ss.handleScreenshot)
+	mux.HandleFunc("POST "+wire.PathScreens, ss.handleScreenCreate)
+	mux.HandleFunc("DELETE "+wire.PathScreen, ss.handleScreenDelete)
 	mux.HandleFunc("POST "+wire.PathPR, ss.handleShip)
 	mux.HandleFunc("POST "+wire.PathShip, ss.handleShip)
 	mux.HandleFunc("GET "+wire.PathStatus, ss.handleStatus)

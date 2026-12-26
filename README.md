@@ -71,7 +71,9 @@ Experimental, untested, or missing:
   `galactus-winvm`, not by the helper or the UI.
 - **The Discord bot** was tested against a fake Discord API only.
 - The sandbox's egress allowlist is off by default and experimental.
-- Not built: live screen streaming with input, building deployments on a node.
+- Programs with a window can be watched and operated live on Linux only. On
+  macOS and Windows there is just the machine's own screen, without input.
+- Not built: building deployments on a node.
 - No measurement of how many sessions fit on 4 vCPU / 8 GB.
 
 ## Quick start (local, for trying it)

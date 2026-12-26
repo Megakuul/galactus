@@ -333,6 +333,10 @@ as they are.
 
 - **Memory**: the four files as they are on the default branch, so a
   session's updates appear here once its work is delivered.
+  Where some are missing, as in most imported repositories, **Have a session
+  write them** starts one that does so from the code and the documents. It cannot
+  change any other file. The window for a new project offers the same when you
+  enter an existing repository.
 - **Sessions** and **Ideas** (finished sessions and fixed ideas only after
   **Show finished sessions** and **Show fixed ideas**), **Pull requests**,
   **Deployments**.
@@ -452,7 +456,7 @@ inside a session prints this, grouped the same way:
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
 | The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, picture and result side by side (section 6) |
-| Showing results | `screenshot [--node N]`, `artifact PATH`, `artifacts` | screenshots, files for download |
+| Showing results | `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | live screens, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
 | Understanding | `brief [--goal ...]`, `check` | what you really want, with the accounts, machines and clusters it concerns; have the work checked by somebody else |
@@ -1010,8 +1014,8 @@ What happens then:
   a restart (on a Mac: at the next login), or with
   `galactus-node service start`. Windows asks for administrator rights.
 - What the machine allows is written out by `enrol` and shown by
-  `galactus-node config`: screenshots, tunnels to the machine's own ports
-  and its real display are off unless someone at the machine turns them on.
+  `galactus-node config`: screenshots, the live screen, tunnels to the machine's
+  own ports and its real display for jobs are off unless someone at the machine turns them on.
   The node's page shows the same under **What the owner allows**.
 - A node tagged **Not isolated** runs jobs as the user the helper runs as:
   an agent's commands can read and write everything that user can. That is
@@ -1193,8 +1197,29 @@ deployed. Sessions give you the address of the deployed application, which follo
 default branch by itself ([Deploying](#deploying)). For a project that is deployed nowhere
 they show a screenshot or hand over a file. `galactus preview` only says so.
 
+Programs with a window are the exception: a link to watch and operate one live is described
+under [Programs with a window](#programs-with-a-window).
+
 The preview domain of the server is still used for deployed projects in a cluster without a
 domain of its own.
+
+### Programs with a window
+
+A desktop program, a game or anything that draws runs with `galactus run
+--display`, and the session gives you a link: you see it live and use it with
+mouse, keyboard or touch, on the phone too (pinch to zoom, **Keyboard** for typing).
+
+- **On Linux** the program has a display of its own. Nobody's desktop is shown or
+  disturbed, a server without a monitor will do, and nothing has to be allowed. The
+  first time the machine fetches what it needs with Nix, which takes a minute or so.
+- **On macOS and Windows** the program is on the machine's own screen. You can
+  watch that if it is allowed there, but not operate it yet.
+
+**The machine's own screen** is on its page under **Screen > Live screen**. It is off
+until somebody at the machine allows it: `galactus-node config --live-screen=view`,
+or, on Linux, `=control` to operate it too; `=off` ends it at once. Only those who manage the
+machine can open it. On Linux it needs a desktop such as sway or Hyprland, or X11;
+GNOME and KDE on Wayland do not offer it.
 
 ## 10. Artifacts
 

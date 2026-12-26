@@ -155,6 +155,24 @@ in
       '';
     };
 
+    liveScreen = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "off"
+          "view"
+          "control"
+        ]
+      );
+      default = null;
+      description = ''
+        What the people who manage this node in the console may do with its
+        real screen, live: `view` it, or `control` it (pointer and keyboard)
+        too. Null leaves what `galactus-node config --live-screen` stored,
+        which is `off` at first. Displays made for a job are not covered: they
+        show only what that job draws.
+      '';
+    };
+
     keepAwake = mkOption {
       type = types.bool;
       default = false;
@@ -356,6 +374,7 @@ in
             "run"
           ]
           ++ lib.optional cfg.allowScreenshots "--allow-screenshots"
+          ++ lib.optional (cfg.liveScreen != null) "--live-screen=${cfg.liveScreen}"
           ++ cfg.extraArgs
         );
         # Before enrolment (`galactus-node enrol --url ... --token ...`, once,

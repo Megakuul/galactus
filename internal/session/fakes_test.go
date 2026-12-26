@@ -270,7 +270,14 @@ type fakeProjects struct {
 	// tied is the projects' AccountID.
 	tied string
 	// only makes the projects isolated, with these accounts.
-	only []string
+	only   []string
+	memory core.Memory
+}
+
+func (p *fakeProjects) Memory(context.Context, string) (core.Memory, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.memory, nil
 }
 
 func (p *fakeProjects) ReleaseCheckout(_ context.Context, projectID, sessionID string) error {

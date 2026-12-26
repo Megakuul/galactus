@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -764,22 +765,6 @@ func TestOwnerConsent(t *testing.T) {
 	if s := shot("s3"); len(s.PNG) != 0 || s.Error != ScreenshotsOff {
 		t.Fatalf("screenshot after consent was withdrawn: %+v", s)
 	}
-	// The seam for displays the helper creates for a job: such a capture
-	// shows only the job, so the switch does not apply; any other request
-	// still meets it.
-	n.agent.cfg.VirtualScreenshot = func(ctx context.Context, id string) ([]byte, bool, error) {
-		if id == "job-display" {
-			return []byte("\x89PNG\r\n\x1a\nvirtual"), true, nil
-		}
-		return nil, false, nil
-	}
-	if s := shot("job-display"); !bytes.HasSuffix(s.PNG, []byte("virtual")) {
-		t.Fatalf("virtual display capture: %+v", s)
-	}
-	if s := shot("s4"); s.Error != ScreenshotsOff {
-		t.Fatalf("real display after a virtual one: %+v", s)
-	}
-
 	// Tunnels. A service of the machine itself:
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -836,6 +821,23 @@ func TestOwnerConsent(t *testing.T) {
 		t.Fatalf("echo %q", td.Data)
 	}
 	c.Send(proto.MsgTunnelClose, "t-job", proto.TunnelClose{})
+	// Screens are answered by the helper, which asks the owner itself, and
+	// not by whatever listens on that port.
+	if e := open("t-noscreen", proto.TunnelOpen{Port: proto.ScreenPort}); e.Type != proto.MsgTunnelClose {
+		t.Fatalf("a screen from a helper without any: %s", e.Type)
+	}
+	n.agent.cfg.ScreenDial = func(jobID string) (io.ReadWriteCloser, error) {
+		if jobID != "srv" {
+			return nil, errors.New("the owner said no")
+		}
+		return net.Dial("tcp", ln.Addr().String())
+	}
+	if e := open("t-screen", proto.TunnelOpen{JobID: "srv", Port: proto.ScreenPort}); e.Type != proto.MsgTunnelOpened {
+		t.Fatalf("tunnel to a job's screen: %s %s", e.Type, e.Payload)
+	}
+	if e := open("t-ownscreen", proto.TunnelOpen{Port: proto.ScreenPort}); e.Type != proto.MsgTunnelClose || closeError(e) != "the owner said no" {
+		t.Fatalf("refused screen: %s %s", e.Type, e.Payload)
+	}
 	// The owner allows local tunnels: now, and only now, the machine's
 	// service is reachable, and only without naming a job.
 	n.localTunnels.Store(true)

@@ -181,7 +181,7 @@ func (s *server) seed() {
 
 	// ---------------------------------------------------------- previews
 	s.previews["m7q2galactusui4x"] = &core.Preview{ID: "m7q2galactusui4x", ProjectID: "galactus", SessionID: "live", NodeID: "atlas",
-		Port: 8080, URL: "https://m7q2galactusui4x." + previewDomain, CreatedAt: ago(19 * m)}
+		Port: proto.ScreenPort, URL: "https://m7q2galactusui4x." + previewDomain, CreatedAt: ago(19 * m)}
 	s.previews["t1r8grafanahome9"] = &core.Preview{ID: "t1r8grafanahome9", ProjectID: "homelab-infra", SessionID: "running-codex", NodeID: "titan",
 		Port: 3000, URL: "https://t1r8grafanahome9." + previewDomain, CreatedAt: ago(9 * m)}
 
@@ -277,7 +277,7 @@ func (s *server) seedNodes(now time.Time) {
 				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4", "cargo": "1.92.0", "node": "24.21.0", "cmake": "4.1.2", "docker": "", "qemu-system-x86_64": "10.1.0", "xvfb-run": "21.1.18"},
 				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"},
 				// A dedicated build machine: its owner lets the agents see and use its screen.
-				Screenshots: "on", Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, Isolation: proto.IsolationStandard, RequireIsolation: true}},
+				Screenshots: "on", VirtualDisplay: true, LiveScreen: proto.LiveScreenControl, Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, LiveScreen: proto.LiveScreenControl, Isolation: proto.IsolationStandard, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 24, MemoryBytes: 96 * gib},
 			Load: proto.Load{Time: now, CPUPercent: 34, MemoryUsedBytes: 41 * gib, JobCores: 6.5, JobMemoryBytes: 11 * gib, RunningJobs: 2,
 				GPUs: []proto.GPULoad{{UtilPercent: 38, VRAMUsedBytes: 7 * gib}}}},
@@ -294,7 +294,7 @@ func (s *server) seedNodes(now time.Time) {
 					"core and memory limits are best effort (no cgroups on macOS)",
 					"screenshots need the Screen Recording permission for galactus-node, which is not granted"},
 				// A laptop someone works at: nothing extra allowed, but nobody chose to isolate its jobs either.
-				Screenshots: "off", Owner: &proto.OwnerSettings{MaxCores: 8, MaxMemoryBytes: 24 * gib}},
+				Screenshots: "off", LiveScreen: proto.LiveScreenOff, Owner: &proto.OwnerSettings{LiveScreen: proto.LiveScreenOff, MaxCores: 8, MaxMemoryBytes: 24 * gib}},
 			Load: proto.Load{Time: now, CPUPercent: 9, MemoryUsedBytes: 19 * gib, OnBattery: true, GPUs: []proto.GPULoad{{UtilPercent: 2, VRAMUsedBytes: 3 * gib}}}},
 		{ID: "io-win", Online: true, LastSeen: now, EnrolledAt: ago(16 * day), HelperVersion: "0.8.4",
 			Capabilities: proto.Capabilities{Hostname: "IO-WIN", OS: "windows", OSVersion: "Windows 11 24H2", Kernel: "10.0.26100", Arch: "amd64",
@@ -315,8 +315,8 @@ func (s *server) seedNodes(now time.Time) {
 				GPUs:        []proto.GPU{},
 				// No podman there: the helper's own bubblewrap does it.
 				Isolation: "container", HardLimits: true, ContainerRT: "bubblewrap 0.13.1", CgroupV2: true, Nix: "2.31.2",
-				Update:      &proto.HelperUpdate{Mode: proto.UpdateAuto, Available: "0.9.1", Waiting: true},
-				Displays:    []string{},
+				Update:   &proto.HelperUpdate{Mode: proto.UpdateAuto, Available: "0.9.1", Waiting: true},
+				Displays: []string{}, VirtualDisplay: true, LiveScreen: proto.LiveScreenOff,
 				Tools:       map[string]string{"git": "2.51.0", "go": "1.27.4"},
 				Screenshots: "off", Owner: &proto.OwnerSettings{Isolation: proto.IsolationStandard, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 4, MemoryBytes: 7 * gib},

@@ -23,8 +23,8 @@ and why something is as it is to `DECISIONS.md`.
 
 The list with the user's words is in `REQUESTS.md`, "Open".
 
-1. **No live screen (R9.3).** Desktop programs and games cannot be tried from
-   afar. The parts are in `internal/screencast`, unused.
+1. **The live screen works fully on Linux only (R9.3, D161).** Programs on macOS and
+   Windows are on the machine's own screen: view only, and only if its owner allows it.
 2. **Rules for all projects (R5.1)** can only be set in the server's
    configuration and are not set there. An agent checks work before delivery (D134); a command of yours that must pass cannot be set.
 3. **A limit of one model closes the whole account (R2.12)**, and automatic ideas

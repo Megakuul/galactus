@@ -34,7 +34,7 @@ const FILES = [
 // the version last read in this browser is kept and compared.
 const memKey = (pid, file) => `mem.${pid}.${file}`;
 
-function memoryPanel(panel, project, s) {
+function memoryPanel(panel, project, s, ctx) {
   let which = prefs.ui.get('project.memfile', 'status');
   let memory = null;
   let showDiff = false;
@@ -42,11 +42,25 @@ function memoryPanel(panel, project, s) {
   const changedBar = h('div', { class: 'memory-changed', hidden: true });
   const seg = segmented(FILES.map((f) => ({ value: f.id, label: f.label })), which, (v) => { which = v; showDiff = false; prefs.ui.set('project.memfile', v); paint(); }, { label: 'Memory file' });
   const meta = h('div', { class: 'memory-meta small muted' });
-  render(panel, h('div', { class: 'memory-head' }, seg, meta), changedBar, body);
+  // A repository that came from GitHub, or is older than these files.
+  const missingBar = h('div', { class: 'memory-changed memory-missing', hidden: true });
+  const write = button('Have a session write them', { size: 'sm', kind: 'primary', icon: 'agents', onclick: () => busy(write, async () => {
+    const { session, started } = await api.projects.writeMemory(project.id);
+    data.sessions.upsert(session);
+    if (!started) toast('A session is already at it. This is it.');
+    ctx.navigate(`/sessions/${session.id}`);
+  }) });
+  render(panel, h('div', { class: 'memory-head' }, seg, meta), missingBar, changedBar, body);
 
   function paint() {
     if (!memory) return;
     const f = FILES.find((x) => x.id === which);
+    const lacks = FILES.filter((x) => !(memory[x.id] || '').trim());
+    missingBar.hidden = !lacks.length || !mayUse('project', project.id);
+    if (!missingBar.hidden) {
+      render(missingBar, icon('file'), h('span', { class: 'grow' }, h('b', null, `${lacks.map((x) => x.label).join(', ')} ${lacks.length === 1 ? 'is' : 'are'} missing. `),
+        'A session can write what is missing from the code and the documents the project has. It changes no other file.'), write);
+    }
     const text = memory[which] || '';
     const stored = prefs.ui.get(memKey(project.id, which), null);
     render(meta, h('span', { class: 'mono' }, f.file), ' · ', f.hint);
@@ -351,7 +365,7 @@ export function mount(root, params, ctx) {
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
     tabsEl = tabs([
-      { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s) },
+      { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s, ctx) },
       { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
       { id: 'ideas', label: 'Ideas', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },

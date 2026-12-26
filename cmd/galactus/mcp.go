@@ -872,6 +872,7 @@ func callScreenshot(s *mcpServer, ctx context.Context, argv []string, args map[s
 	parser := s.subApp(ctx, io.Discard, &usage)
 	fs := parser.flags("screenshot", screenshotUsage)
 	node := fs.String("node", "", "")
+	job := fs.String("job", "", "")
 	fs.String("o", "", "")
 	if _, _, done := fs.parse(argv, true); done {
 		return usageResult(usage.String())
@@ -880,7 +881,7 @@ func callScreenshot(s *mcpServer, ctx context.Context, argv []string, args map[s
 	if err != nil {
 		return toolError("%v", err)
 	}
-	png, name, err := c.screenshot(ctx, *node)
+	png, name, err := c.screenshot(ctx, *node, *job)
 	if err != nil {
 		code := exitCode(err)
 		return toolError("galactus screenshot failed with exit code %d (%s): %v", code, exitMeaning(code), err)
@@ -918,7 +919,8 @@ var (
 		{name: "gpu_vendor", typ: "string", flag: "gpu-vendor", desc: "GPU vendor: nvidia, amd, intel or apple."},
 		{name: "gpu_api", typ: "array", flag: "gpu-api", desc: "APIs the GPU must support: vulkan, cuda, opencl, opengl, metal, directx."},
 		{name: "min_vram", typ: "string", flag: "min-vram", desc: "Minimum GPU memory, e.g. \"8G\"."},
-		{name: "display", typ: "boolean", flag: "display", desc: "Needs a display server (GUI tests, screenshots)."},
+		{name: "display", typ: "boolean", flag: "display", desc: "Needs a display (GUI programs and tests). On Linux the job gets one of its own; show it with screen, look at it with screenshot."},
+		{name: "real_display", typ: "boolean", flag: "real-display", desc: "Needs the machine's own display instead, which its owner must have allowed."},
 		{name: "kvm", typ: "boolean", flag: "kvm", desc: "Needs /dev/kvm (virtual machines, emulators)."},
 		{name: "cpu_flag", typ: "array", flag: "cpu-flag", desc: "CPU instruction set flags the machine must have, e.g. [\"avx512f\"]."},
 		{name: "cores", typ: "number", flag: "cores", desc: "CPU cores to reserve (default: whatever is free)."},
@@ -1006,9 +1008,19 @@ func mcpTools() []*mcpTool {
 			desc: "Return a question of this session with the user's answer (answered, answer), or answered false while it is open."},
 		{name: "questions", title: "Open questions", cli: "questions", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			desc: "List this session's questions the user has not answered yet."},
-		{name: "screenshot", title: "Screenshot a machine", cli: "screenshot", call: callScreenshot, readOnly: true, skip: sel("o", "the image is returned inline"),
-			params: []mcpParam{{name: "node", typ: "string", flag: "node", desc: "Machine. Default: the only online machine you may capture."}},
-			desc:   "Capture the screen of a machine and return it as an image. Allowed only where the owner enabled screen capture (nodes shows it) and only on machines this session ran a job on; otherwise the error says which rule applies. Ask the user if you need another machine's screen."},
+		{name: "screen", title: "Live screen URL", cli: "screen", fixed: []string{"--json"}, skip: sel("json", skipJSON),
+			params: []mcpParam{
+				{name: "job", typ: "string", flag: "job", desc: "Job started with run display and detach. Default: your only running one with a display."},
+				{name: "node", typ: "string", flag: "node", desc: "Show this machine's own real screen instead. Only where its owner allowed it."},
+				{name: "close", typ: "string", flag: "close", desc: "Remove the live screen with this ID instead."},
+			},
+			desc: "Return a URL where the user watches and operates a program with a window (desktop program, game, graphics) live in the browser or on the phone. Put it in a question or your final message."},
+		{name: "screenshot", title: "Screenshot a job or machine", cli: "screenshot", call: callScreenshot, readOnly: true, skip: sel("o", "the image is returned inline"),
+			params: []mcpParam{
+				{name: "job", typ: "string", flag: "job", desc: "Job started with run display: the display made for it."},
+				{name: "node", typ: "string", flag: "node", desc: "Machine. Default: the only online machine you may capture."},
+			},
+			desc: "Capture the display of a job (always allowed), or the screen of a machine, and return it as an image. The latter is allowed only where the owner enabled screen capture (nodes shows it) and only on machines this session ran a job on; otherwise the error says which rule applies. Ask the user if you need another machine's screen."},
 		{name: "artifact", title: "Hand a file to the user", cli: "artifact", fixed: []string{"--json"}, skip: sel("json", skipJSON),
 			params: []mcpParam{
 				{name: "path", typ: "string", pos: 1, desc: "Regular file in the sandbox (fetch a job's file first; tar a directory)."},

@@ -40,7 +40,7 @@ tried for real).
 | 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
 | 17 | Servers of the cluster update themselves at night, and Galactus turns that on where it is missing | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
-| 56 | Secrets of a project (D160) | built | Virtual servers only. To try it: enter a key for a project under Deploy > Clusters > **Secrets** and deploy an app that uses it |
+| 56 | Secrets of a project (D162) | built | Virtual servers only. To try it: enter a key for a project under Deploy > Clusters > **Secrets** and deploy an app that uses it |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
 | 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): `linus.laptop.nix`, 99 % full and without jobs for hours, updated its helper and had 43 GB free instead of 4.7 GB about a minute later, and gets jobs again. Not seen: a job ended because memory ran out |
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
@@ -82,6 +82,8 @@ tried for real).
 | 53 | Sessions are refused preview links and give the address of the deployed application (D159) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
+| 58 | Programs with a window, watched and operated live (D161) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job through an installed helper, a machine's own screen |
+| 59 | A session writes the project memory of an imported repository (D160) | partly | 2026-12-26: the real Claude Code in a control plane started for the test, with a public Rust program (hexyl) on a stand-in GitHub that had a README and its own `docs/DECISIONS.md`. The three missing files came, nothing else changed. Not seen: the button in this installation, a repository of the owner |
 
 ### Helpers on 2026-12-25, 22:08 UTC
 

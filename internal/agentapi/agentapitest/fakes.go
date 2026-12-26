@@ -48,6 +48,8 @@ type Nodes struct {
 	// LocalTunnels lets Dial reach the node's localhost without a job, like a
 	// helper started with --allow-local-tunnels.
 	LocalTunnels bool
+	// Screens answers for proto.ScreenPort. Nil: nothing has a display.
+	Screens func(jobID string) (io.ReadWriteCloser, error)
 	// QueueDetail is the Detail of a job while Run holds it in the queue.
 	QueueDetail string
 	PNG         []byte
@@ -234,8 +236,14 @@ func (f *Nodes) AllJobs() []*Job {
 
 func (f *Nodes) Dial(ctx context.Context, nodeID, jobID string, port int) (io.ReadWriteCloser, error) {
 	f.mu.Lock()
-	ok, local := f.Listening[port], f.LocalTunnels
+	ok, local, screens := f.Listening[port], f.LocalTunnels, f.Screens
 	f.mu.Unlock()
+	if port == proto.ScreenPort {
+		if screens == nil {
+			return nil, errors.New("no display of its own")
+		}
+		return screens(jobID)
+	}
 	if jobID == "" && !local {
 		return nil, errors.New("tunnel refused: this node does not allow tunnels to its own localhost (start galactus-node with --allow-local-tunnels)")
 	}

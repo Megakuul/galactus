@@ -276,7 +276,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		s.projects[id] = p
 		s.own(r, kindProject, id)
-		s.memory[id] = core.Memory{Idea: "# " + in.Name + "\n\nNothing written yet. The first session fills this in.\n"}
+		if in.GitHubRepo == "" { // an imported repository has what it has
+			text := "# " + in.Name + "\n\nNothing written yet. The first session fills this in.\n"
+			s.memory[id] = core.Memory{Idea: text, Requirements: text, Status: text, Decisions: text}
+		}
 		s.publish(core.TopicProject, p)
 		return p, nil
 	})
@@ -804,6 +807,22 @@ func (s *server) routes(mux *http.ServeMux) {
 		owner := s.userL(r).ID
 		s.after(12*time.Second, func() { s.enrolGanymede(owner) })
 		return core.NewEnrolCommand("", "http://"+r.Host, tok), nil
+	})
+	api("POST /nodes/{id}/screen", func(r *http.Request) (any, error) {
+		nid := r.PathValue("id")
+		if s.nodes[nid] == nil {
+			return nil, notFound("node")
+		}
+		for _, p := range s.previews {
+			if p.NodeID == nid && p.JobID == "" && p.Port == proto.ScreenPort {
+				return p, nil
+			}
+		}
+		id := randID(16)
+		p := &core.Preview{ID: id, NodeID: nid, Port: proto.ScreenPort, URL: "https://" + id + "." + previewDomain, CreatedAt: time.Now().UTC()}
+		s.previews[id] = p
+		s.publish(core.TopicPreview, p)
+		return p, nil
 	})
 	raw("GET /nodes/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(s.opt.latency * 5) // a real capture takes a moment

@@ -41,6 +41,9 @@ type message struct {
 	// continuation after a terminal attach or a usage limit). It belongs to
 	// the user turn before it: the memory check is not restarted for it.
 	Auto bool `json:"auto,omitempty"`
+	// own marks the first message of a session that Galactus wrote on a
+	// user's click.
+	own bool
 	// NoMemory skips the memory check after the turn.
 	NoMemory bool `json:"no_memory,omitempty"`
 	// OwnWork marks an Auto prompt that starts work of its own: the memory

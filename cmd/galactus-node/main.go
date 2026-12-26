@@ -654,7 +654,10 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 		default:
 		}
 	}
-	r, err := runner.New(cfg)
+	var r *runner.Runner
+	screens := newScreens(c.stateDir, owner.get, func() proto.Isolation { return r.Level() }, func() string { return r.Nix() }, log.Printf)
+	cfg.VirtualDisplay = screens.jobDisplay
+	r, err = runner.New(cfg)
 	if err != nil {
 		return err
 	}
@@ -724,6 +727,7 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 		},
 		Screenshot:       screenshot.Capture,
 		AllowScreenshots: func() bool { return owner.get().AllowScreenshots && r.Level() != proto.IsolationStrong },
+		ScreenDial:       screens.dial,
 		DisconnectGrace:  *grace,
 		SpoolDir:         filepath.Join(c.stateDir, "spool"),
 		SpillLimit:       spoolLimit,
@@ -759,6 +763,7 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 		}
 	})
 	go stayAwake(runCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
+	go screens.watch(runCtx, time.Second)
 	if wsBudget > 0 {
 		go newCleaner(r, c.workDir, wsBudget, *wsAge, log.Printf).run(runCtx)
 	}

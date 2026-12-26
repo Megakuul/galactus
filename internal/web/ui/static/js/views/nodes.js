@@ -18,6 +18,7 @@ import { installList, openMachineInstall } from './machine.js';
 import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
+import { SCREEN_PORT, liveScreen } from '../lib/preview.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
 import { grantedOf, reserveOf, shortCare, shortOf } from '../lib/reserve.js';
 import { GiB, clamp, debounce, fmtBytes, fmtBytesOf, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
@@ -786,6 +787,7 @@ function ownerCard(n) {
     kv([
       ['Screenshots', yesNo(o.allow_screenshots, 'Allowed')],
       ['Tunnels to its own ports', yesNo(o.allow_local_tunnels, 'Allowed')],
+      ['Live screen', { view: 'Watch', control: 'Watch and operate' }[o.live_screen] || yesNo(false)],
       ['Its real display for jobs', yesNo(o.allow_display, 'Allowed')],
       ['Least isolation', { none: 'None', auto: 'Auto', standard: 'Standard', strong: 'Strong' }[iso.ownerLevel(n)] || iso.ownerLevel(n)],
       ['Most cores', o.max_cores ? fmtCores(o.max_cores) : 'No cap'],
@@ -859,7 +861,8 @@ function capabilities(n) {
       ])),
       ownerCard(n),
       capCard('Disks', 'disk', disks.length ? disks : h('p', { class: 'small muted' }, 'No disk was reported.')),
-      capCard('Displays', 'display', displays.length ? h('div', { class: 'node-tags' }, displays.map((d) => tag(d))) : h('p', { class: 'small muted' }, 'Headless: no display server is running.')),
+      capCard('Displays', 'display', displays.length ? h('div', { class: 'node-tags' }, displays.map((d) => tag(d))) : h('p', { class: 'small muted' }, 'Headless: no display server is running.'),
+        c.virtual_display ? h('p', { class: 'small muted' }, 'A job that needs a display gets one of its own here. It shows only what the job draws.') : null),
       capCard('Tools', 'tool', tools.length ? kv(tools.map(([name, ver]) => [mono(name), ver ? mono(ver) : h('span', { class: 'faint' }, 'found')])) : h('p', { class: 'small muted' }, 'No tools that matter for scheduling were found on PATH.'))));
   return sec;
 }
@@ -951,7 +954,7 @@ function jobsSection(s, n) {
 function screenSection(s, n) {
   const sec = section('Screen');
   if (!displaysOf(n).length) {
-    sec.append(h('div', { class: 'card node-shot' }, empty('display', 'No display', 'This node is headless, so there is no screen to capture. Jobs that need a display are placed on a node that has one.', null)));
+    sec.append(h('div', { class: 'card node-shot' }, empty('display', 'No display', capsOf(n).virtual_display ? 'This node is headless, so it has no screen of its own. A program with a window still runs here: its job gets a display of its own, and its session gives you a link to watch and operate it.' : 'This node is headless, so there is no screen to capture. Jobs that need a display are placed on a node that has one.', null)));
     sec.update = () => {};
     return sec;
   }
@@ -1019,15 +1022,37 @@ function screenSection(s, n) {
   }
   s.timer(() => { if (auto && !document.hidden && frame.isConnected) take(); }, 5000);
 
-  sec.append(h('div', { class: 'card node-shot' }, frame, bar, problem, autoRow));
+  const live = h('div', { class: 'node-live' });
+  let liveSig = '';
+  const paintLive = () => {
+    const l = liveScreen(capsOf(node));
+    const next = `${l.state}|${node.online}`;
+    if (next === liveSig) return;
+    liveSig = next;
+    const open = l.state === 'view' || l.state === 'control' ? button('Open live', { icon: 'display', size: 'sm', kind: 'primary', disabled: !node.online }) : null;
+    if (open) open.addEventListener('click', () => {
+      // Opened now: after the request a browser takes it for a pop-up.
+      const tab = window.open('', '_blank');
+      busy(open, async () => {
+        try {
+          const p = await api.nodes.openScreen(id);
+          if (tab) { tab.opener = null; tab.location.href = api.previews.openURL(p.id); } else window.location.href = api.previews.openURL(p.id);
+        } catch (err) { if (tab) tab.close(); throw err; }
+      });
+    });
+    fill(live, setting('Live screen', l.text, open), l.command ? copyField(l.command, { label: 'Command that allows it' }) : null);
+  };
+  sec.append(h('div', { class: 'card node-shot' }, frame, bar, problem, autoRow, live));
   sec.update = (next) => {
     const was = node.online;
     node = next;
     if (!url && !loading && was !== node.online) idle();
     sync();
+    paintLive();
   };
   idle();
   sync();
+  paintLive();
   return sec;
 }
 

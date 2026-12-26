@@ -112,6 +112,7 @@ func (s *Server) routes() {
 	// well. An existing one: see errExistingRepo.
 	h("PUT /projects/{id}/repository", ruleAll(ruleOn(access.Project, access.Manage), ruleCan(access.CreateProjects)), s.setRepository)
 	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
+	h("POST /projects/{id}/memory", ruleOn(access.Project, access.Use), s.writeProjectMemory)
 	h("GET /projects/{id}/chat", ruleOn(access.Project, access.Use), s.projectChat)
 	h("POST /projects/{id}/chat", ruleOn(access.Project, access.Use), s.askProjectChat)
 	h("DELETE /projects/{id}/chat", ruleOn(access.Project, access.Use), s.clearProjectChat)
@@ -199,6 +200,7 @@ func (s *Server) routes() {
 	h("PUT /nodes/{id}/name", ruleOn(access.Node, access.Manage), s.renameNode)
 	h("PUT /nodes/{id}/limits", ruleOn(access.Node, access.Manage), s.setNodeLimits)
 	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
+	once("POST /nodes/{id}/screen", ruleOn(access.Node, access.Manage), s.openScreen)
 	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
 	h("GET /jobs/{id}/logs", ruleJob(access.Read), s.jobLogs)
 	once("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)

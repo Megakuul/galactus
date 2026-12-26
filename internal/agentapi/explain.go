@@ -123,10 +123,8 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 			r = append(r, "no gpu with "+gpuNeedText(needs)+" (has "+gpuList(c.GPUs)+")")
 		}
 	}
-	if needs.Display {
-		if len(c.Displays) == 0 {
-			r = append(r, "no display (headless)")
-		} else if why := c.DisplayRefusal(); why != "" {
+	if needs.Display || needs.RealDisplay {
+		if why := c.JobDisplayRefusal(needs.RealDisplay); why != "" {
 			r = append(r, why)
 		}
 	}

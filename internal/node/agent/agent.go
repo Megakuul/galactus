@@ -58,12 +58,10 @@ type Config struct {
 	// captures of its real display. It is asked for every request, so a
 	// change applies at once. Nil means no.
 	AllowScreenshots func() bool
-	// VirtualScreenshot is the seam for displays the helper itself creates
-	// for a job (internal/screencast, not built yet): it is offered every
-	// screenshot request first and reports handled=true when the request
-	// is for such a display. Those captures show only what the job drew,
-	// so the owner's switch does not apply to them. Nil: there are none.
-	VirtualScreenshot func(ctx context.Context, requestID string) (png []byte, handled bool, err error)
+	// ScreenDial answers a tunnel to proto.ScreenPort: the live screen of the
+	// display made for a job, or with jobID "" of the machine's real one, for
+	// which it keeps the owner's word itself. Nil: there are no live screens.
+	ScreenDial func(jobID string) (io.ReadWriteCloser, error)
 
 	LoadInterval time.Duration // default 3s
 	// DisconnectGrace is how long jobs that were not started detached may
@@ -820,14 +818,6 @@ const ScreenshotsOff = "screenshots of this machine's display are off: its owner
 func (a *Agent) screenshot(ctx context.Context, requestID string) proto.Screenshot {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if a.cfg.VirtualScreenshot != nil {
-		if png, handled, err := a.cfg.VirtualScreenshot(ctx, requestID); handled {
-			if err != nil {
-				return proto.Screenshot{Error: err.Error()}
-			}
-			return proto.Screenshot{PNG: png}
-		}
-	}
 	if a.cfg.AllowScreenshots == nil || !a.cfg.AllowScreenshots() {
 		a.cfg.Logf("refused a screenshot request from the control plane: screenshots are off")
 		return proto.Screenshot{Error: ScreenshotsOff}

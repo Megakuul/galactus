@@ -76,7 +76,7 @@ pkgs.testers.runNixOSTest {
         node.wait_for_unit(f"user@{uid}.service")
         out = node.succeed(as_user("galactus-node", "${runnerTest}/bin/runner-test -test.v -test.run 'TestContainer|TestStrong|TestGuard' -test.timeout 20m 2>&1"))
         print(out)
-        for name in ["TestContainerEndToEnd/podman", "TestContainerEndToEnd/bubblewrap", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
+        for name in ["TestContainerEndToEnd/podman", "TestContainerEndToEnd/bubblewrap", "TestContainerDisplay/podman", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"
         if node.execute("test -e /dev/kvm")[0] == 0:
             assert "KVM passthrough tested" in out

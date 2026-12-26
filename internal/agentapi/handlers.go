@@ -1,10 +1,14 @@
 package agentapi
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,6 +18,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 func (ss *session) handleNodes(w http.ResponseWriter, r *http.Request) {
@@ -235,6 +240,152 @@ func (ss *session) answerRead(ctx context.Context, q core.Question) {
 	}
 }
 
+// ---------------------------------------------------------------- live screen
+
+const screensOff = "live screens are not available: the control plane has no preview domain configured. To show the user a running program, take a picture with \"galactus screenshot --job JOB\""
+
+// screens are the live screens this session opened.
+func (ss *session) screens(ctx context.Context) ([]core.Preview, error) {
+	ps, err := ss.srv.deps.Previews.List(ctx, ss.s.ID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(ps), func(p core.Preview) bool {
+		return p.SessionID != ss.s.ID || p.Port != proto.ScreenPort
+	}), nil
+}
+
+// maxScreens bounds the live screens one session keeps open.
+const maxScreens = 20
+
+// handleScreenCreate opens a live screen and nothing else: sessions have no
+// links to the ports of their jobs (D159).
+func (ss *session) handleScreenCreate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req wire.ScreenRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if ss.srv.deps.Previews == nil {
+		writeUnavailable(w, screensOff)
+		return
+	}
+	nodeArg, jobID := req.Node, req.Job
+	jobs, err := ss.sessionJobs(ctx)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	var node core.Node
+	switch {
+	case jobID == "" && nodeArg != "":
+		// The machine's real screen, for its owner to look at: the session
+		// itself sees nothing of it.
+		if node, err = ss.nodes().Get(ctx, nodeArg); err != nil {
+			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no machine "+nodeArg+" (see galactus nodes)")
+			return
+		}
+		if why := liveScreenRefusal(node, usedNodes(jobs)); why != "" {
+			writeErr(w, http.StatusForbidden, wire.CodeForbidden, why)
+			return
+		}
+	case jobID == "":
+		var live []wire.JobInfo
+		for _, j := range jobs {
+			if !isFinal(j.State) && j.NodeID != "" && ss.dialScreen(ctx, j) == nil {
+				live = append(live, j)
+			}
+		}
+		if len(live) != 1 {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("%d jobs with a display of this session are running; start the program with galactus run --display --detach, or say which with --job JOB (galactus jobs). A machine's own screen needs --node NODE", len(live)))
+			return
+		}
+		jobID = live[0].ID
+		fallthrough
+	default:
+		i := slices.IndexFunc(jobs, func(j wire.JobInfo) bool { return j.ID == jobID })
+		if i < 0 {
+			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no job "+jobID+" in this session (see galactus jobs)")
+			return
+		}
+		if isFinal(jobs[i].State) {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s has ended (%s) and its display with it; start the program again with galactus run --display --detach", jobID, jobs[i].State))
+			return
+		}
+		if jobs[i].State == core.JobRunning {
+			if err := ss.dialScreen(ctx, jobs[i]); err != nil {
+				writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "job "+jobID+" shows no screen ("+err.Error()+"); start the program with galactus run --display --detach")
+				return
+			}
+		}
+		if node, err = ss.nodes().Get(ctx, jobs[i].NodeID); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		if nodeArg != "" && nodeArg != node.ID && nodeArg != node.Name {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s runs on %s, not %s", jobID, node.Name, nodeArg))
+			return
+		}
+	}
+
+	if open, err := ss.screens(ctx); err == nil && len(open) >= maxScreens &&
+		!slices.ContainsFunc(open, func(p core.Preview) bool { return p.NodeID == node.ID && p.JobID == jobID }) {
+		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d live screens open, the most it may have; close one with galactus screen --close ID, for example %s", len(open), open[0].ID))
+		return
+	}
+
+	p, err := ss.srv.deps.Previews.Create(ctx, core.Preview{
+		ProjectID: ss.s.ProjectID,
+		SessionID: ss.s.ID,
+		NodeID:    node.ID,
+		JobID:     jobID,
+		Port:      proto.ScreenPort,
+	})
+	if err != nil {
+		// The machine was validated above, so what is left to be invalid is
+		// the configuration.
+		if errors.Is(err, core.ErrInvalid) {
+			writeUnavailable(w, screensOff+" ("+err.Error()+")")
+			return
+		}
+		writeCoreErr(w, err)
+		return
+	}
+	resp := wire.ScreenView{Preview: p, NodeName: node.Name}
+	// A URL to nothing wastes the user's testing window, so check first.
+	dctx, cancel := context.WithTimeout(ctx, screenTimeout)
+	defer cancel()
+	if c, err := ss.srv.deps.Nodes.Dial(dctx, node.ID, jobID, proto.ScreenPort); err != nil {
+		resp.Warning = fmt.Sprintf("the screen does not answer yet (%v); the URL works once the job runs", err)
+	} else {
+		c.Close()
+	}
+	writeJSON(w, resp)
+}
+
+func (ss *session) handleScreenDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if ss.srv.deps.Previews == nil {
+		writeUnavailable(w, screensOff)
+		return
+	}
+	open, err := ss.screens(r.Context())
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	i := slices.IndexFunc(open, func(p core.Preview) bool { return p.ID == id })
+	if i < 0 {
+		writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no live screen "+id+" in this session")
+		return
+	}
+	if err := ss.srv.deps.Previews.Delete(r.Context(), id); err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, wire.ScreenView{Preview: open[i]})
+}
+
 // ---------------------------------------------------------------- screenshot
 
 func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
@@ -249,12 +400,11 @@ func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
-	used := map[string]bool{}
-	for _, j := range jobs {
-		if j.NodeID != "" {
-			used[j.NodeID] = true
-		}
+	if id := r.URL.Query().Get("job"); id != "" {
+		ss.jobScreenshot(w, r, jobs, id)
+		return
 	}
+	used := usedNodes(jobs)
 	var node core.Node
 	if arg != "" {
 		n, err := ss.nodes().Get(ctx, arg)
@@ -312,6 +462,115 @@ func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 	w.Write(png)
 }
 
+// usedNodes are the machines the jobs ran on.
+func usedNodes(jobs []wire.JobInfo) map[string]bool {
+	used := map[string]bool{}
+	for _, j := range jobs {
+		if j.NodeID != "" {
+			used[j.NodeID] = true
+		}
+	}
+	return used
+}
+
+// jobScreenshot is a picture of the display made for a job. It shows only
+// what that job drew, so the machine's owner is not asked.
+func (ss *session) jobScreenshot(w http.ResponseWriter, r *http.Request, jobs []wire.JobInfo, id string) {
+	i := slices.IndexFunc(jobs, func(j wire.JobInfo) bool { return j.ID == id })
+	switch {
+	case i < 0:
+		writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no job "+id+" in this session (see galactus jobs)")
+		return
+	case isFinal(jobs[i].State):
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s has ended (%s) and its display with it", id, jobs[i].State))
+		return
+	}
+	j := jobs[i]
+	fail := func(err error) {
+		writeErr(w, http.StatusBadGateway, wire.CodeInternal, fmt.Sprintf("no picture of the display of job %s on %s: %v", id, j.NodeName, err))
+	}
+	// Longer than a picture takes: the first one finds the encoders.
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	c := &http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		rwc, err := ss.srv.deps.Nodes.Dial(ctx, j.NodeID, id, proto.ScreenPort)
+		if err != nil {
+			return nil, err
+		}
+		return tunnelConn{rwc}, nil
+	}}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/still.png", nil)
+	if err != nil {
+		fail(err)
+		return
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer resp.Body.Close()
+	png, err := io.ReadAll(io.LimitReader(resp.Body, maxScreenshot))
+	switch {
+	case err != nil:
+		fail(err)
+		return
+	case resp.StatusCode != http.StatusOK:
+		var e struct{ Error string }
+		_ = json.Unmarshal(png, &e)
+		fail(errors.New(cmp.Or(e.Error, resp.Status)))
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set(wire.HeaderNode, j.NodeName)
+	w.Write(png)
+}
+
+// screenTimeout is how long the first connection to a screen may take, for
+// which the machine tries its video encoders.
+const screenTimeout = 20 * time.Second
+
+// dialScreen tries whether a job has a display to show.
+func (ss *session) dialScreen(ctx context.Context, j wire.JobInfo) error {
+	ctx, cancel := context.WithTimeout(ctx, screenTimeout)
+	defer cancel()
+	c, err := ss.srv.deps.Nodes.Dial(ctx, j.NodeID, j.ID, proto.ScreenPort)
+	if err == nil {
+		c.Close()
+	}
+	return err
+}
+
+const maxScreenshot = 64 << 20
+
+// tunnelConn is a tunnel for net/http, which needs no deadlines here: the
+// request has one.
+type tunnelConn struct{ io.ReadWriteCloser }
+
+func (tunnelConn) LocalAddr() net.Addr              { return &net.TCPAddr{} }
+func (tunnelConn) RemoteAddr() net.Addr             { return &net.TCPAddr{} }
+func (tunnelConn) SetDeadline(time.Time) error      { return nil }
+func (tunnelConn) SetReadDeadline(time.Time) error  { return nil }
+func (tunnelConn) SetWriteDeadline(time.Time) error { return nil }
+
+// liveScreenRefusal says why this session may not offer its user n's real
+// screen, or "".
+func liveScreenRefusal(n core.Node, usedByJobs map[string]bool) string {
+	switch {
+	case n.Capabilities.LiveScreen == "":
+		return n.Name + ": its helper is too old for live screens; it updates itself"
+	case !n.Capabilities.LiveScreen.Shown():
+		more := ""
+		if proto.LiveScreenControl.On(n.Capabilities.OS) == proto.LiveScreenControl {
+			more = ", or =control to operate it too"
+		}
+		return n.Name + ": its owner has not allowed its own screen to be watched live (on the machine: galactus-node config --live-screen=view" + more + "). A program of yours does not need that: galactus run --display gives it a display of its own"
+	case !usedByJobs[n.ID]:
+		return n.Name + ": this session has not run a job there; a session may only show machines it ran a job on"
+	}
+	return ""
+}
+
 // screenshotRefusal says why this session may not capture n's screen, or "".
 func screenshotRefusal(n core.Node, usedByJobs map[string]bool) string {
 	if n.Capabilities.Screenshots != "on" {
@@ -361,7 +620,11 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	var res wire.ShipResult
 	switch po := ss.srv.deps.Projects.(type) {
 	case deliverer:
-		res.Delivery, err = po.Deliver(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
+		ctx := r.Context()
+		if m, ok := ss.checked().(memoryWriter); ok && m.MemoryOnly(ctx, ss.s.ID) {
+			ctx = core.WithMemoryOnly(ctx)
+		}
+		res.Delivery, err = po.Deliver(ctx, ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
 	default:
 		if !prMode {
 			writeUnavailable(w, "this control plane cannot push to the default branch; the project would have to use pull requests")
@@ -381,6 +644,12 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 		res.Number, res.Title = res.PR.Number, res.PR.Title
 	}
 	writeJSON(w, res)
+}
+
+// memoryWriter (*session.Manager has it) tells the sessions that only write a
+// project's missing memory files.
+type memoryWriter interface {
+	MemoryOnly(ctx context.Context, sessionID string) bool
 }
 
 // updates is where the default branch of the session's project is deployed by

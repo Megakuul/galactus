@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Secrets of a project (D160): what was run
+### Secrets of a project (D162): what was run
 
 - **On three virtual servers** (`checks.cluster`, KVM, 2026-12-25): a deployment
   that lacks `APP_KEY` is refused by name; a key of several lines with quotes, `$HOME`,
@@ -23,10 +23,10 @@ taken back.
   on purpose: `[secret APP_KEY]` in what the service prints and in a failed deployment.
   A new value restarts only the service that gets it; deleting it takes the file
   away; the key is there after a reboot and on the server a service moves to
-  when its own dies. All 14 parts of the test passed in one run of 25 minutes on
+  when its own dies. The whole test passed in one run of 25 minutes on
   2026-12-26, on the version that is delivered here.
 - In two earlier runs, on a laptop busy with other jobs, a new value took about 100 s to
-  arrive; in 11 rounds and a full run on the idle one it took a second. Most likely the virtual
+  arrive; in 10 rounds and a full run on the idle one it took a second. Most likely the virtual
   servers stood still; the test prints their journals if it happens again.
 - An update of the default branch that needs a new key: `TestFollowWaitsForSecrets`.
 - `internal/deploy/secrets_test.go`: limits, reserved names, lists in
@@ -161,7 +161,7 @@ What the trials found and what was changed:
 | How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
 | Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
 | How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
-| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; the parts are in `internal/screencast` and not connected (R9.3) |
+| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D161) |
 | Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
 
 ## Console, ideas, sharing and Ask
@@ -1491,6 +1491,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   Galactus gone while the model is ordered, made and fetched.
 - The settings routes (`internal/api`): passkey, and no token in any answer. The card and
   the way back in Chromium against the demo, on a desktop and a phone.
+- The other side of the comparison, 2026-12-26: Opus built the tank of the picture as a Blender
+  script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
+  close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
+  anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
 - **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
   side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
   heavy 150000 triangles come out.
@@ -1558,3 +1562,35 @@ the requests.
   while a brief was due, and was once it was filed.
 - The session tests that need bubblewrap ran on the server, inside a session.
 - **Not run:** Codex and Antigravity with real accounts.
+
+### Live screen (D161) and memory of imported repositories (D160): what was run
+
+- `TestScreen` in `internal/e2e` on `linus.laptop.nix`: galactusd, the helper and a
+  session as processes; a terminal window started with `run --display`, its picture
+  with `screenshot --job`, and the screen opened through login, control plane, tunnel
+  and preview address in Chromium, at the size of a desktop and of a phone. What was
+  typed there reached the program and showed on the picture. A stranger got 401, the
+  machine's own screen stayed closed, and nothing of the display was left after the
+  job. The session's agent was a stand-in, and the job ran without a container.
+- `internal/screencast` with the race detector on the same machine. It found that sway
+  outlived a killed helper where no session bus runs, because of the start script
+  Nix gives it; fixed.
+- Unit tests: the permission and its withdrawal while a stream is open, strong
+  isolation, who may open a machine's own screen, which machine gets the job, and
+  that a memory session delivers nothing but missing files.
+- The machine page, the Memory tab and the window for a new project were looked at in
+  headless Chromium, wide and as on a phone, against the demo server.
+- In virtual machines with KVM, `vm-bubblewrap` and `vm-isolation`: a job in a container
+  draws on its display in bubblewrap and in podman, with only the sockets mounted.
+- On `thebeast`, a server without a monitor: sway came with Nix in 13 s, ffmpeg in 3 s,
+  and a Wayland and an X11 program were on the picture.
+- `TestMemoryWithTheModel` on 2026-12-26: the real Claude Code, in a whole control plane,
+  with the public repository `sharkdp/hexyl` on a stand-in GitHub, to which a
+  `docs/DECISIONS.md` of its own had been added. After 20 minutes IDEA, REQUIREMENTS and
+  STATUS were on the default branch; every file that existed was the same byte for byte.
+  The files were read: they say what the program does, what is tested and how to build it,
+  name what is not recorded instead of inventing it, and list defects with file and line.
+  Four of these were compared with the source and are right.
+- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, a
+  job with a display through a helper installed on a machine, the memory session from
+  the console of this installation.

@@ -11,7 +11,7 @@ import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
 import { audienceField, tracesField, deliveryField, isolationField, deleteProject, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
 import { projectMark } from '../ui/project-icon.js';
-import { avatar, timeEl, gate, skeleton, empty, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
+import { avatar, timeEl, gate, skeleton, empty, errMsg, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
 
 export function openCreateProject(ctx) {
   // The two rule choices are cards with a sentence each: they need the room.
@@ -20,12 +20,19 @@ export function openCreateProject(ctx) {
     const repo = h('input', { class: 'input mono', type: 'text', placeholder: 'owner/name', autocapitalize: 'off', spellcheck: 'false' });
     let createRemote = false;
     let agent = data.providers()[0];
-    const remote = toggle(false, (on) => { createRemote = on; repo.disabled = on; if (on) repo.value = ''; ownerField.hidden = !on || owners.length < 2; }, 'Create a private GitHub repository');
+    const remote = toggle(false, (on) => { createRemote = on; repo.disabled = on; if (on) { repo.value = ''; imports(); } ownerField.hidden = !on || owners.length < 2; }, 'Create a private GitHub repository');
     // Whose account the new repository goes to, where there is a choice.
     const owners = data.meta.value?.github_owners || [];
     const owner = h('select', { class: 'input' }, owners.map((o) => h('option', { value: o }, o)));
     const ownerField = field('Owner of the new repository', owner);
     ownerField.hidden = true;
+    // Only for a repository that exists: a new one is made with its files.
+    let writeMemory = true;
+    const memoryRow = h('div', { class: 'list boxed form-box', hidden: true }, setting('Let a first session write the project memory',
+      'It reads the code and the documents and writes those of the IDEA, REQUIREMENTS, STATUS and DECISIONS files that are missing. It changes no other file. If all are there, none is started. Uses allowance like any session.',
+      toggle(writeMemory, (on) => { writeMemory = on; }, 'Let a first session write the project memory')));
+    const imports = () => { memoryRow.hidden = !repo.value.trim(); };
+    repo.addEventListener('input', imports);
     const err = h('div');
     const ok = h('button', { class: 'btn btn-primary', type: 'button' }, 'Create project');
     // Left alone, both are sent empty and the server applies its defaults,
@@ -43,6 +50,7 @@ export function openCreateProject(ctx) {
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
       seesAll() ? field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; an empty one gets the project\'s first files. How finished work gets there is chosen below.')
         : h('p', { class: 'field-hint' }, 'For a repository that is on GitHub already, ask an administrator or maintainer to create the project and share it with you to work in.'),
+      memoryRow,
       h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Galactus is linked to.', remote)),
       ownerField,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
@@ -66,8 +74,19 @@ export function openCreateProject(ctx) {
       data.projects.upsert(p);
       // That it is mine is only in the shares.
       await data.refresh('shares');
+      let done = `${p.name} created.`;
+      if (body.github_repo && writeMemory) {
+        try {
+          const { session } = await api.projects.writeMemory(p.id);
+          data.sessions.upsert(session);
+          done = `${p.name} created. A session is writing its memory.`;
+        } catch (e) {
+          // 409: it has all the files. Otherwise its page offers it again.
+          if (e.status !== 409) toast(`The session that writes the project memory could not start: ${errMsg(e)}`, { tone: 'warning' });
+        }
+      }
       close();
-      toast(`${p.name} created.`, { tone: 'ok' });
+      toast(done, { tone: 'ok' });
       ctx.navigate(`/projects/${p.id}`);
     }, err);
     form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
