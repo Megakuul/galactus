@@ -1309,13 +1309,6 @@ versions are honoured) and the Visual Studio components before the job.
 A helper that runs as a service cannot install Visual Studio: the job then
 fails and shows the command to run once as an administrator.
 
-**Windows VM on a Linux node (experimental).** `services.galactus-node.windowsVm.enable`
-installs QEMU, firmware, swtpm and drivers. The VM is created and started by
-hand with `galactus-winvm` and a JSON config (see
-[spikes/windows-vm.md](spikes/windows-vm.md)); the helper and the UI do not
-manage it. The guest side (unattended install, enrolment inside Windows)
-has never run.
-
 ## 9. Previews
 
 There are none any more: they showed what one session was trying, not what is

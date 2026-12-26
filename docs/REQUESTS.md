@@ -839,7 +839,7 @@ make3d` and the limit in Settings > Integrations, with the recommended service
 (Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
-[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logged in. [x] The first
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logged in. Seen 2026-12-26. [x] The first
 real order: a tank for 45 credits. Seen 2026-12-26. [x] The tank Opus built in code from one
 picture, handed over with the comparison. Seen 2026-12-26. [x] Tripo's tank beside it: made in
 minutes, but paler, softer and in one piece; Opus's is closer to the picture. Seen 2026-12-26.
@@ -887,7 +887,7 @@ session deploy (recommended: no).
 Close the remaining gaps around projects and the server that are in the requirements or were planned but never built. Shared pipelines (R5.1): global configuration can hold instructions and templates, but no build and test pipelines for all projects. Work out a simple form that a project can override, and show the user one example before building it. Projects and GitHub (R4.2): [...] Check that this works for a purely local project with existing work and loses nothing, or build it. Export and import of projects with settings, ideas and open questions, for moving to another Galactus. Go back to an earlier state of a project's code from the console, as a new commit and never by rewriting history. Say clearly that data is not rolled back, and offer the backup. Heavy work (R6.3) belongs on machines: measure how often it is ignored, and prevent it where it endangers the server. Measure how many sessions the server really carries (R6.1), and let Galactus keep to that by itself.
 
 **Audit:** [b] Heavy work and the number of sessions (D170). [b] Shared pipelines: the
-example was shown as a question, answered "Build it so" (D178). [b] Linking a local project
+example was shown as a question, answered "Build it so" (D179). [b] Linking a local project
 worked already; now tested with delivered commits, a session's own commits and uncommitted
 files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D174).
 

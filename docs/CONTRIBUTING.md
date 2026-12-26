@@ -92,12 +92,10 @@ All commands run from the repository root.
 | Everything Nix checks | `nix flake check` | KVM |
 | Windows service setup | start the *Windows* workflow by hand on GitHub (Actions tab) | nothing; it runs `TestWindowsSetup` on a throwaway Windows Server |
 | Known vulnerabilities | `just vuln` | network |
-| Windows VM by hand | `nix build .#galactus-winvm`, then `result/bin/galactus-winvm -config vm.json create` and `start` | KVM, a Windows ISO you supply; see `docs/spikes/windows-vm.md` |
 
 Tests that need a real tool skip when it is missing. A few read environment
-variables: `GALACTUS_WINVM_TEST_ACCEL=tcg` makes the `internal/winvm` tests
-use the TCG fallback on a machine with KVM, and `GALACTUS_TEST_CLI` names a
-prebuilt `galactus` for `internal/project` while the tree does not build.
+variables: `GALACTUS_TEST_CLI` names a prebuilt `galactus` for
+`internal/project` while the tree does not build.
 `TestDelegatedCgroup` in `internal/sandbox` re-runs itself in a delegated
 `systemd-run --user --scope` and needs a user manager. Read the test file
 before relying on one.

@@ -177,8 +177,7 @@ type Capabilities struct {
 	// Display servers reachable for GUI tests: "wayland", "x11", "quartz",
 	// "win32". Empty on headless machines.
 	Displays []string `json:"displays"`
-	// IsVM is true when the helper itself runs inside a virtual machine
-	// (e.g. the Windows VM split off a Linux node, requirement R7.6).
+	// IsVM is true when the helper itself runs inside a virtual machine.
 	IsVM bool `json:"is_vm"`
 
 	// Tools found on PATH that matter for scheduling, name -> version.
