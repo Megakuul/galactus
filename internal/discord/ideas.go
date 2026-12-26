@@ -201,6 +201,8 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	b.kvGetJSON(ctx, nsIdeaFiles, idea.ID, &refs)
 	refs = stillNamed(refs, idea.Text)
 	_, canAdd := b.deps.Sessions.(fileAdder)
+	// Whoever wrote it answers for it, not who starts it.
+	ctx = core.WithAuthor(ctx, idea.UserID)
 	prompt := idea.Text
 	if len(refs) > 0 && canAdd {
 		// Files can only be added to an existing session, so the prompt

@@ -383,7 +383,7 @@ func usedLocked(ns *nodeState, limCores float64, detachedOnly bool) (cores float
 }
 
 // scoped reports whether the job is somebody's, who may not use every node.
-func (j *job) scoped() bool { return j.scope != "" || j.writer != "" }
+func (j *job) scoped() bool { return j.scope != "" || len(j.writers) > 0 }
 
 // denied reports whether the user the job's session works for, or who wrote
 // what it was working on, may not use the node. The answer can change while the job waits: a node is shared or
@@ -392,8 +392,12 @@ func (j *job) denied(n core.Node) bool {
 	if !j.scoped() || j.s.Access == nil {
 		return false
 	}
-	a := j.s.Access
-	return !(a.MayUse(j.s.bg, j.scope, core.KindNode, n.ID) && a.MayUse(j.s.bg, j.writer, core.KindNode, n.ID))
+	for _, user := range append([]string{j.scope}, j.writers...) {
+		if !j.s.Access.MayUse(j.s.bg, user, core.KindNode, n.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 // nodeFit says why a node can or cannot start a job right now.
@@ -719,7 +723,7 @@ func (j *job) classKey() (string, bool) {
 		return "", false
 	}
 	if j.needsKey == "" {
-		j.needsKey = fmt.Sprintf("%+v|%s|%s", j.req.Needs, j.scope, j.writer)
+		j.needsKey = fmt.Sprintf("%+v|%s|%q", j.req.Needs, j.scope, j.writers)
 	}
 	return j.needsKey, true
 }

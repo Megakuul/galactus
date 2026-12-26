@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ type fakeAccess struct {
 	mu       sync.Mutex
 	may      map[string]bool // "user kind id"
 	sessions map[string]string
-	writers  map[string]string
+	writers  map[string][]string
 }
 
 func (f *fakeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
@@ -36,18 +37,18 @@ func (f *fakeAccess) BindSession(_ context.Context, sessionID, userID string) er
 	}
 	return nil
 }
-func (f *fakeAccess) SessionWriter(_ context.Context, sessionID string) string {
+func (f *fakeAccess) SessionWriters(_ context.Context, sessionID string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.writers[sessionID]
 }
-func (f *fakeAccess) WroteTo(_ context.Context, sessionID, userID string) error {
+func (f *fakeAccess) WroteTo(_ context.Context, sessionID string, userIDs []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.writers == nil {
-		f.writers = map[string]string{}
+		f.writers = map[string][]string{}
 	}
-	f.writers[sessionID] = userID
+	f.writers[sessionID] = userIDs
 	return nil
 }
 func (f *fakeAccess) Own(context.Context, string, string, string) error { return nil }
@@ -115,11 +116,11 @@ func TestSessionIsBoundToWhoWrote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := func(what, session, user string) {
+	want := func(what, session string, users ...string) {
 		t.Helper()
 		h.waitState(session, core.SessionIdle)
-		if got := acc.SessionWriter(ctx, session); got != user || acc.SessionActor(ctx, session) != "ann" {
-			t.Errorf("%s: %q wrote to %q's session, want %q", what, got, acc.SessionActor(ctx, session), user)
+		if got := acc.SessionWriters(ctx, session); !slices.Equal(got, users) || acc.SessionActor(ctx, session) != "ann" {
+			t.Errorf("%s: %q wrote to %q's session, want %q", what, got, acc.SessionActor(ctx, session), users)
 		}
 	}
 	send := func(c context.Context, text string) {
@@ -142,23 +143,55 @@ func TestSessionIsBoundToWhoWrote(t *testing.T) {
 	h.m.deps.Access = acc
 	send(ann, "three")
 	want("her own", s.ID, "ann")
-	q, err := h.inbox.Ask(ctx, core.Question{SessionID: s.ID, ProjectID: "p1", Text: "Deploy?"})
+	answered := func(user string) string {
+		t.Helper()
+		q, err := h.inbox.Ask(ctx, core.Question{SessionID: s.ID, ProjectID: "p1", Text: "Deploy?"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.inbox.mu.Lock()
+		q.Answered, q.Answer, q.AnsweredAt, q.AnsweredBy = true, "yes", time.Now(), user
+		h.inbox.qs[q.ID] = q
+		h.inbox.mu.Unlock()
+		if err := h.m.AnswerRead(ctx, s.ID, q.ID); err != nil {
+			t.Fatal(err)
+		}
+		return q.ID
+	}
+	bobs := answered("bob")
+	want("an answer", s.ID, "ann", "bob")
+	send(ann, "four")
+	want("her own again", s.ID, "ann")
+	if err := h.m.AnswerRead(ctx, s.ID, bobs); err != nil {
+		t.Fatal(err)
+	}
+	want("an old answer", s.ID, "ann")
+	send(bob, "five")
+	answered("ann")
+	want("her answer to what he asked for", s.ID, "bob", "ann")
+	send(ann, "six")
+	if ok, err := h.m.nudge(ctx, h.waitState(s.ID, core.SessionIdle), message{Text: "say:seven", Answer: true, Others: []string{"bob"}}); !ok || err != nil {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	h.waitEvent(s.ID, 0, core.EventAssistant, "seven")
+	want("an answer that is sent", s.ID, "ann", "bob")
+
+	// She starts what he wrote.
+	i, err := h.m.Start(core.WithAuthor(ann, "bob"), core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:idea"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.inbox.mu.Lock()
-	q.Answered, q.Answer, q.AnsweredAt, q.AnsweredBy = true, "yes", time.Now(), "bob"
-	h.inbox.qs[q.ID] = q
-	h.inbox.mu.Unlock()
-	if err := h.m.AnswerRead(ctx, s.ID, q.ID); err != nil {
+	want("his idea", i.ID, "ann", "bob")
+
+	// Somebody goes on in the session of a user who is gone.
+	c, err := h.m.Start(bob, core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:his"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	want("an answer the agent fetches", s.ID, "bob")
-	send(ann, "four")
-	want("her own again", s.ID, "ann")
-	if ok, err := h.m.nudge(ctx, h.waitState(s.ID, core.SessionIdle), message{Text: "say:five", Answer: true, By: "bob"}); !ok || err != nil {
-		t.Fatalf("%v, %v", ok, err)
+	h.waitState(c.ID, core.SessionIdle)
+	_ = acc.BindSession(ctx, c.ID, "ann")
+	if err := h.m.lookup(c.ID).placeGitConfig(); err != nil {
+		t.Fatal(err)
 	}
-	h.waitEvent(s.ID, 0, core.EventAssistant, "five")
-	want("an answer that is sent", s.ID, "bob")
+	want("adopted", c.ID, "ann")
 }

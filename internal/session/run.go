@@ -33,6 +33,8 @@ type message struct {
 	// Author is the user who wrote Text, "" for the installation (Discord,
 	// an agent that delegates). It is who answers for it (screen.go).
 	Author string `json:"author,omitempty"`
+	// Others are further users whose words are in it, such as answers.
+	Others []string `json:"others,omitempty"`
 	// Title is the title the author gave the session with this message.
 	Title string `json:"title,omitempty"`
 	// Checked: the message was judged and may reach the agent.

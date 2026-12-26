@@ -34,8 +34,8 @@ func (a scopeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
 	return userID == "" || userID == "admin" || (kind == core.KindNode && id == "n1")
 }
 func (a scopeAccess) SessionActor(context.Context, string) string     { return a.actor }
-func (a scopeAccess) SessionWriter(context.Context, string) string    { return a.writer }
-func (scopeAccess) WroteTo(context.Context, string, string) error     { return nil }
+func (a scopeAccess) SessionWriters(context.Context, string) []string { return []string{a.writer} }
+func (scopeAccess) WroteTo(context.Context, string, []string) error   { return nil }
 func (scopeAccess) BindSession(context.Context, string, string) error { return nil }
 func (scopeAccess) Own(context.Context, string, string, string) error { return nil }
 

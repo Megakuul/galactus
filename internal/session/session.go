@@ -781,7 +781,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		meta.GitDir, meta.AutoResume = from.meta.GitDir, from.meta.AutoResume
 		meta.AnswersRead = slices.Clone(from.meta.AnswersRead)
 		// It carries on what somebody asked for, whoever moved it.
-		meta.Prompter = from.meta.Prompter
+		meta.Prompter, meta.Others = from.meta.Prompter, slices.Clone(from.meta.Others)
 		from.mu.Unlock()
 	}
 	dir, branch, err := m.deps.Projects.Checkout(ctx, project.ID, s.Checkout())
@@ -822,7 +822,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title, Checked: as.resync || as.memory, own: as.resync || as.memory}
+	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: as.resync || as.memory, own: as.resync || as.memory}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)
@@ -1176,6 +1176,11 @@ type sessionMeta struct {
 	// Prompter is the user who asked for what the session is doing, "" for
 	// nobody in particular: commits are made as them (gitident.go).
 	Prompter string `json:"prompter,omitempty"`
+	// Others are further users whose words it is working on: who wrote the
+	// idea somebody else started, or answered a question meanwhile.
+	Others []string `json:"others,omitempty"`
+	// Owner is the user the session worked for when Prompter was recorded.
+	Owner string `json:"owner,omitempty"`
 	// GitDir is the repository directory a linked worktree points to, or
 	// empty. It lies outside the working tree and git needs it writable.
 	GitDir string `json:"git_dir,omitempty"`

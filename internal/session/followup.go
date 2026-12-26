@@ -1135,10 +1135,9 @@ func (m *Manager) AnswerRead(ctx context.Context, sessionID, questionID string) 
 	} else if r := m.lookup(sessionID); r != nil && q.AnsweredBy != "" {
 		<-r.ready
 		r.mu.Lock()
-		changed := r.err == nil && r.meta.Prompter != q.AnsweredBy
-		if changed {
-			r.meta.Prompter = q.AnsweredBy // from here on it does what they said
-		}
+		// Only the first time: an old answer says nothing about who wants
+		// what the session does now.
+		changed := r.err == nil && !slices.Contains(r.meta.AnswersRead, q.ID) && r.alsoLocked(q.AnsweredBy)
 		r.mu.Unlock()
 		if changed {
 			if err := r.placeGitConfig(); err != nil {
@@ -1176,17 +1175,16 @@ func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool,
 func (m *Manager) sendAnswers(ctx context.Context, s core.Session, st standing) error {
 	var b strings.Builder
 	b.WriteString("The user answered:\n\n")
-	// What one user answered, with their rights; the rest comes next.
-	by := st.answers[0].AnsweredBy
-	st.answers = slices.DeleteFunc(slices.Clone(st.answers), func(q core.Question) bool { return q.AnsweredBy != by })
+	var by []string
 	for _, q := range st.answers {
+		by = append(by, q.AnsweredBy)
 		fmt.Fprintf(&b, "Question %s: %s\n\nAnswer: %s\n\n", q.ID, q.Text, q.Answer)
 		if i := slices.Index(q.Options, q.Answer); i >= 0 && i < len(q.Images) {
 			fmt.Fprintf(&b, "That is picture %d of the question (%s).\n\n", i+1, q.Images[i].Name)
 		}
 	}
 	b.WriteString("Act on this now: carry out what waited for it, and whatever else is still open in this session, then deliver it.")
-	sent, err := m.nudge(ctx, s, message{Text: b.String(), Answer: true, By: by})
+	sent, err := m.nudge(ctx, s, message{Text: b.String(), Answer: true, Others: by})
 	if !sent || err != nil {
 		return err
 	}
