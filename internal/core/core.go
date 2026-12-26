@@ -170,6 +170,31 @@ type Memory struct {
 	Decisions    string `json:"decisions"`
 }
 
+// MemoryFiles are the paths of Memory's fields, in their order.
+var MemoryFiles = []string{"docs/IDEA.md", "docs/REQUIREMENTS.md", "docs/STATUS.md", "docs/DECISIONS.md"}
+
+// Missing are the memory files the project does not have, or has empty.
+func (m Memory) Missing() []string {
+	var out []string
+	for i, text := range []string{m.Idea, m.Requirements, m.Status, m.Decisions} {
+		if strings.TrimSpace(text) == "" {
+			out = append(out, MemoryFiles[i])
+		}
+	}
+	return out
+}
+
+type memoryOnlyKey struct{}
+
+// WithMemoryOnly has Projects.Deliver refuse, under ctx, work that does more
+// than write memory files that were missing.
+func WithMemoryOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, memoryOnlyKey{}, true)
+}
+
+// MemoryOnly reports whether ctx comes from WithMemoryOnly.
+func MemoryOnly(ctx context.Context) bool { return ctx.Value(memoryOnlyKey{}) != nil }
+
 type CreateProject struct {
 	Name         string    `json:"name"`
 	GitHubRepo   string    `json:"github_repo"`   // existing repo to clone, or empty
@@ -690,6 +715,7 @@ type JobNeeds struct {
 	GPUAPIs     []string `json:"gpu_apis,omitempty"` // e.g. vulkan, cuda
 	MinVRAM     uint64   `json:"min_vram,omitempty"`
 	Display     bool     `json:"display,omitempty"`
+	RealDisplay bool     `json:"real_display,omitempty"` // with Display: the machine's own
 	KVM         bool     `json:"kvm,omitempty"`
 	CPUFlags    []string `json:"cpu_flags,omitempty"`
 	Cores       float64  `json:"cores,omitempty"`

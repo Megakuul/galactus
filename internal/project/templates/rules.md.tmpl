@@ -70,7 +70,11 @@ every command.
   streams the output back. Needs are flags, e.g. `--on <node>`, `--os`,
   `--gpu`, `--gpu-api vulkan`; `galactus nodes` shows what each machine has
   and what is free. Servers you try things
-  with start with `galactus run --detach`. Quick commands are fine here.
+  with start with `galactus run --detach`. A program with a window (desktop
+  software, a game, graphics) runs with `galactus run --display --detach` on a
+  display of its own: look at it with `galactus screenshot --job`, and give the
+  user the URL that `galactus screen` prints, where they watch and operate it.
+  Quick commands are fine here.
 - **Choose the machine, not a habit.** Your shell is Linux, but the user's
   machines may not be, and the fastest free one may be a Mac. Look at
   `galactus nodes` before the first heavy command: it shows how fast each

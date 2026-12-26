@@ -431,6 +431,9 @@ func (l *containerLauncher) volumes(ls launchSpec) []string {
 	for _, d := range ls.readOnly {
 		out = append(out, d+":"+d+":ro")
 	}
+	for _, s := range ls.sockets {
+		out = append(out, s+":"+s)
+	}
 	return append(out, l.cfg.HelperPath+":"+helperInContainer+":ro")
 }
 

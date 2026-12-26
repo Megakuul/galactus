@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -195,8 +195,26 @@ func childProcesses(t *testing.T) []string {
 	return out
 }
 
-func groupAlive(pgid int) bool {
-	return syscall.Kill(-pgid, 0) == nil
+func groupAlive(pgid int) bool { return len(groupMembers(pgid)) > 0 }
+
+// groupMembers names the processes of a group. Ended ones do not count that
+// nobody has waited for, which in a container without an init is for ever.
+func groupMembers(pgid int) []string {
+	var out []string
+	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
+	for _, p := range stats {
+		b, _ := os.ReadFile(p)
+		// pid (name) state ppid pgrp
+		i := strings.LastIndexByte(string(b), ')')
+		if i < 0 {
+			continue
+		}
+		f := strings.Fields(string(b[i+1:]))
+		if len(f) > 2 && f[0] != "Z" && f[2] == strconv.Itoa(pgid) {
+			out = append(out, string(b[:i+1])+" "+f[0])
+		}
+	}
+	return out
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

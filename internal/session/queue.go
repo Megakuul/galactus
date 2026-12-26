@@ -116,6 +116,10 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	} else {
 		r.queue = place(r.queue, msg)
 	}
+	if !msg.Auto && !msg.own && r.meta.Memory {
+		r.meta.Memory = false // now it does what the user says
+		r.saveMetaLocked()
+	}
 	paused := r.meta.Pause != nil
 	limited := !paused && !front && r.hold && r.s.State == core.SessionLimited && time.Now().Before(r.s.LimitedUntil)
 	until := r.s.LimitedUntil

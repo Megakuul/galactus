@@ -48,17 +48,11 @@ func (m *Manager) Resync(ctx context.Context, projectID string) (s core.Session,
 	if err != nil {
 		return s, false, err
 	}
-	for _, x := range sessions {
-		if x.State == core.SessionClosed || x.State == core.SessionIdle && x.QueuedMessages == 0 && !m.Continuing(x.ID) {
-			continue
+	if x, err := m.stillAt(ctx, sessions, func(meta sessionMeta) bool { return meta.Resync }); err != nil || x != nil {
+		if x != nil {
+			s = *x
 		}
-		meta, err := m.loadMeta(ctx, x.ID)
-		if err != nil {
-			return s, false, err
-		}
-		if meta.Resync {
-			return x, false, nil
-		}
+		return s, false, err
 	}
 	requests, err := m.requests(ctx, project, sessions)
 	if err != nil {
@@ -71,6 +65,29 @@ func (m *Manager) Resync(ctx context.Context, projectID string) (s core.Session,
 		Files:     []core.InFile{{Name: resyncFile, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(requests)), nil }}},
 	}, startAs{resync: true})
 	return s, err == nil, err
+}
+
+// stillAt is the first of the sessions that is of a kind and has not come to
+// its end, nil if there is none.
+func (m *Manager) stillAt(ctx context.Context, sessions []core.Session, kind func(sessionMeta) bool) (*core.Session, error) {
+	for _, x := range sessions {
+		if x.State == core.SessionClosed || x.State == core.SessionIdle && x.QueuedMessages == 0 && !m.Continuing(x.ID) {
+			continue
+		}
+		meta, err := m.loadMeta(ctx, x.ID)
+		if err != nil {
+			return nil, err
+		}
+		if kind(meta) {
+			return &x, nil
+		}
+	}
+	return nil, nil
+}
+
+// notAsked: Galactus wrote the message, so nobody asked for anything in it.
+func notAsked(text string) bool {
+	return strings.HasPrefix(text, resyncOpening) || strings.HasPrefix(text, memoryOpening)
 }
 
 const resyncPrompt = resyncOpening + `
@@ -244,7 +261,7 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 			Synthetic bool   `json:"synthetic"`
 			Parent    string `json:"parent_tool_use_id"`
 		}
-		if json.Unmarshal(e.Data, &d) != nil || d.Auto || d.Synthetic || d.Parent != "" || strings.TrimSpace(d.Text) == "" || strings.HasPrefix(d.Text, resyncOpening) {
+		if json.Unmarshal(e.Data, &d) != nil || d.Auto || d.Synthetic || d.Parent != "" || strings.TrimSpace(d.Text) == "" || notAsked(d.Text) {
 			continue
 		}
 		if task {
@@ -265,7 +282,7 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 		out = append(out, requestEntry{e.Time, fmt.Sprintf("[%s] The user wrote:\n%s", stamp(e.Time), text)})
 	}
 	for _, q := range m.loadQueue(ctx, s.ID) {
-		if q.Auto || strings.TrimSpace(q.Text) == "" || strings.HasPrefix(q.Text, resyncOpening) || task {
+		if q.Auto || strings.TrimSpace(q.Text) == "" || notAsked(q.Text) || task {
 			continue
 		}
 		if g := m.deps.Guard; !mayPass(q.Author) || g != nil && !q.Checked && g.Checks(ctx, q.Author) {

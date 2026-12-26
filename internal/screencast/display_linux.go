@@ -17,8 +17,8 @@ import (
 
 func startDisplay(ctx context.Context, o DisplayOptions) (*Display, error) {
 	kind := o.Kind
-	_, swayErr := exec.LookPath("sway")
-	_, xvfbErr := exec.LookPath("Xvfb")
+	_, swayErr := lookPath("sway")
+	_, xvfbErr := lookPath("Xvfb")
 	if kind == "" {
 		switch {
 		case swayErr == nil:
@@ -119,7 +119,7 @@ func startSwayWith(ctx context.Context, o DisplayOptions, renderer, node string)
 		return nil, err
 	}
 	xwayland := !o.NoXwayland
-	if _, err := exec.LookPath("Xwayland"); err != nil {
+	if _, err := lookPath("Xwayland"); err != nil {
 		xwayland = false
 	}
 	x11File := filepath.Join(dir, "x11-display")
@@ -139,13 +139,17 @@ func startSwayWith(ctx context.Context, o DisplayOptions, renderer, node string)
 	}
 	// --unsupported-gpu only silences the refusal to start when the NVIDIA
 	// module is loaded, which is beside the point without a DRM backend.
-	cmd := exec.Command("sway", "--unsupported-gpu", "-c", confPath)
+	sway, err := lookPath("sway")
+	if err != nil {
+		return fail(err)
+	}
+	cmd := exec.Command(sway, "--unsupported-gpu", "-c", confPath)
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch {
 		case name == "WAYLAND_DISPLAY", name == "DISPLAY", name == "SWAYSOCK", name == "I3SOCK",
-			name == "XDG_RUNTIME_DIR", strings.HasPrefix(name, "WLR_"):
+			name == "XDG_RUNTIME_DIR", name == "DBUS_SESSION_BUS_ADDRESS", strings.HasPrefix(name, "WLR_"):
 			// Must not find the session of the person using the machine.
 			continue
 		}
@@ -153,6 +157,10 @@ func startSwayWith(ctx context.Context, o DisplayOptions, renderer, node string)
 	}
 	env = append(env, "XDG_RUNTIME_DIR="+dir, "WLR_BACKENDS=headless", "WLR_LIBINPUT_NO_DEVICES=1",
 		"WLR_HEADLESS_OUTPUTS=1", "WLR_RENDERER="+renderer)
+	// It has no business on that person's bus either. Without any address the
+	// start script of Nix's sway would put dbus-run-session in between, which
+	// ends on the signal of startBound and leaves sway running.
+	env = append(env, "DBUS_SESSION_BUS_ADDRESS=disabled:")
 	rendererName := "pixman (software)"
 	if node != "" {
 		env = append(env, "WLR_RENDER_DRM_DEVICE="+node)
@@ -226,7 +234,11 @@ func startXvfb(ctx context.Context, o DisplayOptions) (*Display, error) {
 	}
 	// -displayfd: the server picks a free display number and writes it to
 	// the descriptor once it accepts connections.
-	cmd := exec.Command("Xvfb", "-displayfd", "3", "-screen", "0", fmt.Sprintf("%dx%dx24", o.Width, o.Height), "-nolisten", "tcp")
+	xvfb, err := lookPath("Xvfb")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(xvfb, "-displayfd", "3", "-screen", "0", fmt.Sprintf("%dx%dx24", o.Width, o.Height), "-nolisten", "tcp")
 	cmd.ExtraFiles = []*os.File{w}
 	tail := &tailBuffer{}
 	cmd.Stdout, cmd.Stderr = tail, tail

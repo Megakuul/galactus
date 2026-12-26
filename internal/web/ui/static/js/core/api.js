@@ -345,6 +345,8 @@ export const projects = {
   stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
   clearChat: (id) => del(`/projects/${e(id)}/chat`),
   /** Has a session check everything ever asked for in the project: {session, started}; not started when one is still at it. */
+  /** Has a session write the memory files the project lacks: {session, started}, as resync; 409 when it has them all. */
+  writeMemory: (id) => setting(`/projects/${e(id)}/memory`),
   resync: (id) => setting(`/projects/${e(id)}/resync`),
 };
 
@@ -562,6 +564,8 @@ export const nodes = {
   enrolToken: (ttlMinutes) => again('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
   // Must be fetched and shown from a blob: URL; an <img src> is refused.
   screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
+  /** A live screen of the machine itself: a preview to open with previews.openURL. */
+  openScreen: (id) => once(`/nodes/${e(id)}/screen`),
 };
 
 /** The machine Galactus runs on: core.ServerStatus; administrators only. */

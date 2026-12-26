@@ -35,7 +35,9 @@ const (
 	PathQuestions      = "/v1/questions"                   // GET -> []core.Question (open), POST AskRequest -> core.Question
 	PathQuestionImages = "/v1/question-images"             // POST ?name=, the picture as the body -> QuestionImage
 	PathQuestion       = "/v1/questions/{id}"              // GET [?wait=1&timeout=5m] -> core.Question
-	PathScreenshot     = "/v1/screenshot"                  // GET ?node= -> image/png
+	PathScreens        = "/v1/screens"                     // POST ScreenRequest -> ScreenView
+	PathScreen         = "/v1/screens/{id}"                // DELETE -> ScreenView
+	PathScreenshot     = "/v1/screenshot"                  // GET ?node= or ?job= -> image/png
 	PathPR             = "/v1/pr"                          // POST PRRequest -> ShipResult (the older name of PathShip)
 	PathShip           = "/v1/ship"                        // POST PRRequest -> ShipResult
 	PathStatus         = "/v1/status"                      // GET -> Status
@@ -228,6 +230,20 @@ type QuestionImage struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Size int64  `json:"size"`
+}
+
+// ScreenRequest asks for a URL of the display of Job, or without a job of the
+// real screen of Node. With neither it is the only running job with a display.
+type ScreenRequest struct {
+	Node string `json:"node,omitempty"`
+	Job  string `json:"job,omitempty"`
+}
+
+type ScreenView struct {
+	core.Preview
+	NodeName string `json:"node_name"`
+	// Warning is set when the screen did not answer at the time of asking.
+	Warning string `json:"warning,omitempty"`
 }
 
 type PRRequest struct {

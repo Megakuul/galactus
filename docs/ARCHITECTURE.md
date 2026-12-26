@@ -79,6 +79,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/identity` | Enrolment and the node's key, certificate and pinned CA. |
 | `node/probe` | Capabilities and live load of a machine. |
 | `node/runner` | Runs jobs: rootless container or native process, live limits, pause, Nix devShell, workspaces and their disk budget. |
+| `screencast` | Displays for jobs, and live screens with input as a small web page (D161). |
 | `node/screenshot` | Screen capture with whatever the platform offers. |
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
 | `node/nodetest` | An in-process control plane for testing the helper. |

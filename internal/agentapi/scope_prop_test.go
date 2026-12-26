@@ -142,7 +142,7 @@ func scopeFixture(t *testing.T) *fixture {
 
 var pathTemplates = []string{
 	wire.PathNodes, wire.PathRun, wire.PathJobs, wire.PathJobCancel, wire.PathJobLogs, wire.PathQuestions, wire.PathQuestion,
-	wire.PathScreenshot, wire.PathPR, wire.PathStatus, wire.PathSync, wire.PathDoctor,
+	wire.PathScreens, wire.PathScreen, wire.PathScreenshot, wire.PathPR, wire.PathStatus, wire.PathSync, wire.PathDoctor,
 	wire.PathArtifacts, wire.PathArtifact, wire.PathClusters, wire.PathDeployments, wire.PathDeployment, wire.PathDeploymentLogs,
 	wire.PathRollback, wire.PathBackups,
 }
@@ -374,6 +374,7 @@ func scopeFixtureLong() *fixture {
 		inbox:    agentapitest.NewInbox(),
 		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
 		bus:      &agentapitest.Bus{},
+		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys:  agentapitest.NewDeployments(staging(), prod()),
 		dir:      dir, sockDir: sockDir, artDir: art,
 	}

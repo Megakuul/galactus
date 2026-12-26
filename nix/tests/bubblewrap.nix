@@ -64,7 +64,7 @@ pkgs.testers.runNixOSTest {
     with subtest("the runner's container tests"):
         out = machine.succeed(as_user("${runnerTest}/bin/runner-test -test.v -test.run 'TestContainer|TestBwrap|TestLiveLimits|TestMemoryLowered|TestOOM|TestGuardEndsJobHere|TestArtifactCommands/bubblewrap' -test.timeout 15m 2>&1"))
         print(out)
-        for name in ["TestContainerEndToEnd/bubblewrap", "TestContainerTTYAndGPU/bubblewrap", "TestContainerCancelPauseTunnel/bubblewrap", "TestContainerResize/bubblewrap",
+        for name in ["TestContainerEndToEnd/bubblewrap", "TestContainerTTYAndGPU/bubblewrap", "TestContainerCancelPauseTunnel/bubblewrap", "TestContainerResize/bubblewrap", "TestContainerDisplay/bubblewrap",
                      "TestLiveLimits/bubblewrap", "TestOOMIsReported/bubblewrap", "TestArtifactCommands/bubblewrap", "TestMemoryLoweredBelowUsage/bubblewrap", "TestGuardEndsJobHere/bubblewrap",
                      "TestBwrapWalls", "TestBwrapOutsideEnvironment", "TestBwrapRefusesStrong", "TestBwrapRefusals"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"

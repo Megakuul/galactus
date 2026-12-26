@@ -12,6 +12,7 @@ package proto
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -182,6 +183,13 @@ type Capabilities struct {
 	// (set locally on the node with `galactus-node run --allow-screenshots`).
 	// Virtual displays created for a job are not covered by this switch.
 	Screenshots string `json:"screenshots"`
+	// VirtualDisplay: a job that asks for a display (JobSpec.Display) gets one
+	// of its own, which shows nothing but what the job draws. False from
+	// helpers that predate it.
+	VirtualDisplay bool `json:"virtual_display,omitempty"`
+	// LiveScreen is what may be done now with the machine's real display from
+	// afar. Empty from helpers that predate it.
+	LiveScreen LiveScreen `json:"live_screen,omitempty"`
 	// Owner is everything the owner of the machine has decided about it on
 	// the machine itself, for display: the helper enforces these whatever
 	// the control plane believes. Nil from helpers that predate the field,
@@ -258,12 +266,68 @@ func (c Capabilities) DisplayRefusal() string {
 	return ""
 }
 
+// JobDisplayRefusal is why a job that asks for a display gets none here, empty
+// when it gets one. real: it asks for the machine's own.
+func (c Capabilities) JobDisplayRefusal(real bool) string {
+	switch {
+	case !real && c.VirtualDisplay:
+		return ""
+	case len(c.Displays) == 0 && c.OS == "linux" && !real:
+		return "has no display server (headless) and cannot make a display for a job (that takes a current helper and Nix or sway, and is not there for strongly isolated jobs)"
+	case len(c.Displays) == 0:
+		return "has no display server (headless)"
+	}
+	return c.DisplayRefusal()
+}
+
+// LiveScreen is what the owner of a machine allows with its real display:
+// nothing, watching it live, or operating it too. It is a permission of its
+// own: one for screenshots does not include it.
+type LiveScreen string
+
+const (
+	LiveScreenOff     LiveScreen = "off"
+	LiveScreenView    LiveScreen = "view"
+	LiveScreenControl LiveScreen = "control"
+)
+
+// Shown reports whether the display may be watched.
+func (l LiveScreen) Shown() bool { return l == LiveScreenView || l == LiveScreenControl }
+
+// On is what of l there is on a system: only on Linux can a display be operated
+// from afar so far.
+func (l LiveScreen) On(os string) LiveScreen {
+	if l == LiveScreenControl && os != "linux" {
+		return LiveScreenView
+	}
+	return l
+}
+
+// ParseLiveScreen reads one of the three; empty is off.
+func ParseLiveScreen(s string) (LiveScreen, error) {
+	switch l := LiveScreen(s); l {
+	case "":
+		return LiveScreenOff, nil
+	case LiveScreenOff, LiveScreenView, LiveScreenControl:
+		return l, nil
+	}
+	return LiveScreenOff, fmt.Errorf("live screen %q: must be off, view or control", s)
+}
+
+// ScreenPort is the port number that stands for a screen in TunnelOpen and in
+// previews: with a job, of the display the helper made for it; without one,
+// of the machine's real display. Nothing listens on it; the helper answers
+// (internal/screencast). TCP port 1 is not one a server would use.
+const ScreenPort = 1
+
 // OwnerSettings is the owner's local configuration of a node as the helper
 // reports it (`galactus-node config` on the node shows and changes it).
 type OwnerSettings struct {
 	AllowScreenshots  bool `json:"allow_screenshots"`
 	AllowLocalTunnels bool `json:"allow_local_tunnels"`
 	AllowDisplay      bool `json:"allow_display"`
+	// LiveScreen is empty from helpers that predate it.
+	LiveScreen LiveScreen `json:"live_screen,omitempty"`
 	// Isolation is the least the owner accepts; Limits.Isolation can only
 	// raise it. Empty from helpers that predate levels.
 	Isolation Isolation `json:"isolation,omitempty"`
@@ -396,12 +460,14 @@ type JobSpec struct {
 	Cores       float64 `json:"cores,omitempty"`
 	MemoryBytes uint64  `json:"memory_bytes,omitempty"`
 	GPU         bool    `json:"gpu,omitempty"`     // pass the GPU into the sandbox
-	Display     bool    `json:"display,omitempty"` // give access to the display server
-	KVM         bool    `json:"kvm,omitempty"`     // pass /dev/kvm into the sandbox
-	TimeoutSec  int     `json:"timeout_sec,omitempty"`
-	TTY         bool    `json:"tty,omitempty"`
-	TTYCols     int     `json:"tty_cols,omitempty"` // 0 = 120
-	TTYRows     int     `json:"tty_rows,omitempty"` // 0 = 40
+	Display     bool    `json:"display,omitempty"` // a display of its own, or the machine's where there are none
+	// RealDisplay, with Display: the machine's own display and no other.
+	RealDisplay bool `json:"real_display,omitempty"`
+	KVM         bool `json:"kvm,omitempty"` // pass /dev/kvm into the sandbox
+	TimeoutSec  int  `json:"timeout_sec,omitempty"`
+	TTY         bool `json:"tty,omitempty"`
+	TTYCols     int  `json:"tty_cols,omitempty"` // 0 = 120
+	TTYRows     int  `json:"tty_rows,omitempty"` // 0 = 40
 	// Detach keeps the job running after the requesting command returns
 	// (dev servers for previews).
 	Detach bool `json:"detach,omitempty"`

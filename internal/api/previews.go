@@ -15,6 +15,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 // Previews are served by internal/preview on their own host names. This file
@@ -44,6 +45,21 @@ func (s *Server) listPreviews(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, keep(v, func(x core.Preview) bool {
 		return s.previewLevel(r.Context(), me, x) >= access.Read
 	}))
+}
+
+// openScreen makes the live screen of a machine itself, for who manages it.
+// Whether anything is shown is decided on the machine, at each connection.
+func (s *Server) openScreen(w http.ResponseWriter, r *http.Request) {
+	p := s.previews(w)
+	if p == nil {
+		return
+	}
+	out, err := p.Create(r.Context(), core.Preview{NodeID: r.PathValue("id"), Port: proto.ScreenPort})
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) deletePreview(w http.ResponseWriter, r *http.Request) {

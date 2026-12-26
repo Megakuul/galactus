@@ -381,11 +381,13 @@ project.
 
 - **Wants:** The knowledge is in the project, not in a chat.
 - **Behaves:** `docs/` has IDEA, REQUIREMENTS, STATUS and DECISIONS. New
-  projects get them; in others the agent writes them when there is something to
-  keep.
+  projects get them. For an imported repository, or a project that lacks some, a
+  session writes the missing ones from the code and the documents, if you want;
+  it can change nothing else (D160).
 - **Proof:** A new session with another model says correctly what is done and
   what is next.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself;
+  imported repositories: REAL.md, row 59.
 
 ### R3.2 State, not diary
 
@@ -716,14 +718,17 @@ project.
 ### R9.3 Try what was built
 
 - **Wants:** Whatever kind of program it is, from anywhere.
-- **Behaves:** Web apps by link, logs and programs to download, screenshots;
+- **Behaves:** Web apps at their deployed address (D159), logs and programs to
+  download, screenshots;
   desktop programs and games live, with input.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.
-- **Built:** partly. **Stand-ins:** yes. **For real:** logs yes, screenshots no.
-- **Note:** **The live screen is missing.** Its parts exist
-  (`internal/screencast`), nothing uses them. A program on a machine that does
-  not share its screen cannot be pictured either. Open.
+- **Built:** yes on Linux, partly elsewhere. **Stand-ins:** yes. **For real:**
+  REAL.md, row 58.
+- **Note:** On Linux each program gets a display of its own, so nobody's screen is
+  shown (D161). On macOS and Windows there is none: a program is on the
+  machine's own screen, which its owner has to allow. Of that one only the
+  view works there, without input, and on Linux with GNOME or KDE not at all.
 
 ### R9.4 What agents made is safe to open
 
@@ -895,7 +900,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   backup, or wait for you. No service ever runs twice on the same data. A server that comes back
   starts nothing old. Records at Cloudflare or Hetzner follow by themselves once
   you gave a token. The console says for every service what would happen if
-  its server died now (D160, [cluster.md](cluster.md#when-a-server-dies)).
+  its server died now (D162, [cluster.md](cluster.md#when-a-server-dies)).
 - **Proof:** Switch off Galactus and then one of three servers: within minutes every address
   answers again, with the data. Switch both on: nothing runs twice.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers that lose power, come back and are

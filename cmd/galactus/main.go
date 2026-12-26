@@ -45,6 +45,7 @@ THE USER
   report --reason R QUOTE    a user's message asks for an attack; tell admins
   imagine, make3d, compare   pictures, 3D models, a result beside its picture
 SHOWING RESULTS
+  screen, screenshot --job J   URL to operate a program with a window; its PNG
   screenshot [--node N]      PNG of a machine's screen; prints the file path
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
@@ -187,6 +188,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"brief":       (*app).cmdBrief,
 	"check":       (*app).cmdCheck,
 	"report":      (*app).cmdReport,
+	"screen":      (*app).cmdScreen,
 	"screenshot":  (*app).cmdScreenshot,
 	"artifact":    (*app).cmdArtifact,
 	"artifacts":   (*app).cmdArtifacts,

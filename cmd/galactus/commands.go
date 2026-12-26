@@ -44,13 +44,15 @@ const nodesUsage = `usage: galactus nodes [--json]
 
 Lists the user's machines: state, platform, CPU, the cores and memory your
 jobs may use right now out of what the user allows (free/max), how fast it
-is, GPUs with VRAM and APIs, and features (display, kvm, isolation, nix; screenshots or
-no-screenshots: whether the owner allows screen capture there). Offline and
-paused machines cannot run jobs, nor can one that "refuses jobs" (it only
-takes isolated jobs and cannot isolate them) or is "short of disk space";
-ask the user if you need one. One that is short of memory or updating takes
-jobs again by itself. On a node with no-private-network, jobs reach the
-internet but not the local network or the machine's own services.
+is, GPUs with VRAM and APIs, and features (display; job-displays: a job with
+--display gets one of its own; live-screen: its owner lets their own be
+watched; kvm, isolation, nix; screenshots or no-screenshots: whether the
+owner allows screen capture there). Offline and paused machines cannot run
+jobs, nor can one that "refuses jobs" (it only takes isolated jobs and
+cannot isolate them) or is "short of disk space"; ask the user if you need
+one. One that is short of memory or updating takes jobs again by itself. On
+a node with no-private-network, jobs reach the internet but not the local
+network or the machine's own services.
 
 SPEED is measured, one core/all threads, and compares across architectures;
 1.0 is one core of a Ryzen 7 3800X. The first number decides how long a
@@ -555,14 +557,17 @@ func writeQuestions(w io.Writer, qs []core.Question, now time.Time) {
 
 // ---------------------------------------------------------------- screenshot
 
-const screenshotUsage = `usage: galactus screenshot [--node NODE] [-o FILE]
+const screenshotUsage = `usage: galactus screenshot --job JOB [-o FILE]
+       galactus screenshot [--node NODE] [-o FILE]
 
-Captures the screen of a machine with a display and writes a PNG. Prints the
+Captures the display of a job started with "galactus run --display", or the
+screen of a machine, and writes a PNG. Prints the
 file path; open it with your image viewing tool to look at it. -o - writes
 the PNG to stdout. By default the file goes to the temp directory, not your
 working tree, so it is not committed by accident.
 
-A screenshot shows the owner's real screen, so two rules apply. The owner
+The display of a job shows only what that job draws, so nobody has to allow
+it. The screen of a machine is its owner's real one, so two rules apply. The owner
 must have enabled screen capture on that machine (galactus nodes shows
 "screenshots" among its features; it is off unless they allow it). And a
 session may only capture a machine it has run a job on in this session
@@ -575,6 +580,7 @@ online machine you may capture is used.
 func (a *app) cmdScreenshot(args []string) int {
 	fs := a.flags("screenshot", screenshotUsage)
 	node := fs.String("node", "", "machine `NODE` name or ID")
+	job := fs.String("job", "", "`JOB` ID whose display to capture")
 	out := fs.String("o", "", "output `FILE`, - for stdout")
 	pos, code, done := fs.parse(args, true)
 	if done {
@@ -583,11 +589,14 @@ func (a *app) cmdScreenshot(args []string) int {
 	if len(pos) > 0 {
 		return fs.usageErr("unexpected argument %q", pos[0])
 	}
+	if *job != "" && *node != "" {
+		return fs.usageErr("give --job or --node, not both")
+	}
 	c, code, ok := a.connect()
 	if !ok {
 		return code
 	}
-	png, name, err := c.screenshot(context.Background(), *node)
+	png, name, err := c.screenshot(context.Background(), *node, *job)
 	if err != nil {
 		return a.fail(err)
 	}

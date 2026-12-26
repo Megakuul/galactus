@@ -74,6 +74,8 @@ func TestSchedulerMatching(t *testing.T) {
 			reasons: map[string]string{"workstation": `nvidia "RTX 4090" with 24.0 GiB VRAM and APIs [cuda vulkan]`}},
 		{name: "display", needs: core.JobNeeds{Display: true}, fit: []string{"macbook", "workstation"},
 			reasons: map[string]string{"server": "has no display server"}},
+		{name: "real display", needs: core.JobNeeds{RealDisplay: true}, fit: []string{"macbook", "workstation"},
+			reasons: map[string]string{"server": "has no display server"}},
 		{name: "kvm", needs: core.JobNeeds{KVM: true}, fit: []string{"workstation"},
 			reasons: map[string]string{"macbook": "KVM is not usable", "server": "KVM is not usable"}},
 		{name: "cpu flags", needs: core.JobNeeds{CPUFlags: []string{"AVX2", "avx512f"}}, fit: []string{"workstation"},
@@ -222,6 +224,7 @@ func TestSchedulerPick(t *testing.T) {
 		return n
 	}
 	ws := workspaceID(core.JobRequest{ProjectID: "p", SessionID: "s"})
+	desktop := func(n *core.Node) { n.Capabilities.OS, n.Capabilities.Displays = "darwin", []string{"quartz"} }
 
 	cases := []struct {
 		name   string
@@ -249,6 +252,13 @@ func TestSchedulerPick(t *testing.T) {
 				n.Capabilities.Displays, n.Capabilities.Isolation = []string{"x11"}, "container"
 				n.Capabilities.Owner = &proto.OwnerSettings{}
 			})}, needs: core.JobNeeds{Display: true}, want: "a"},
+		{name: "a display of its own before a faster machine's desktop", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, needs: core.JobNeeds{Display: true}, want: "a"},
+		{name: "nobody's desktop while that machine is busy", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, busy: map[string]float64{"a": 8}, needs: core.JobNeeds{Display: true}, want: ""},
+		{name: "the desktop when it is named", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, needs: core.JobNeeds{Display: true, OS: "darwin"}, want: "b"},
+		{name: "the desktop when there is nothing else", nodes: []core.Node{node("b", 16, desktop)}, needs: core.JobNeeds{Display: true}, want: "b"},
 		{name: "mains beats synced", nodes: []core.Node{
 			node("a", 8, func(n *core.Node) { n.Load.OnBattery = true }), node("b", 16, nil)}, synced: "a", want: "b"},
 		{name: "paused is skipped", nodes: []core.Node{
@@ -534,5 +544,29 @@ func TestUpdatingNodeGetsNoJobs(t *testing.T) {
 	s.nodes["id-a"].node.Load.Updating = false
 	if ns, why := s.pickLocked(schedJob("j", core.JobNeeds{})); ns == nil {
 		t.Fatal(why)
+	}
+}
+
+// TestJobDisplay: a headless machine that makes displays takes jobs that need
+// one, without its owner's leave, but not those that want its real one.
+func TestJobDisplay(t *testing.T) {
+	headless := core.Node{ID: "a", Name: "a", Online: true, Capabilities: proto.Capabilities{OS: "linux", Isolation: "container", VirtualDisplay: true, Owner: &proto.OwnerSettings{}}}
+	desk := headless
+	desk.Capabilities.Displays = []string{"wayland"}
+	for name, n := range map[string]core.Node{"headless": headless, "with a desktop": desk} {
+		if why := mismatches(n, core.JobNeeds{Display: true}); len(why) != 0 {
+			t.Errorf("%s: a display of its own: %q", name, why)
+		}
+		if why := mismatches(n, core.JobNeeds{Display: true, RealDisplay: true}); len(why) != 1 {
+			t.Errorf("%s: its real display without the owner's word: %q", name, why)
+		}
+	}
+	desk.Capabilities.Owner = &proto.OwnerSettings{AllowDisplay: true}
+	if why := mismatches(desk, core.JobNeeds{RealDisplay: true}); len(why) != 0 {
+		t.Errorf("allowed real display: %q", why)
+	}
+	headless.Capabilities.VirtualDisplay = false
+	if why := mismatches(headless, core.JobNeeds{Display: true}); len(why) != 1 || !strings.Contains(why[0], "cannot make a display") {
+		t.Errorf("a helper that makes none: %q", why)
 	}
 }

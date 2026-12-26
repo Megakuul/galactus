@@ -10,6 +10,7 @@ import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { followUpText } from '../../lib/followup.js';
 import { cleanupText } from '../../lib/cleanup.js';
 import { shortPath } from '../../lib/tools.js';
+import { isScreen, previewName } from '../../lib/preview.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress, toggle, toastError } from '../../ui/kit.js';
 import { needsLogin } from '../../lib/usage.js';
@@ -249,17 +250,17 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   };
 
   // -------------------------------------------------------------- previews
-  const previewsB = block('Previews');
+  const previewsB = block('Live screens');
   const paintPreviews = () => {
-    const list = model.previews.value;
+    const list = model.previews.value.filter((p) => isScreen(p.port));
     previewsB.hidden = !list.length;
     previewsB.setCount(list.length);
     if (previewsB.hidden) return;
     mount(previewsB.body, list.map((p) => {
-      const close = h('button', { class: 'icon-btn icon-btn-sm', type: 'button', title: 'Stop sharing this port', aria: { label: 'Remove preview' } }, icon('x'));
+      const close = h('button', { class: 'icon-btn icon-btn-sm', type: 'button', title: 'Stop sharing this screen', aria: { label: 'Remove live screen' } }, icon('x'));
       close.addEventListener('click', () => busy(close, async () => { await api.previews.remove(p.id); model.previews.set(model.previews.value.filter((x) => x.id !== p.id)); }));
       return h('div', { class: 'panel-row' },
-        h('a', { class: 'panel-link grow', href: api.previews.openURL(p.id), target: '_blank', rel: 'noopener' }, icon('eye'), h('span', { class: 'grow truncate' }, `Port ${p.port} on ${data.nodeName(p.node_id)}`), icon('external')), model.session.value && mayUse('project', model.session.value.project_id) ? close : null);
+        h('a', { class: 'panel-link grow', href: api.previews.openURL(p.id), target: '_blank', rel: 'noopener' }, icon('eye'), h('span', { class: 'grow truncate' }, previewName(p, data.nodeName(p.node_id))), icon('external')), model.session.value && mayUse('project', model.session.value.project_id) ? close : null);
     }));
   };
 

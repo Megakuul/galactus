@@ -44,6 +44,7 @@ import (
 	"github.com/megakuul/galactus/internal/nodes"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
+	"github.com/megakuul/galactus/internal/proto"
 	"github.com/megakuul/galactus/internal/session"
 	"github.com/megakuul/galactus/internal/settings"
 	"github.com/megakuul/galactus/internal/storage"
@@ -236,12 +237,15 @@ func (a *App) build() error {
 	}
 	a.Previews.UseApps(a.Deployments)
 	// Sessions made these before they lost the command (D159). What they show
-	// is not what is deployed.
+	// is not what is deployed. Live screens are no ports and outlive a restart.
 	old, err := a.Previews.List(a.ctx, "")
 	if err != nil {
 		return fmt.Errorf("previews: %w", err)
 	}
 	for _, p := range old {
+		if p.Port == proto.ScreenPort {
+			continue
+		}
 		if err := a.Previews.Delete(a.ctx, p.ID); err != nil {
 			return fmt.Errorf("previews: %w", err)
 		}
@@ -255,6 +259,7 @@ func (a *App) build() error {
 		Projects:    a.Projects,
 		Bus:         a.Bus,
 		Deployments: a.Deployments,
+		Previews:    a.Previews,
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,

@@ -44,7 +44,75 @@ func (fs *flagSet) noArgs(args []string) (code int, done bool) {
 const noPreviews = `there are no preview links any more, and nothing was created. Point the user to
 the deployed application: "galactus clusters" shows its address, and what "galactus ship" puts on
 the default branch is deployed there by itself. For what is deployed nowhere, show
-"galactus screenshot" or hand over a file with "galactus artifact", and say that it is not deployed`
+a picture or hand over a file with "galactus artifact", and say that it is not deployed. A program
+with a window has "galactus screen" and "galactus screenshot --job"`
+
+const screenUsage = `usage: galactus screen [--job JOB] [--json]
+       galactus screen --node NODE [--json]
+       galactus screen --close ID
+
+Prints a URL where the user watches and operates a program with a window,
+live, in the browser or on the phone: desktop programs, games, emulators,
+graphics. It asks for the user's login. It shows
+work in progress: what is delivered runs at the project's address.
+
+Start the program with "galactus run --display --detach" first. It gets a
+display of its own (1920x1080, Wayland and X11), so it needs no monitor and
+nobody's desktop is touched; add --gpu for hardware rendering. Without --job,
+your only running job with a display is shown. The URL stops working when the
+job ends; --close removes it earlier (the ID is the first part of the URL's
+host name). To look at the display yourself: "galactus screenshot --job JOB".
+
+--node NODE shows the machine's own screen instead, with whatever its user
+has on it. Only people who manage that machine can open the URL, and only
+after its owner allowed it on the machine (galactus-node config
+--live-screen=view, or =control to operate it too, on Linux only); otherwise
+galactus exits 126. Jobs on macOS and Windows have no display of their own: with --display
+they use the machine's screen.
+
+Example:
+  JOB=$(galactus run --display --detach -- ./build/game)
+  galactus screenshot --job "$JOB"
+  galactus screen --job "$JOB"
+`
+
+func (a *app) cmdScreen(args []string) int {
+	fs := a.flags("screen", screenUsage)
+	job := fs.String("job", "", "`JOB` ID whose display to show")
+	node := fs.String("node", "", "show the real screen of the machine `NODE`")
+	closeID := fs.String("close", "", "remove the live screen with this `ID`")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if code, done := fs.noArgs(args); done {
+		return code
+	}
+	if *job != "" && *node != "" || *closeID != "" && *job+*node != "" {
+		return fs.usageErr("give only one of --job, --node and --close")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	method, path, body := "POST", wire.PathScreens, any(wire.ScreenRequest{Node: *node, Job: *job})
+	if *closeID != "" {
+		method, path, body = "DELETE", pathFor(wire.PathScreen, *closeID), nil
+	}
+	var res wire.ScreenView
+	if err := c.do(context.Background(), method, path, nil, body, &res); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(res)
+	}
+	if *closeID != "" {
+		fmt.Fprintf(a.stdout, "closed live screen %s\n", res.ID)
+		return 0
+	}
+	fmt.Fprintln(a.stdout, res.URL)
+	if res.Warning != "" {
+		fmt.Fprintf(a.stderr, "galactus: warning: %s\n", res.Warning)
+	}
+	return 0
+}
 
 // cmdPreview answers sessions that remember the command from before D159. No
 // help mentions it.

@@ -31,7 +31,7 @@ type xdotoolInjector struct {
 }
 
 func xdotoolGeometry(env []string) (int, int) {
-	path, err := exec.LookPath("xdotool")
+	path, err := lookPath("xdotool")
 	if err != nil {
 		return 0, 0
 	}
@@ -49,7 +49,7 @@ func xdotoolGeometry(env []string) (int, int) {
 }
 
 func newXdotool(env []string) (injector, error) {
-	path, err := exec.LookPath("xdotool")
+	path, err := lookPath("xdotool")
 	if err != nil {
 		return nil, errors.New("xdotool is not installed on this node")
 	}

@@ -593,6 +593,8 @@ type startAs struct {
 	// resync: Galactus wrote the message and its file (resync.go), so nobody
 	// is judged by them.
 	resync bool
+	// memory: likewise, for the missing memory files (memory.go).
+	memory bool
 	// id is the session's ID, "" for a new one.
 	id string
 }
@@ -642,7 +644,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 			return core.Session{}, err
 		}
 	}
-	if !as.resync {
+	if !as.resync && !as.memory {
 		if err := m.screenFiles(ctx, project.ID, in.Files); err != nil {
 			return core.Session{}, err
 		}
@@ -731,7 +733,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
+	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -746,6 +748,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 			meta.PicturesLater = slices.Clone(from.meta.PicturesLater)
 		}
 		meta.Resync = !delegate && from.meta.Resync
+		meta.Memory = from.meta.Memory
 		// The successor works in the same tree, registered under the ID of
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
@@ -793,7 +796,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title, Checked: as.resync}
+	first := message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title, Checked: as.resync || as.memory, own: as.resync || as.memory}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)
@@ -1216,6 +1219,9 @@ type sessionMeta struct {
 	Taken []string `json:"taken,omitempty"`
 	// Resync: the session checks all requirements of its project (resync.go).
 	Resync bool `json:"resync,omitempty"`
+	// Memory: the session writes the missing memory files of its project and
+	// may deliver nothing else, until a user writes to it (memory.go).
+	Memory bool `json:"memory,omitempty"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }

@@ -84,12 +84,25 @@ type Config struct {
 	// it is asked every time, so a change applies at once. Nil allows
 	// nothing extra.
 	Policy func() Policy
+	// VirtualDisplay makes a display of its own for a job that asks for one;
+	// note tells the job's user what takes long. It returns nil where the
+	// machine makes none: the job then gets the real one, if it may.
+	VirtualDisplay func(ctx context.Context, jobID string, note func(string)) (*JobDisplay, error)
 	// IsolationChanged is called after SetIsolation changed the level. It
 	// must not block.
 	IsolationChanged func()
 	// FreeMemory is how much memory the machine has available; nil asks the
 	// system.
 	FreeMemory func() (uint64, bool)
+}
+
+// JobDisplay is a display that exists for one job.
+type JobDisplay struct {
+	// Env makes programs use it and no other display.
+	Env map[string]string
+	// Mounts are the sockets an isolated job needs to see, at their paths.
+	Mounts []string
+	Close  func()
 }
 
 // Info describes how this runner executes jobs.
@@ -146,6 +159,8 @@ type launchSpec struct {
 	kvm     bool
 	// readOnly are extra host directories the job must be able to read.
 	readOnly []string
+	// sockets are of the job's own display, seen at the same path.
+	sockets []string
 	// note reports something to the job's owner.
 	note func(string)
 }
@@ -970,10 +985,26 @@ func (r *Runner) run(j *job) proto.JobExit {
 		jobID: spec.JobID, argv: selfArgv(spec.Argv, helper), env: map[string]string{}, tree: tree, dir: dir, home: home, runDir: runDir,
 		tty: spec.TTY, gpu: spec.GPU, display: spec.Display, kvm: spec.KVM, note: j.note,
 	}
+	if spec.Display && !spec.RealDisplay && r.cfg.VirtualDisplay != nil {
+		if r.Level() == proto.IsolationStrong {
+			return failed("the job asks for a display, which strongly isolated jobs never get")
+		}
+		d, err := r.cfg.VirtualDisplay(j.ctx, spec.JobID, func(what string) { j.setPhase(proto.PhasePreparing, what) })
+		if err != nil {
+			return j.unstarted("no display for this job: %v", err)
+		}
+		if d != nil {
+			defer d.Close()
+			ls.display, ls.sockets = false, d.Mounts
+			for k, v := range d.Env {
+				ls.env[k] = v
+			}
+		}
+	}
 	// An isolated job sees the display only if it is handed in, so
 	// there the owner's word can be kept. A native job runs as the user
 	// and can reach the user's display whatever the helper does.
-	if spec.Display && how.info().Isolated() && !r.policy().AllowDisplay {
+	if ls.display && how.info().Isolated() && !r.policy().AllowDisplay {
 		if r.Level() == proto.IsolationStrong {
 			return failed("the job asks for this machine's display, which strongly isolated jobs never get")
 		}

@@ -24,7 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os/exec"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -58,8 +58,8 @@ type Options struct {
 
 	// AllowSession lets the node's own display session be streamed at all.
 	// Like AllowSessionInput it is consent of the person whose machine it
-	// is: the helper sets it from the owner's local configuration (the
-	// same switch that allows screenshots), never from a request. Without
+	// is: the helper sets it from the owner's local configuration
+	// (--live-screen), never from a request. Without
 	// it a Server for the session exists but shows nothing. A virtual
 	// display needs no such consent: it shows only what a job drew.
 	AllowSession bool
@@ -138,7 +138,7 @@ func (o Options) withDefaults() Options {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
+	if p, err := lookPath("ffmpeg"); err == nil {
 		o.ffmpeg = p
 	}
 	return o
@@ -282,7 +282,15 @@ func New(opts Options) (*Server, error) {
 
 // sessionRefused is what a viewer is told when the owner has not allowed
 // the node's own screen to be shown.
-const sessionRefused = "the owner of this node has not allowed its own display session to be captured; a virtual display can be streamed without that"
+var sessionRefused = "The owner of this machine has not allowed its own screen to be shown. They allow it on the machine itself: galactus-node config --live-screen=view" + orControl()
+
+// orControl adds the wider permission where there is input to allow.
+func orControl() string {
+	if runtime.GOOS != "linux" {
+		return "."
+	}
+	return " (or =control, to operate it too)."
+}
 
 // sessionInputRefusal is the consent rule: it returns why viewers may not
 // send input, or "" when they may.
@@ -290,7 +298,10 @@ func sessionInputRefusal(o Options) string {
 	if o.Display != nil || o.AllowSessionInput {
 		return ""
 	}
-	msg := "view only: this is the node's own display session, and its owner has not allowed remote input on this node"
+	if runtime.GOOS != "linux" {
+		return "View only: a screen cannot be operated from afar on this system yet"
+	}
+	msg := "View only: this is the machine's own screen, and its owner has not allowed to operate it from here (on the machine: galactus-node config --live-screen=control)"
 	if o.StartedBy == OriginJob {
 		msg += " (the stream was started by an agent's job, which cannot allow it)"
 	}
