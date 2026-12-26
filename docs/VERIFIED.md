@@ -1709,4 +1709,5 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   Installing, repairing, replacing and removing runs in `node-release.yml`
   (`TestMSI`) on Windows Server; its first run follows the delivery. The laptop's jobs have no administrator rights.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
-  with what real firmware says.
+  with what real firmware says. On `thebeast` the helper reads "HP", "ProLiant ML350p
+  Gen8".
