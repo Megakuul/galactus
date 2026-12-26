@@ -876,3 +876,10 @@ Show only what really needs the user under "Needs you" on the home page, and let
 
 **Audit:** [b] All of it (D166). [ ] The sessions that are finished and still open close by
 the same rule once this runs on the server, at the first look; not watched there yet.
+
+### Written down as an idea, started 2026-12-26 (the lid while a node restarts)
+"I found a bug in galactus-nodes.... while they are restarting they dont keep the lid open lock so devices with closed lids go to sleep exactly when you restart them...."
+
+**Audit:** [b] The lock outlives the helper by two minutes (D171, `cmd/galactus-node/awake.go`).
+Tested with a virtual lid (`nix/tests/lid.nix`). [ ] Not seen on a real laptop. The first
+update from an older helper still has the gap: the old program drops its lock.

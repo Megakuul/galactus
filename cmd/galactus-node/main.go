@@ -647,6 +647,11 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	cfg.Sync = syncer.Sync
 	cfg.Logf = log.Printf
 	owner := &consent{stateDir: c.stateDir, logf: log.Printf}
+	// First of all: after a restart the request of the helper before this one
+	// is running out.
+	awakeCtx, endAwake := context.WithCancel(context.Background())
+	defer endAwake()
+	go stayAwake(awakeCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
 	cfg.Policy = func() runner.Policy { return owner.get().policy() }
 	// Both the owner's and the console's changes are worth a new report.
 	reprobe := make(chan struct{}, 1)
@@ -765,7 +770,6 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 			log.Printf("this machine's capabilities changed; the control plane was told")
 		}
 	})
-	go stayAwake(runCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
 	go screens.watch(runCtx, time.Second)
 	if wsBudget > 0 {
 		go newCleaner(r, c.workDir, wsBudget, *wsAge, log.Printf).run(runCtx)

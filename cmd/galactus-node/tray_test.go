@@ -6,8 +6,10 @@ import (
 	le "encoding/binary"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -94,13 +96,18 @@ func TestStayAwake(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "held")
 	refused := awakeRequest{"everything", []string{"sh", "-c", "echo denied >&2; exit 1"}}
-	granted := awakeRequest{"sleep", []string{"sh", "-c", "touch '" + marker + "'; cat; rm '" + marker + "'"}}
+	granted := awakeRequest{"sleep", []string{"sh", "-c", "echo $$ >'" + marker + "'; cat; sleep 1; rm '" + marker + "'"}}
 	var mu sync.Mutex
 	var log []string
 	want := true
 	logf := func(f string, a ...any) { mu.Lock(); defer mu.Unlock(); log = append(log, f) }
 	set := func(v bool) { mu.Lock(); defer mu.Unlock(); want = v }
-	held := func() bool { _, err := os.Stat(marker); return err == nil }
+	// Withdrawn at once means killed, which leaves the file.
+	held := func() bool {
+		b, err := os.ReadFile(marker)
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		return err == nil && processAlive(pid)
+	}
 	wait := func(v bool, what string) {
 		t.Helper()
 		for end := time.Now().Add(10 * time.Second); held() != v; time.Sleep(10 * time.Millisecond) {
@@ -122,7 +129,41 @@ func TestStayAwake(t *testing.T) {
 	wait(true, "the request was not made again")
 	cancel()
 	<-done
-	if held() {
-		t.Error("the request outlives the helper")
+	if !held() {
+		t.Error("the request ends with the helper: a laptop with a closed lid sleeps at every restart")
+	}
+}
+
+// TestAwakeHolder ends as the helper does when it is killed: nothing withdraws
+// the request, it only sees the end of its input.
+func TestAwakeHolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows nodes change the power plans instead")
+	}
+	cmd := exec.Command("sh", untilGone(2 * time.Second)[1:]...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	over := make(chan struct{})
+	go func() { cmd.Wait(); close(over) }()
+	select {
+	case <-over:
+		t.Fatal("ends while the helper runs")
+	case <-time.After(3 * time.Second):
+	}
+	in.Close()
+	select {
+	case <-over:
+		t.Fatal("ends with the helper")
+	case <-time.After(time.Second):
+	}
+	select {
+	case <-over:
+	case <-time.After(20 * time.Second):
+		t.Fatal("stays for good")
 	}
 }

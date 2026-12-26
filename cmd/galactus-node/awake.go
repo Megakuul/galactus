@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -16,13 +15,20 @@ import (
 //
 //   - While the helper runs and its owner wants it (keep_awake in
 //     config.json), it holds a request of the operating system not to sleep.
-//     That needs no administrator, changes nothing on the machine and ends
-//     with the helper. This file.
+//     That needs no administrator and changes nothing on the machine. This
+//     file.
 //   - What only an administrator can decide, above all what closing the lid
 //     does, `galactus-node setup` changes once, with sudo, and `service
 //     uninstall` takes back (setup_linux.go, setup_darwin.go).
 //
 // On Windows setup changes the power plans instead (power.go).
+//
+// The request outlives the helper by awakeGrace. A laptop with a closed lid
+// suspends in the moment nobody asks it not to, so a request that ended with
+// the helper would send it to sleep at every restart: an update, a crash, a
+// changed service. The next helper makes its own request long before the old
+// one ends. A helper cannot tell a restart from a stop, so a machine whose
+// helper was stopped for good sleeps that much later.
 
 // awakeRequest is a program that keeps the machine awake for as long as it
 // runs, and what it prevents.
@@ -33,29 +39,44 @@ type awakeRequest struct {
 
 const awakeWhy = "This machine lends its compute to Galactus"
 
+// awakeGrace has to cover RestartSec of the service and the start of the
+// helper, also when an update did not start and the old version takes over.
+const awakeGrace = 2 * time.Minute
+
+// untilGone is what a request is held for: its standard input, which ends
+// with the helper however it dies, and the grace after that.
+func untilGone(grace time.Duration) []string {
+	return []string{"sh", "-c", fmt.Sprintf("cat >/dev/null; sleep %d", int(grace.Seconds()))}
+}
+
 // awakeRequests are tried in order; the first one the system grants is held.
 func awakeRequests() []awakeRequest {
 	switch runtime.GOOS {
 	case "linux":
-		inhibit := func(what string) []string {
-			// cat ends when its input does, so nothing outlives the helper,
-			// however it dies.
-			return []string{"systemd-inhibit", "--what=" + what, "--who=Galactus node", "--why=" + awakeWhy, "--mode=block", "cat"}
+		var requests []awakeRequest
+		for _, r := range []struct{ prevents, what string }{
+			{"sleep, also when idle and when the lid closes", "sleep:idle:handle-lid-switch"},
+			{"sleep, but not when the lid closes", "sleep:idle"},
+			{"sleep when idle", "idle"},
+		} {
+			inhibit := append([]string{"systemd-inhibit", "--what=" + r.what, "--who=Galactus node", "--why=" + awakeWhy, "--mode=block"}, untilGone(awakeGrace)...)
+			// systemd kills what is left of a service when it stops, so the
+			// request gets a scope of its own. Without a user manager there is
+			// no service either, and it is held as it is.
+			scope := []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--description=Galactus node: keeps this machine awake"}
+			requests = append(requests, awakeRequest{r.prevents, append(scope, inhibit...)}, awakeRequest{r.prevents, inhibit})
 		}
-		return []awakeRequest{
-			{"sleep, also when idle and when the lid closes", inhibit("sleep:idle:handle-lid-switch")},
-			{"sleep, but not when the lid closes", inhibit("sleep:idle")},
-			{"sleep when idle", inhibit("idle")},
-		}
+		return requests
 	case "darwin":
-		return []awakeRequest{{"sleep when idle", []string{"caffeinate", "-i", "-s", "-w", fmt.Sprint(os.Getpid())}}}
+		return []awakeRequest{{"sleep when idle", append([]string{"caffeinate", "-i", "-s"}, untilGone(awakeGrace)...)}}
 	}
 	return nil
 }
 
 // stayAwake holds one of the requests whenever wanted says so, until ctx
-// ends. A refusal is logged once and tried again later: Linux grants these
-// requests to whoever is logged in, which may come after the boot.
+// ends; then the request is left to run out by itself. A refusal is logged
+// once and tried again later: Linux grants these requests to whoever is logged
+// in, which may come after the boot.
 func stayAwake(ctx context.Context, requests []awakeRequest, wanted func() bool, poll, retry time.Duration, logf func(string, ...any)) {
 	var release func()
 	var ended <-chan struct{}
@@ -67,7 +88,6 @@ func stayAwake(ctx context.Context, requests []awakeRequest, wanted func() bool,
 			release, ended = nil, nil
 		}
 	}
-	defer drop()
 	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
@@ -86,6 +106,9 @@ func stayAwake(ctx context.Context, requests []awakeRequest, wanted func() bool,
 					release, ended, refused = stop, done, false
 					logf("keeping this machine awake: no %s", r.prevents)
 					break
+				}
+				if ctx.Err() != nil {
+					return
 				}
 				why = append(why, err.Error())
 			}
@@ -109,9 +132,12 @@ func stayAwake(ctx context.Context, requests []awakeRequest, wanted func() bool,
 }
 
 // hold starts a program and reports it as held once it has survived the
-// moment in which a refused one exits.
+// moment in which a refused one exits. stop ends it at once; without it, it
+// sees the end of its input when this process ends.
 func hold(ctx context.Context, argv []string) (stop func(), done <-chan struct{}, err error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
+	// A process group of its own: launchd kills the helper's when it ends.
+	cmd.SysProcAttr = apartFromTerminal()
 	var out strings.Builder
 	cmd.Stderr = &out
 	in, err := cmd.StdinPipe()
@@ -128,19 +154,15 @@ func hold(ctx context.Context, argv []string) (stop func(), done <-chan struct{}
 		close(over)
 	}()
 	stop = func() {
+		killGroup(cmd.Process)
+		<-over
 		in.Close()
-		select {
-		case <-over:
-		case <-time.After(time.Second):
-			cmd.Process.Kill()
-			<-over
-		}
 	}
 	select {
 	case <-over:
 		return nil, nil, fmt.Errorf("%s: %s", argv[0], strings.TrimSpace(out.String()))
 	case <-ctx.Done():
-		stop()
+		in.Close()
 		return nil, nil, ctx.Err()
 	case <-time.After(time.Second):
 		return stop, over, nil
