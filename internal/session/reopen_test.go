@@ -379,61 +379,78 @@ func TestStuckAtRest(t *testing.T) {
 }
 
 func TestAskedIn(t *testing.T) {
-	for text, want := range map[string]struct {
-		asked string
-		sure  bool
-	}{
-		"Built.":                                           {},
-		"Which one?":                                       {"Which one?", true},
-		"Both work.\n\nA or B?\n\n1. A\n2. B":              {"A or B?\n\n1. A\n2. B", true},
-		"A or B?\n**Requirements: done**":                  {"A or B?", true},
-		"A or B?\r\n\r\nRequirements: open - x?":           {"A or B?", true},
-		"A or B?\n\nI would take A.\n\nRequirements: done": {"A or B?\n\nI would take A.", false},
-		"Built.\n\nTell me which one goes live, A or B.":   {"Tell me which one goes live, A or B.", false},
-		"Sag mir, welches Logo es wird.":                   {"Sag mir, welches Logo es wird.", false},
-		"Built. Let me know if anything is wrong.":         {},
-		"See http://x.test/a?b=c or `a ? b : c`.":          {},
-		"Run it:\n```\nwhich one?\n```\nBuilt.":            {},
-		"Requirements: done":                               {},
-		"":                                                 {},
+	const sure, perhaps, no = "sure", "perhaps", "no"
+	for text, want := range map[string]string{
+		"Which one?":                             sure,
+		"Both work.\n\nA or B?\n\n1. A\n2. B":    sure,
+		"Both work. A or B?\n- A\n- B":           sure,
+		"A or B?\n**Requirements: done**":        sure,
+		"A or B?\r\n\r\nRequirements: open - x?": sure,
+		"Which logo goes live, A or B?\n\nI would take A.\n\nRequirements: done": sure,
+		"Which logo goes live? I'd take A.":                                      sure,
+		"Built. Tell me which one goes live.":                                    sure,
+		"I need a decision on which goes live.":                                  sure,
+		"Both are there. That is for you to decide.":                             sure,
+		"Sag mir, welches Logo es wird.":                                         sure,
+		"Du musst noch entscheiden, welches Logo live geht.":                     sure,
+
+		"There you choose the colour. Shipped.":           perhaps,
+		"The page has a menu to pick the logo. Shipped.":  perhaps,
+		"Why was it slow? An index was missing. Shipped.": perhaps,
+		"What changed?\n\n- the button\n- the text":       perhaps,
+		"What changed?\n\nThe button is blue.":            perhaps,
+		"The decision is in DECISIONS.md.":                perhaps,
+
+		"Built.": no,
+		"Built. Let me know if anything is wrong.": no,
+		"See http://x.test/a?b=c or `a ? b : c`.":  no,
+		"Run it:\n```\nwhich one?\n```\nBuilt.":    no,
+		"Requirements: done":                       no,
+		"":                                         no,
 	} {
-		if asked, sure := askedIn(text); asked != want.asked || sure != want.sure {
-			t.Errorf("%q: %q %v, want %+v", text, asked, sure, want)
+		asked, s := askedIn(text)
+		got := no
+		if s {
+			got = sure
+		} else if asked != "" {
+			got = perhaps
+		}
+		if got != want {
+			t.Errorf("%q: %s (%q), want %s", text, got, asked, want)
 		}
 	}
 }
 
-// Where Galactus cannot be sure that a question is one, "done" does not count
-// until the agent was told to file it; one it repeats is filed for it.
-func TestPerhapsAQuestionBesideDone(t *testing.T) {
-	for _, said := range []string{"Which logo should go live, A or B?\n\nI would take A.", "Tell me which logo should go live, A or B."} {
-		for _, repeats := range []bool{true, false} {
-			h := newHarness(t, config.Sandbox{Disabled: true})
-			h.followUps()
-			s := h.rested("say:hello")
-			h.finds("Built both. " + said + "\n\nRequirements: done")
-			h.follow(s.ID, core.SessionIdle)
-			h.waitEvent(s.ID, 0, core.EventAssistant, "logo")
-			h.waitState(s.ID, core.SessionIdle)
-			h.deliver(s.ID)
-			h.age(s.ID, month)
-			h.m.forgetFollowPast(s.ID)
-			h.wantKept(s.ID, "still checked")
-			if !repeats {
-				h.finds("Requirements: done")
-			}
-			h.follow(s.ID, core.SessionIdle)
-			h.waitEvent(s.ID, 0, core.EventUser, "seems to ask the user something")
-			h.waitState(s.ID, core.SessionIdle)
-			h.follow(s.ID, core.SessionIdle)
-			if repeats {
-				h.wantAsked(s.ID, "logo should go live")
-			} else {
-				h.wantFollow(s.ID, core.FollowUpDone, "everything")
-			}
-			if n := h.checks(s.ID); n != 2 {
-				t.Errorf("%d checks", n)
-			}
-		}
+// What only may be a question is never put to the user, but "done" does not
+// count until the agent was asked about it, and it is kept until then.
+func TestPerhapsAQuestion(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("There you choose the colour. Shipped.\n\nRequirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "colour")
+	h.waitState(s.ID, core.SessionIdle)
+	h.deliver(s.ID)
+	h.age(s.ID, month)
+	h.m.forgetFollowPast(s.ID)
+	h.wantKept(s.ID, "still checked")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "seems to ask the user something")
+	h.waitState(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "everything")
+	if n := h.checks(s.ID); n != 2 {
+		t.Errorf("%d checks", n)
+	}
+
+	off := h.rested("say:There_you_choose_the_colour.")
+	h.changeAccount(off.AccountID, func(a *core.Account) { a.Disabled = true })
+	h.follow(off.ID, core.SessionIdle)
+	h.deliver(off.ID)
+	h.age(off.ID, month)
+	h.wantKept(off.ID, "still checked")
+	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
+		t.Errorf("questions nobody asked: %+v", open)
 	}
 }

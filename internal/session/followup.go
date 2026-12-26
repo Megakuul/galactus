@@ -234,18 +234,31 @@ var (
 	questionMark = regexp.MustCompile(`\?($|[^\w=&/%])`)
 	listLine     = regexp.MustCompile(`^\s*([-*+•]|\(?\w{1,2}[.):])\s`)
 	inlineCode   = regexp.MustCompile("`[^`\n]*`")
-	// request is how a choice is left to the user without a question mark, in
-	// the languages agents answer in here.
-	request = regexp.MustCompile(`(?i)\b(tell me|let me know (wh|how|your)|(please|kindly) (choose|pick|decide|confirm|say|specify|select)|` +
-		`(choose|pick|decide) (one|between|which|whether)|(your|you) (choice|call|decision|decide|choose)|up to you|` +
-		`i need (your|you to)|(waiting|wait) for your|(which|whether|what) (\S+ ){0,6}you (want|prefer|would like)|` +
-		`sag(e|en sie)? mir|gib(t)? mir bescheid|bitte (w[äa]hl|entscheid|best[äa]tig)|deine (wahl|entscheidung)|entscheide (du|bitte|dich))`)
+
+	// These decide only together with a place in the message, see askedIn.
+	endsAsking = regexp.MustCompile(`\?[\s*_)"'”“»]*$`)
+	advice     = regexp.MustCompile(`(?i)^[\s*_>(]*(i('d|’d| would| recommend| suggest| prefer| lean)|my (recommendation|suggestion|advice|pick)|recommend|` +
+		`ich (würde|empfehle|rate|schlage)|mein(e)? (empfehlung|vorschlag))`)
+	adviceAfter = regexp.MustCompile(`(?i)\?[\s*_)"'”]+(i('d|’d| would| recommend| suggest| prefer)|my (recommendation|suggestion|pick)|ich (würde|empfehle)|meine empfehlung)`)
+	addressed   = regexp.MustCompile(`(?i)(^|[^\pL])(you|your|should|shall|or|want|which|du|dir|dein\pL*|sie|ihnen|soll|sollen|oder|möchtest|welche\pL*)($|[^\pL])`)
+
+	// request is a decision asked for in so many words without a question mark.
+	request = regexp.MustCompile(`(?i)(^|[.!:;,]\s+|\n)[*_\s]*((so |then |please |just )?tell me (which|what|whether|if you|how you)|(please )?let me know (which|whether|what you|if you (want|prefer))|` +
+		`please (choose|pick|decide|confirm)|i (still )?need (a|your) (decision|choice|answer|approval|confirmation)|` +
+		`(that|this|it|the choice|the decision)( is|'s) (up to you|yours|your (call|decision|choice)|for you to decide)|` +
+		`(bitte )?sag(en sie)? mir(,)? (welche|was|ob|wie)|bitte (wähle|entscheide|bestätige)|du musst (noch |das )*(selbst )?(entscheiden|wählen)|` +
+		`(das|die entscheidung|die wahl) (ist|liegt) (deine (entscheidung|wahl)|bei dir)|ich brauche (noch )?(eine|deine) (entscheidung|antwort|wahl))`)
+	// hint is any word of choosing. It says little: enough to ask the agent
+	// once more, never enough to ask the user.
+	hint = regexp.MustCompile(`(?i)(^|[^\pL])(tell me|let me know (wh|how)|choos|chose|choice|pick|decid|decision|prefer|up to you|your call|approv|confirm|` +
+		`wait(ing)? for you|entscheid|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
 )
 
-// askedIn is what a message asks of the user, from there to its end, or "".
-// It is sure when the message ends with it, or with the choices listed below;
-// anywhere else it may be a figure of speech, which only the agent can tell.
-// The verdict of a check is no part of what is said, and neither is code.
+// askedIn is what a message may ask of the user, from there to its end, or "".
+// It is sure when it can be nothing else: the message ends with a question,
+// also with the choices or the agent's advice below it, or asks for a decision
+// in so many words. The rest may be a figure of speech, which only the agent
+// can tell. The verdict of a check is no part of what is said, nor is code.
 func askedIn(text string) (asked string, sure bool) {
 	var paragraphs []string
 	open, code := false, false
@@ -266,23 +279,53 @@ func askedIn(text string) (asked string, sure bool) {
 		}
 		open = true
 	}
-	sure = true
+	from, atEnd := -1, true
 	for i := len(paragraphs) - 1; i >= 0; i-- {
 		p := inlineCode.ReplaceAllString(paragraphs[i], "x")
-		mark := questionMark.MatchString(p)
-		if mark || request.MatchString(p) {
-			return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n")), sure && mark
+		rest := func() string { return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n")) }
+		head, choices := p, false // a list right below belongs to the question
+		for {
+			cut := strings.LastIndexByte(head, '\n')
+			if cut < 0 || !listLine.MatchString(head[cut+1:]) || questionMark.MatchString(head[cut+1:]) {
+				break
+			}
+			head, choices = head[:cut], true
 		}
-		for line := range strings.Lines(p) {
-			sure = sure && listLine.MatchString(line)
+		last := i == len(paragraphs)-1 && !choices
+		switch {
+		case request.MatchString(p),
+			atEnd && endsAsking.MatchString(head) && (last || addressed.MatchString(head)),
+			atEnd && adviceAfter.MatchString(head) && addressed.MatchString(head):
+			return rest(), true
+		}
+		if from < 0 && (questionMark.MatchString(p) || hint.MatchString(p)) {
+			from = i
+		}
+		atEnd = atEnd && (advice.MatchString(p) || onlyList(p))
+	}
+	if from < 0 {
+		return "", false
+	}
+	return strings.TrimSpace(strings.Join(paragraphs[from:], "\n\n")), false
+}
+
+func onlyList(p string) bool {
+	for line := range strings.Lines(p) {
+		if !listLine.MatchString(line) {
+			return false
 		}
 	}
-	return "", false
+	return true
 }
 
 func mayAsk(text string) bool {
 	asked, _ := askedIn(text)
 	return asked != ""
+}
+
+func asks(text string) bool {
+	_, sure := askedIn(text)
+	return sure
 }
 
 // ---------------------------------------------------------------- settings
@@ -447,7 +490,7 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 // not filed and that no check is going to have filed soon.
 func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
-		s.State == core.SessionFailed || st.past.failure != "" || !mayAsk(st.past.said) {
+		s.State == core.SessionFailed || st.past.failure != "" || !asks(st.past.said) {
 		return false
 	}
 	switch st.act {
@@ -608,7 +651,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		switch {
 		case st.rec.Question != "":
 			st.State, st.Reason = core.FollowUpAsked, "it waits for your answer"
-		case failed || (st.open == 0 && (mayAsk(st.past.said) || st.past.undelivered != "")):
+		case failed || (st.open == 0 && (asks(st.past.said) || st.past.undelivered != "")):
 			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
 		default:
 			st.unasked = true
@@ -712,6 +755,9 @@ func (m *Manager) followed(ctx context.Context, v survey, s core.Session, meta s
 	case core.FollowUpOff:
 		if st.NeedsUser {
 			return true, false, nil // once the user has seen to its account
+		}
+		if st.stuck && st.open == 0 && mayAsk(st.past.said) {
+			return true, false, nil // its agent has yet to say whether that is a question
 		}
 		// Nobody asks it whether it is done (Antigravity, or switched off),
 		// but the agent that checked its work before the delivery said so.
@@ -1158,10 +1204,10 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 	}
 	text := fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title)
 	details := told + why
-	if q, _ := askedIn(st.past.said); q != "" && st.past.failure == "" {
+	if asks(st.past.said) && st.past.failure == "" {
 		text = fmt.Sprintf("The session %q stopped with a question to you. What do you answer?", s.Title)
 		said := []rune(strings.TrimSpace(st.past.said))
-		if n := max(1000, len([]rune(q))+200); len(said) > n {
+		if n := 1500; len(said) > n {
 			said = append([]rune("…"), said[len(said)-n:]...)
 		}
 		details = "Its last words were:\n\n" + string(said)
