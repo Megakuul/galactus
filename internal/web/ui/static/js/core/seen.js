@@ -106,7 +106,9 @@ export function onBack(fn) {
   return () => backSubs.delete(fn);
 }
 
-const SINCE = 'galactus.since'; // outlives a reload
+// Both outlive a reload, and also a tab the browser put away for hours.
+const SINCE = 'galactus.since';
+const HERE = 'galactus.here'; // the last touch of this tab
 function setSince(v) {
   since.set(v);
   try { sessionStorage.setItem(SINCE, String(v)); } catch { /* private mode */ }
@@ -123,7 +125,7 @@ function touch() {
   for (const fn of [...backSubs]) fn();
   if (gap < AWAY) return;
   // Before anything here is marked as a visit: the last one, here or elsewhere.
-  mark('visit', new Date(was).toISOString());
+  visited(was);
   setSince(ms(marks.value.visit));
   const by = user;
   load().then((ok) => { if (ok && by === user) setSince(ms(marks.value.visit)); });
@@ -142,20 +144,29 @@ function input(e) {
   touch();
 }
 
+/** The visit lasts until the last touch. */
+function visited(at = touched) {
+  try { sessionStorage.setItem(HERE, String(at)); } catch { /* private mode */ }
+  mark('visit', new Date(at).toISOString());
+}
+
 function goodbye() {
   if (user === null) return;
-  const away = Date.now() - touched >= NOBODY;
-  // Hiding and closing come together; one is enough.
-  if (Date.now() - ms(marks.value.visit) > 1000) mark('visit', new Date(away ? touched : Date.now()).toISOString());
+  // Hiding and closing come together; the second changes nothing.
+  if (!hidden && Date.now() - touched < NOBODY) touched = Date.now();
+  visited();
   send(true);
 }
+
+// A screen that is just left alone is neither hidden nor closed, so the other
+// devices hear of the visit while it lasts.
+if (typeof document !== 'undefined') setInterval(() => { if (user !== null && !hidden) visited(); }, NOBODY);
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.addEventListener) {
   for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(t, input, { passive: true, capture: true });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { touch(); return; }
     goodbye();
-    if (Date.now() - touched < NOBODY) touched = Date.now();
     hidden = true;
   });
   window.addEventListener('pagehide', goodbye);
@@ -169,7 +180,7 @@ export function enter(id) {
   if (other) {
     marks.set({});
     unsent.set({});
-    try { sessionStorage.removeItem(SINCE); } catch { /* private mode */ }
+    try { sessionStorage.removeItem(HERE); } catch { /* private mode */ }
   } else if (unsent.value === null) {
     // From before the server kept them: all that this browser knows.
     const visit = pref('lastVisit', 0);
@@ -179,8 +190,11 @@ export function enter(id) {
   }
   whose.set(id);
   user = id;
+  // Only a reload within the same visit goes on with its start.
   let kept = 0;
-  try { kept = Number(sessionStorage.getItem(SINCE)) || 0; } catch { /* private mode */ }
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(HERE)) < AWAY) kept = Number(sessionStorage.getItem(SINCE)) || 0;
+  } catch { /* private mode */ }
   setSince(kept || ms(marks.value.visit));
   load().then((ok) => { if (ok && !kept && user === id) setSince(ms(marks.value.visit)); });
   return other;

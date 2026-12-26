@@ -29,7 +29,7 @@ globalThis.fetch = async (url, init) => {
   }
   return new Response(JSON.stringify(init.method === 'PUT' ? {} : { marks: mine }), { headers: { 'Content-Type': 'application/json' } });
 };
-mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
+mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: T0 });
 const seen = await import('../ui/static/js/core/seen.js');
 const data = await import('../ui/static/js/core/data.js');
 const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise((r) => { setImmediate(r); }); } };
@@ -97,7 +97,30 @@ test('after hours away the digest starts at the last visit on any device', async
   assert.equal(Number(tab.get('galactus.since')), Date.parse(phone));
 });
 
-test('a notification read elsewhere is read here, and is not announced', async () => {
+test('a screen that is only left alone tells when it was left', async () => {
+  move(3);
+  const left = Date.now();
+  await pass(5);
+  await pass(0.1); // and sent a moment later
+  assert.equal(server.ada.visit, new Date(left).toISOString());
+});
+
+test('a tab the browser put away starts at the last visit, a reload does not', async () => {
+  move(4);
+  await pass(5);
+  const start = seen.since.value;
+  const again = async () => { seen.leave(); seen.enter('ada'); await settle(); };
+  await pass(10);
+  await again();
+  assert.equal(seen.since.value, start, 'reloaded');
+  await pass(300);
+  const phone = new Date(Date.now() - 3600_000).toISOString();
+  server.ada.visit = phone;
+  await again();
+  assert.equal(seen.since.value, Date.parse(phone));
+});
+
+test('a notification read elsewhere, and is not announced', async () => {
   const told = [];
   data.onNotify((n) => told.push(n.id));
   const note = (id, more) => data.notify({ id, kind: 'x', title: id, tone: 'danger', ...more });
