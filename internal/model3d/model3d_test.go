@@ -493,7 +493,25 @@ func TestModelLimit(t *testing.T) {
 	if _, err := s.Start(ctx, "p", "s", order("front", "left", "back", "right"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "subscription") {
 		t.Errorf("after an old file: %v", err)
 	}
+	// Once the reason is gone, the card forgets it without an order, and the
+	// same order waits for the file and pays nothing.
+	made = len(f.orders)
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error == nil {
+		t.Error("still refused, and the card does not say so")
+	}
+	again, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false)
+	if err != nil || !again.Reused || again.State != Running {
+		t.Errorf("a file asked for again: %+v %v", again, err)
+	}
 	f.noExport = ""
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error != nil {
+		t.Errorf("handed out: %s", *st.Error)
+	}
+	if again, err = s.Wait(ctx, "p", bad.ID, time.Second); err != nil || again.State != Done || again.NoFile != "" || len(f.orders) != made {
+		t.Errorf("%+v %v, %d orders", again, err, len(f.orders)-made)
+	}
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)
 	}

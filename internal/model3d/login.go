@@ -271,12 +271,29 @@ func (s *Service) renew(ctx context.Context, due func(login) bool) (string, erro
 	return next.Access, nil
 }
 
+// retryFile asks once more for a file that was refused. The reason may be gone
+// with an update of Galactus or another plan, and the card should not go on
+// giving it until somebody orders something.
+func (s *Service) retryFile(ctx context.Context) {
+	all, err := s.models(ctx)
+	if err != nil {
+		slog.Warn("model3d: the models cannot be read", "err", err)
+		return
+	}
+	if m := withoutFile(all, s.since(), s.now()); m != nil {
+		s.fileAgain(ctx, *m)
+	}
+}
+
 // KeepLogin renews a login that is not used, until ctx ends.
 func (s *Service) KeepLogin(ctx context.Context) {
 	for {
 		_, err := s.renew(ctx, func(l login) bool { return s.now().Sub(l.Renewed) > renewAfter })
 		if err != nil && !errors.Is(err, ErrNoLogin) {
 			slog.Warn("model3d: the login was not renewed; it is tried again", "err", err)
+		}
+		if err == nil {
+			s.retryFile(ctx)
 		}
 		select {
 		case <-ctx.Done():
