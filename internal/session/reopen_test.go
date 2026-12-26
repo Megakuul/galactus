@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -571,8 +572,12 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 		{"told about something else", "say:There_you_pick_the_colour.", nil},
 		{"third check", "say:hello", []string{"Requirements: open - tests", "Requirements: open - tests"}},
 	} {
-		for _, said := range []string{logo, timer} {
-			t.Run(c.name+"/"+said[:7], func(t *testing.T) {
+		for i, said := range []string{logo, timer,
+			"Built both logos.\n\nYou still have to pick the logo that goes live.\n\nBoth are in docs/logos.",
+			"Built both logos. The logo that goes live is your decision; the page shows A for now.",
+			"Built both logos. The one that goes live is still to be decided.",
+		} {
+			t.Run(fmt.Sprint(c.name, i), func(t *testing.T) {
 				h := newHarness(t, config.Sandbox{Disabled: true})
 				h.followUps()
 				s := h.rested(c.prompt)
@@ -593,11 +598,26 @@ func TestLikelyAQuestionComesUpLate(t *testing.T) {
 				check(said + "\n\nRequirements: done")
 				check(said + "\n\nRequirements: done") // named to it now; it stays with it
 				h.wantFollow(s.ID, core.FollowUpDone, "everything")
-				if n := h.count(s.ID, core.EventUser, "seems to ask the user something"); n == 0 {
+				asked := strings.TrimSpace(strings.SplitN(said, "\n\n", 3)[min(1, strings.Count(said, "\n\n"))])
+				if h.count(s.ID, core.EventUser, asked) == 0 {
 					t.Errorf("never asked about it\n%s", h.dump(s.ID))
 				}
 			})
 		}
+	}
+}
+
+// What the agent answers about its own choice needs no further check.
+func TestOwnChoiceSettles(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:There_you_pick_the_colour.")
+	h.finds("That described the page. I picked the font myself.\n\nRequirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitState(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "everything")
+	if n := h.checks(s.ID); n != 1 {
+		t.Errorf("%d checks", n)
 	}
 }
 
@@ -607,11 +627,11 @@ func TestNewQuestionInEveryCheck(t *testing.T) {
 	h.followUps()
 	s := h.rested("say:hello")
 	for _, what := range []string{"logo", "font", "icon", "name", "size"} {
-		h.finds("Which " + what + " should it be, A or B?\n\nBoth are there.\n\nRequirements: done")
+		h.finds("Which " + what + " goes live?\n\nBoth are there.\n\nRequirements: done")
 		h.follow(s.ID, core.SessionIdle)
 		h.waitState(s.ID, core.SessionIdle)
 	}
-	h.wantAsked(s.ID, "Which name should it be")
+	h.wantAsked(s.ID, "Which name goes live")
 	if n := h.checks(s.ID); n != 1+maxTells {
 		t.Errorf("%d checks", n)
 	}

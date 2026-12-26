@@ -101,12 +101,13 @@ type followRecord struct {
 
 // untold says how sure it is that a message asks something the agent was not
 // told about yet. One that was told, and still says it is done, has settled
-// what it was told; new words of choosing are then most likely about that.
+// what it was told, and nothing else. What it says about choices of its own
+// is then taken for its answer.
 func (rec *followRecord) untold(said string) asking {
 	most := askingNot
 	_, _, all := readAsked(said)
 	for _, p := range all {
-		if p.how > most && !slices.Contains(rec.Told, p.key) && (p.how > askingHint || rec.Tells == 0) {
+		if p.how > most && !slices.Contains(rec.Told, p.key) && (p.how > askingHint || rec.Tells == 0 || !ownChoice(p.key)) {
 			most = p.how
 		}
 	}
@@ -313,6 +314,14 @@ const (
 	// agent's advice below it, or asks for a decision in so many words.
 	askingSure
 )
+
+var (
+	bySelf = regexp.MustCompile(`(?i)(^|[^\pL])(i|we|ich|wir)($|[^\pL])`)
+	toUser = regexp.MustCompile(`(?i)(^|[^\pL])(you|your|yours|users?|du|dir|dich|dein\pL*|sie|ihnen|ihre?|nutzer\pL*)($|[^\pL])`)
+)
+
+// ownChoice reports whether a passage is about a choice of the agent only.
+func ownChoice(text string) bool { return bySelf.MatchString(text) && !toUser.MatchString(text) }
 
 // passage is a paragraph that may ask the user something.
 type passage struct {
@@ -580,8 +589,8 @@ func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	least := askingSure
 	if st.unasked || st.alone || st.stuck {
 		least = askingMaybe // no check is going to settle it
-	} else if st.State == core.FollowUpDone && st.rec.untold(st.past.said) == askingLikely {
-		least = askingLikely // it came up anew in every check
+	} else if st.State == core.FollowUpDone && st.rec.untold(st.past.said) >= askingMaybe {
+		least = askingMaybe // something new came up in every check
 	} else if st.held && (st.act == followCheck || st.act == followLook) {
 		least = askingLikely // one does, but its account is at a limit for long
 	}
