@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,19 +18,13 @@ const gib = 1 << 30
 // withServer runs a test on a server that has available left.
 func withServer(t *testing.T, available uint64) (*harness, func(hostState)) {
 	t.Helper()
-	old := serverPoll
+	poll, host := serverPoll, hostNow
+	t.Cleanup(func() { serverPoll, hostNow = poll, host })
+	var state atomic.Pointer[hostState]
+	state.Store(&hostState{total: 4 * gib, available: available})
 	serverPoll = 50 * time.Millisecond
-	t.Cleanup(func() { serverPoll = old })
-	h := newHarness(t, config.Sandbox{Disabled: true})
-	state := hostState{total: 4 * gib, available: available}
-	h.m.capacity.mu.Lock()
-	h.m.capacity.host = func() (hostState, bool) { return state, true }
-	h.m.capacity.mu.Unlock()
-	return h, func(s hostState) {
-		h.m.capacity.mu.Lock()
-		state = s
-		h.m.capacity.mu.Unlock()
-	}
+	hostNow = func() (hostState, bool) { return *state.Load(), true }
+	return newHarness(t, config.Sandbox{Disabled: true}), func(s hostState) { state.Store(&s) }
 }
 
 func (h *harness) waits(id string) bool {

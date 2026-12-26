@@ -34,6 +34,9 @@ import (
 // serverPoll is how often the server is looked at; 0 switches all of this off.
 var serverPoll = 5 * time.Second
 
+// hostNow reads what the server has left. Tests set it before the manager.
+var hostNow = readHost
+
 const (
 	// needDefault is what a session counts as needing until needSamples have
 	// been measured. An agent CLI takes 200 to 600 MiB.
@@ -186,7 +189,7 @@ type loadDay struct {
 }
 
 func newCapacity() *capacity {
-	return &capacity{host: readHost, waiting: map[string]waiter{}, entering: map[string]bool{}, memory: map[string]uint64{},
+	return &capacity{host: hostNow, waiting: map[string]waiter{}, entering: map[string]bool{}, memory: map[string]uint64{},
 		peak: map[string]uint64{}, procs: map[*sandbox.Process]*run{}, heavy: map[string]bool{}}
 }
 
