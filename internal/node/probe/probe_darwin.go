@@ -67,6 +67,7 @@ func collectPlatform(ctx context.Context, o Options, c *proto.Capabilities) {
 	has, _ := darwinBattery(ctx)
 	c.HasBattery = has
 	c.IsVM = sysctlU64("kern.hv_vmm_present") == 1
+	setComputer(c, "Apple", sysctlStr("hw.model"), "", "", "")
 }
 
 func darwinFlags(ctx context.Context, arch string) []string {

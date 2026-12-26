@@ -16,7 +16,7 @@ import {
 import { liveLog } from '../ui/content.js';
 import { installList, openMachineInstall } from './machine.js';
 import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
-import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
+import { chipMark, nodeNameProblem, osMark, makerMark, computerName, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { SCREEN_PORT, liveScreen } from '../lib/preview.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
@@ -60,6 +60,8 @@ const kindIcon = (n) => icon(nodeIcon(n), { cls: 'node-kind', label: KIND_NAME[n
 
 /** The mark if there is one, else the plain icon. */
 const markOr = (mark, ic) => (mark ? vendorMark(mark) : icon(ic));
+/** Who made the computer, for beside the kind of machine; not said twice where that is who made its system too. */
+const makerIcon = (n) => { const m = makerMark(capsOf(n)); return m && m !== osMark(capsOf(n)) ? vendorMark(m, computerName(capsOf(n))) : null; };
 /** What stands for a node: the mark of its system, else the kind of machine. */
 const nodeGlyph = (n) => markOr(osMark(capsOf(n)), nodeIcon(n));
 
@@ -248,8 +250,8 @@ function nodeCard(spark, n) {
     part('name', node.name, () => { name.textContent = node.name; });
     part('glyph', osMark(c) + nodeIcon(node), () => fill(glyph, nodeGlyph(node)));
     part('state', st.key, () => fill(state, pill(st.text, st.tone)));
-    part('sub', [nodeIcon(node), c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
-      osMark(c) ? kindIcon(node) : null,
+    part('sub', [nodeIcon(node), c.maker, c.model, c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
+      osMark(c) ? kindIcon(node) : null, makerIcon(node),
       node.online ? null : [timeEl(node.last_seen, { prefix: 'last seen ' }), ' · '],
       [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')));
     cpu.textContent = node.online ? fmtPercent(l.cpu_percent) : '–';
@@ -473,7 +475,7 @@ function detailHead(n) {
     const c = capsOf(node);
     const l = loadOf(node);
     const whose = ownerTag('node', node.id);
-    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, shortOf(node), l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, shortOf(node), l.on_battery, c.is_vm, c.maker, c.model, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
     if (next === sig) return;
     sig = next;
     const warn = iso.isolationWarning(node);
@@ -490,6 +492,7 @@ function detailHead(n) {
       warn ? tag(warn.text, { tone: 'warning', icon: 'alert', title: warn.title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(meta,
+      computerName(c) ? item('Computer', [makerIcon(node), computerName(c)]) : null,
       item('System', [osMark(c) ? kindIcon(node) : null, [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')]),
       item('Kernel', c.kernel || 'unknown'),
       item('Helper', node.helper_version ? `galactus-node ${node.helper_version}` : 'unknown'),
@@ -846,6 +849,7 @@ function capabilities(n) {
       ])),
       gpuCards.length ? gpuCards : capCard('Graphics', 'gpu', h('p', { class: 'small muted' }, 'No GPU. Jobs that need one are placed on another node.')),
       capCard('System', markOr(osMark(c), 'settings'), kv([
+        ['Computer', computerName(c) || null],
         ['OS', [osName(n), c.os_version].filter(Boolean).join(' · ')],
         ['Kernel', c.kernel ? mono(c.kernel) : null],
         ['Architecture', c.arch ? mono(c.arch) : null],

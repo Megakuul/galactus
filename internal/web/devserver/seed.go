@@ -262,7 +262,7 @@ func (s *server) seedNodes(now time.Time) {
 	const day = 24 * time.Hour
 	nodes := []*core.Node{
 		{ID: "atlas", Online: true, LastSeen: now, EnrolledAt: ago(58 * day), HelperVersion: "0.9.0",
-			Capabilities: proto.Capabilities{Hostname: "atlas", OS: "linux", OSVersion: "NixOS 26.11 (Yarara)", Kernel: "6.18.2", Arch: "amd64",
+			Capabilities: proto.Capabilities{Hostname: "atlas", Maker: "ASUSTeK COMPUTER INC.", Model: "ProArt X670E-CREATOR", OS: "linux", OSVersion: "NixOS 26.11 (Yarara)", Kernel: "6.18.2", Arch: "amd64",
 				CPU: proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Vendor: "AuthenticAMD", Sockets: 1, Cores: 16, Threads: 32, MaxMHz: 5759, Speed: 1.7, SpeedAll: 24.6,
 					Flags: []string{"sse4_2", "avx", "avx2", "fma", "bmi2", "aes", "sha_ni", "avx512f", "avx512bw", "avx512vl", "avx512_bf16", "avx_vnni", "svm", "popcnt"}},
 				MemoryBytes: 128 * gib, SwapBytes: 32 * gib,
@@ -282,7 +282,7 @@ func (s *server) seedNodes(now time.Time) {
 			Load: proto.Load{Time: now, CPUPercent: 34, MemoryUsedBytes: 41 * gib, JobCores: 6.5, JobMemoryBytes: 11 * gib, RunningJobs: 2,
 				GPUs: []proto.GPULoad{{UtilPercent: 38, VRAMUsedBytes: 7 * gib}}}},
 		{ID: "europa", Online: true, LastSeen: now, EnrolledAt: ago(30 * day), HelperVersion: "0.9.0",
-			Capabilities: proto.Capabilities{Hostname: "europa.local", OS: "darwin", OSVersion: "macOS 16.2", Kernel: "Darwin 25.2.0", Arch: "arm64",
+			Capabilities: proto.Capabilities{Hostname: "europa.local", Maker: "Apple", Model: "Mac16,7", OS: "darwin", OSVersion: "macOS 16.2", Kernel: "Darwin 25.2.0", Arch: "arm64",
 				CPU:         proto.CPU{Model: "Apple M4 Pro", Vendor: "Apple", Sockets: 1, Cores: 14, Threads: 14, MaxMHz: 4512, Speed: 2.2, SpeedAll: 17.8, Flags: []string{"neon", "asimd", "aes", "sha2", "sha3", "fp16", "sme"}},
 				MemoryBytes: 48 * gib,
 				Disks:       []proto.Disk{{Mount: "/", FS: "apfs", TotalBytes: 994 * gib, FreeBytes: 388 * gib}},
@@ -322,7 +322,7 @@ func (s *server) seedNodes(now time.Time) {
 			Limits: proto.Limits{Cores: 4, MemoryBytes: 7 * gib},
 			Load:   proto.Load{Time: now, CPUPercent: 6, MemoryUsedBytes: 2 * gib}},
 		{ID: "callisto", Online: false, LastSeen: ago(3*day + 2*time.Hour), EnrolledAt: ago(51 * day), HelperVersion: "0.8.4",
-			Capabilities: proto.Capabilities{Hostname: "callisto", OS: "linux", OSVersion: "Debian 13", Kernel: "6.12.9", Arch: "amd64",
+			Capabilities: proto.Capabilities{Hostname: "callisto", Maker: "Dell Inc.", Model: "OptiPlex 7060", OS: "linux", OSVersion: "Debian 13", Kernel: "6.12.9", Arch: "amd64",
 				CPU:         proto.CPU{Model: "Intel(R) Core(TM) i5-8500 CPU @ 3.00GHz", Vendor: "GenuineIntel", Sockets: 1, Cores: 6, Threads: 6, MaxMHz: 4100, Flags: []string{"sse4_2", "avx", "avx2", "fma", "aes", "vmx"}},
 				MemoryBytes: 16 * gib, SwapBytes: 2 * gib,
 				Disks:     []proto.Disk{{Mount: "/", FS: "ext4", TotalBytes: 468 * gib, FreeBytes: 97 * gib}},

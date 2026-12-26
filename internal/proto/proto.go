@@ -136,6 +136,11 @@ type Capabilities struct {
 	Kernel    string `json:"kernel"`
 	Arch      string `json:"arch"` // GOARCH naming: amd64, arm64
 
+	// Maker and Model are what the firmware calls the computer ("Dell Inc.",
+	// "XPS 13 9310"), empty where it says nothing useful.
+	Maker string `json:"maker,omitempty"`
+	Model string `json:"model,omitempty"`
+
 	CPU         CPU    `json:"cpu"`
 	MemoryBytes uint64 `json:"memory_bytes"`
 	SwapBytes   uint64 `json:"swap_bytes"`
