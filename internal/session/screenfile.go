@@ -196,4 +196,3 @@ func (r *run) addScreened(ctx context.Context, name string, src io.Reader) (stri
 	defer checked.Close()
 	return attach.Put(r.uploadsDir(), name, checked, uploadLimits)
 }
-
