@@ -477,6 +477,9 @@ type standing struct {
 	// halted: the user it works for or its project is out of use, or the user
 	// stopped it. Nobody is asked anything about it.
 	halted bool
+	// held: a usage limit of its account puts the next step off for longer
+	// than a question may wait. The usual wait between checks does not count.
+	held bool
 	// wrote: it is told to the user for the question in its last message.
 	wrote bool
 	// stuck: its account cannot go on until the user does something.
@@ -519,8 +522,8 @@ func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	least := askingSure
 	if st.unasked || st.stuck {
 		least = askingMaybe // no check is going to settle it
-	} else if st.act == followCheck {
-		least = askingLikely // one does, but not soon
+	} else if st.held && st.act == followCheck {
+		least = askingLikely // one does, but its account is at a limit for long
 	}
 	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
 		s.State == core.SessionFailed || st.past.failure != "" || !asks(st.past.said, least) {
@@ -638,6 +641,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	}
 	failed := s.State == core.SessionFailed || st.past.failure != ""
 	st.down = failed
+	unclear := false // only whether it asks something is left to settle
 	if !st.rec.At.IsZero() && !failed && st.past.judged.After(st.rec.At) {
 		asked, how := askedIn(st.past.said)
 		settled := asked == "" || how == askingSure || st.open > 0 || st.rec.Question != "" || st.rec.ToldToFile || st.rec.Rounds >= maxFollowUps
@@ -645,6 +649,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		case st.past.verdict == verdictDone && !settled:
 			// What it wrote may be a question: it is told to file it, or to
 			// leave it out if it is none. Until then "done" does not count.
+			unclear = true
 		case st.past.verdict == verdictDone && st.past.unchecked == "" && (st.past.undelivered == "" || st.rec.Rounds > 1):
 			// Told once that its work is not delivered, it says so again:
 			// the user may not have wanted a delivery.
@@ -692,7 +697,11 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		}
 		return st, nil
 	}
-	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[min(tries, len(followWaits)-1)])*wait)
+	waits := followWaits[min(tries, len(followWaits)-1)]
+	if unclear {
+		waits = 1
+	}
+	st.act, st.At = followCheck, last.Add(time.Duration(waits)*wait)
 	st.Reason = "it checks that everything you asked for is done"
 	switch {
 	case failed:
@@ -759,7 +768,7 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 		return off("its account needs a login")
 	}
 	if until := meta.waitsUntil(a, time.Now()); until.After(st.At) {
-		st.At = until
+		st.At, st.held = until, time.Until(until) > askSoon
 	}
 	return st, nil
 }

@@ -497,3 +497,35 @@ func TestLikelyAQuestionAtAWeeklyLimit(t *testing.T) {
 	h.follow(s.ID, core.SessionIdle)
 	h.wantAsked(s.ID, "Which logo should go live")
 }
+
+// The usual wait between checks is no reason to put to the user what the agent
+// can still say itself, whatever check it is that says "done".
+func TestPerhapsAQuestionAtTheSecondCheck(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("Requirements: open - the tests still run")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "still run")
+	h.waitState(s.ID, core.SessionIdle)
+	h.finds("Shipped.\n\n**Should this be a cron job or a timer?**\n\nA timer.\n\nRequirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Shipped")
+	h.waitState(s.ID, core.SessionIdle)
+	h.deliver(s.ID)
+	if err := h.m.ConfigureFollowUps(ctx, core.FollowUpSettings{Enabled: true, WaitMinutes: 10}); err != nil {
+		t.Fatal(err)
+	}
+	f := h.followOf(s.ID)
+	if in := time.Until(f.At); f.State != core.FollowUpScheduled || !strings.Contains(f.Reason, "it checks") || in < 5*time.Minute || in > 10*time.Minute {
+		t.Errorf("stands at %+v", f)
+	}
+	h.followUps()
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "seems to ask the user something")
+	h.waitState(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "everything")
+	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
+		t.Errorf("questions nobody asked: %+v", open)
+	}
+}
