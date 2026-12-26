@@ -80,6 +80,8 @@ taken back.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
 - The console in headless Chromium against the demo server, wide and phone-sized.
+- **Secrets** (D162): the server that took over with Galactus away had them in a file for root alone, and the service in its
+  environment (`checks.failover`); no other server is told them (`TestGuardWithoutGalactus`).
 - **Long copies** over the encrypted connection that real agents have: 8 GB of which hardly anything changes arrived whole
   (4 min 54 s for the first copy, on one old server with both ends on its disk; the next ones took 0.2 s and held the service for 2 ms), and
   one side was silent for 35 s in each direction (`TestLongCopy`). Before, anything over 30 s was cut off.
