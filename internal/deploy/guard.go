@@ -544,8 +544,10 @@ func (s *Service) arm(ctx context.Context, clusterID string, ms, synced []cluste
 	for _, v := range svcs {
 		g, w := guards[v.ID], wants[v.ID]
 		if w.ID == "" {
-			// Its server is gone: that is what the epoch is for.
-			if a := s.agent(v.MachineID); g.live() && (a.err == nil || errors.Is(a.err, errNoAgent)) {
+			// If its server is gone, that is what the epoch is for. It can have
+			// died since it was asked, so an answer to the last question is not enough.
+			there := slices.ContainsFunc(up, func(m clusterMachine) bool { return m.ID == v.MachineID })
+			if g.live() && (there || errors.Is(s.agent(v.MachineID).err, errNoAgent)) {
 				_ = s.suspend(ctx, ms, svcs, v.ID)
 			}
 			continue

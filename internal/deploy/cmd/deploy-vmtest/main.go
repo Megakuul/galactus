@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -23,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/config"
@@ -61,20 +64,36 @@ type fileKV struct {
 }
 
 func openKV(path string) (*fileKV, error) {
-	k := &fileKV{path: path, m: map[string]map[string][]byte{}}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return k, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return k, json.Unmarshal(b, &k.m)
+	k := &fileKV{path: path}
+	return k, k.with(false, func() {})
 }
 
-func (k *fileKV) flush() error {
-	b, err := json.Marshal(k.m)
+// with calls f with what is in the file now: several of these processes run at
+// once, and each has to see what another one changed.
+func (k *fileKV) with(write bool, f func()) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	l, err := os.OpenFile(k.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
+		return err
+	}
+	defer l.Close()
+	if err := unix.Flock(int(l.Fd()), unix.LOCK_EX); err != nil {
+		return err
+	}
+	k.m = map[string]map[string][]byte{}
+	b, err := os.ReadFile(k.path)
+	if err == nil {
+		err = json.Unmarshal(b, &k.m)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f()
+	if !write {
+		return nil
+	}
+	if b, err = json.Marshal(k.m); err != nil {
 		return err
 	}
 	if err := os.WriteFile(k.path+".tmp", b, 0o600); err != nil {
@@ -83,10 +102,11 @@ func (k *fileKV) flush() error {
 	return os.Rename(k.path+".tmp", k.path)
 }
 
-func (k *fileKV) KVGet(_ context.Context, ns, key string) ([]byte, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	v, ok := k.m[ns][key]
+func (k *fileKV) KVGet(_ context.Context, ns, key string) (v []byte, err error) {
+	ok := false
+	if err := k.with(false, func() { v, ok = k.m[ns][key] }); err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, fmt.Errorf("%s/%s: %w", ns, key, core.ErrNotFound)
 	}
@@ -94,30 +114,21 @@ func (k *fileKV) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 }
 
 func (k *fileKV) KVPut(_ context.Context, ns, key string, value []byte) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.m[ns] == nil {
-		k.m[ns] = map[string][]byte{}
-	}
-	k.m[ns][key] = value
-	return k.flush()
+	return k.with(true, func() {
+		if k.m[ns] == nil {
+			k.m[ns] = map[string][]byte{}
+		}
+		k.m[ns][key] = value
+	})
 }
 
 func (k *fileKV) KVDelete(_ context.Context, ns, key string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	delete(k.m[ns], key)
-	return k.flush()
+	return k.with(true, func() { delete(k.m[ns], key) })
 }
 
 func (k *fileKV) KVList(_ context.Context, ns string) (map[string][]byte, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
 	out := map[string][]byte{}
-	for key, v := range k.m[ns] {
-		out[key] = v
-	}
-	return out, nil
+	return out, k.with(false, func() { maps.Copy(out, k.m[ns]) })
 }
 
 type oneProject struct {

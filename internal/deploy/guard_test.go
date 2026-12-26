@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,6 +83,12 @@ func newAgentWorld(t *testing.T, hosts ...string) *agentWorld {
 		w.join("main", h)
 	}
 	t.Cleanup(func() {
+		if t.Failed() {
+			for _, name := range []string{"db", "web"} {
+				v, m := w.at(name)
+				t.Logf("%s: on %s, runs on %q, %+v", name, m, w.runsOn(v.ID), v)
+			}
+		}
 		for h, a := range w.rem.agents {
 			if t.Failed() {
 				r, err := a.Tell(clusteragent.Tell{})
@@ -415,6 +422,29 @@ func TestGuardStaysArmed(t *testing.T) {
 			t.Fatalf("round %d: nobody would go on with db", i)
 		}
 		w.start()
+	}
+}
+
+// A server that dies between two questions of a look is not one with nothing to
+// go on with.
+func TestGuardDiesDuringALook(t *testing.T) {
+	w := newAgentWorld(t, "a", "b", "c")
+	db, on := w.ready(t)
+	ctx := context.Background()
+	w.svc.Close()
+	w.rem.agents[on].crash()
+	g, err := w.svc.guards(ctx, db.ClusterID)
+	if err != nil || !g[db.ID].live() {
+		t.Fatalf("%+v %v", g[db.ID], err)
+	}
+	ms, svcs, err := w.svc.clusterRecords(ctx, db.ClusterID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It has answered, and then was not there to be told what it runs.
+	w.svc.arm(ctx, db.ClusterID, ms, slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return m.Host == on }), svcs)
+	if now, err := w.svc.guards(ctx, db.ClusterID); err != nil || now[db.ID].Epoch != g[db.ID].Epoch || now[db.ID].State != guardOn {
+		t.Errorf("%+v became %+v, %v", g[db.ID], now[db.ID], err)
 	}
 }
 

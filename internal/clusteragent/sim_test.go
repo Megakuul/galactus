@@ -861,10 +861,10 @@ func TestNextCopy(t *testing.T) {
 	}{
 		{60, 0.1, 0, 20, false},
 		{60, 1, 0.1, 20, false},
-		{60, 5, 1, 40, false},     // held for a second: as seldom as may be
-		{60, 15, 0.5, 30, false},  // and arrives after 45
-		{60, 40, 0.5, 80, false},  // nothing would do
-		{300, 70, 1, 160, false},  // not 280
+		{60, 5, 1, 40, false},    // held for a second: as seldom as may be
+		{60, 15, 0.5, 30, false}, // and arrives after 45
+		{60, 40, 0.5, 80, false}, // nothing would do
+		{300, 70, 1, 160, false}, // not 280
 		{300, 18, 6, 200, false},
 		{300, 600, 1, 620, true}, // the first one: the next is quick
 		{60, 0.1, 0, 20.1, true},

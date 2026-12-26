@@ -45,9 +45,10 @@ taken back.
   5 GB on that server: not held at all, and no copy, because it would take about 1.4 s; the reason names the file.
 - **What the tests found besides**: a proxy that was still starting missed the new place of a service, so the returned
   server led visitors to its old copy; slow copies got older than allowed, because the next one waited for them; a
-  Galactus that ended in the middle of a look, or did not reach the standby for a moment, took the readiness away.
-  All fixed, each with a test (the last two were seen failing without it) (`TestTakeover`, `TestNextCopy`, `TestGuardStaysArmed`,
-  `TestGuardSilentForAMoment`).
+  Galactus that ended in the middle of a look, or did not reach the standby for a moment, took the readiness away; and
+  so did a server that died in the second between two questions of a look, after which its service waited for the user.
+  All fixed (`TestTakeover`, `TestNextCopy`, `TestGuardStaysArmed`, `TestGuardSilentForAMoment`, `TestGuardDiesDuringALook`;
+  the last three were seen failing without the fix). With one processor core for each, all tests of `TestGuard…` passed 8 times of 8.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
 - The console in headless Chromium against the demo server, wide and phone-sized.
