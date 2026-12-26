@@ -422,7 +422,7 @@ function overview(s) {
       else if (iso.refusal(n)) cares.push({ key: `${n.id}/refuses`, node: n, icon: 'alert', text: `No jobs start here: ${iso.refusal(n)}` });
       else if (shortOf(n)) cares.push({ key: `${n.id}/short/${shortOf(n)}`, node: n, icon: 'database', text: shortCare(shortOf(n)) });
       if (n.online && loadOf(n).on_battery) cares.push({ key: `${n.id}/battery`, node: n, icon: 'battery', text: 'Running on battery' });
-      if (n.online && !capsOf(n).hard_limits) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
+      if (n.online && !capsOf(n).hard_limits && !capsOf(n).ends_at_memory_limit) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
       const update = n.online && updateCare(n);
       if (update) cares.push({ key: `${n.id}/${update.key}`, node: n, icon: 'info', text: update.text });
     }
@@ -682,14 +682,17 @@ function limitsSection(s, n) {
   const kept = h('p', { class: 'small muted' }, `${fmtCores(keep.cores)} ${keep.cores === 1 ? 'core' : 'cores'} and ${gib(keep.memory)} GiB always stay with the machine, so that it keeps running at the highest setting. If its memory runs out all the same, it gets no new jobs, and then the job that holds the most is ended.`);
   kept.hidden = !known;
   const advisory = note('Limits are advisory on this machine. It has no way to enforce them, so jobs are scheduled within them but a job can use more than it was given.', { tone: 'warning', icon: 'alert' });
+  const ends = note('This system does not enforce limits itself. The helper ends a job that holds more memory than it was given, so that it cannot slow the machine down; cores are shared out but not enforced.');
   const unknown = note('This node has not reported its hardware yet, so there is nothing to divide. The controls unlock when it connects.');
   unknown.hidden = known;
 
   const sec = section('Limits', { actions: status });
-  sec.append(box, kept, error, advisory, unknown);
+  sec.append(box, kept, error, advisory, ends, unknown);
   sec.update = (next) => {
     node = next;
-    advisory.hidden = !!capsOf(node).hard_limits || !known;
+    const c = capsOf(node);
+    advisory.hidden = !!c.hard_limits || !!c.ends_at_memory_limit || !known;
+    ends.hidden = !!c.hard_limits || !c.ends_at_memory_limit || !known;
     if (!dirty && !holding && !inflight) fromServer(); else describe();
   };
   sec.update(n);
@@ -856,7 +859,7 @@ function capabilities(n) {
         ['Hostname', c.hostname ? mono(c.hostname) : null],
         ['Isolation', iso.current(n)],
         ['Containers', yesNo(!!c.container_rt, (iso.runtime(n) || {}).text)],
-        ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
+        ['Hard limits', c.ends_at_memory_limit && !c.hard_limits ? 'Memory only: a job above its limit is ended' : yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
         ['KVM', yesNo(!!c.kvm, c.kvm_jobs ? 'Usable' : 'Only once the helper is updated')],
         ['Nix', yesNo(!!c.nix, c.nix)],

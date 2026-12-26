@@ -604,8 +604,12 @@ project.
   reserve for you (D74).
 - **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
   once.
-- **Built:** yes; the Mac cannot limit memory. **Stand-ins:** yes. **For
-  real:** fixed limits yes on Linux and Windows; changing them live no.
+  A job never makes the machine unusable. macOS cannot limit the memory of a
+  process, so there the helper ends a job that holds more than it may, with
+  everything it started, and says why (D168).
+- **Built:** yes. **Stand-ins:** yes. **For real:** fixed limits yes on Linux,
+  Windows and the Mac; changing cores live on Windows yes, on Linux only in
+  tests.
 
 ### R7.4 Linux jobs are walled off
 
@@ -615,7 +619,9 @@ project.
   unless the machine asks for isolation, and the machine says so (D70).
 - **Proof:** `ls ~` in a job shows an empty folder.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
-  Vulkan on two AMD cards; NVIDIA no.
+  Vulkan on two AMD cards, OpenGL on one. AMD's compute device (`/dev/kfd`, for
+  ROCm) is handed in but was not seen in use; no machine here has an NVIDIA or
+  Intel card under Linux.
 
 ### R7.5 macOS and Windows run natively
 
@@ -624,14 +630,14 @@ project.
   switched on (D5, D70). A job there can read what the helper can, its own key
   included.
 - **Proof:** A Windows program is built, started and tested on Windows.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes on both; the Mac took
-  no jobs on the morning of 2026-12-25, its disk was full.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on both.
 
 ### R7.6 Windows in a virtual machine
 
 - **Wants:** A Windows machine without a second computer.
 - **Behaves:** A Linux machine can give part of itself to one. No graphics.
-  Experimental (D25).
+  Experimental and set up by hand (D25). Whether to finish or to remove it is
+  a question to the owner since 2026-12-26.
 - **Proof:** A job with `--os windows` runs in it.
 - **Built:** partly. **Stand-ins:** host side only. **For real:** no.
 
@@ -707,8 +713,11 @@ project.
 - **Wants:** A project can be built on Windows.
 - **Behaves:** `scoopfile.json` and `.vsconfig` in the project (D23).
 - **Proof:** A project with a `scoopfile.json` builds on the Windows laptop.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no: nobody tried it;
-  without such a file Windows has only its own tools.
+- **Built:** yes. **Stand-ins:** yes. **For real:** `scoopfile.json` yes on the
+  Windows laptop, with the newest and with pinned versions. `.vsconfig` only as
+  far as naming the command an administrator has to run: Visual Studio's
+  installer needs rights the helper does not have. Without such a file Windows
+  has only its own tools.
 
 ## R9 Console, phone and Discord
 

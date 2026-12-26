@@ -1100,7 +1100,8 @@ still go there. The machine's own host name stays, and its tray icon and
 A node carries the mark of its system (Apple, Windows, the Linux
 distribution); its processor and graphics carry their maker's. The small icon
 before the system says whether it is a desktop, a laptop, a virtual machine or
-headless. What has no mark here shows a plain icon.
+headless, and after it comes who made the computer (Dell, Lenovo, HP, ...), with
+the model on the machine's page. What has no mark here shows a plain icon or none.
 
 ### Which machine a job gets
 
@@ -1197,18 +1198,19 @@ NixOS the overview says when a newer build is there; see
 | Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
 | Linux without a working podman | the same view of the system in bubblewrap, which the helper brings along (D77); GPU through `/dev/dri` | hard, live (cgroups); without enforced limits bubblewrap is not used |
 | Linux where neither works | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
-| macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported |
+| macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; one that holds more memory than it may is ended, with everything it started (D168) |
 | Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard |
 
 Without isolation an agent's job can do anything you can on that
-machine, and read the key with which the helper identifies itself. Vulkan works
-in containers on AMD cards; NVIDIA and Intel were not tried.
+machine, and read the key with which the helper identifies itself. Vulkan and
+OpenGL work in containers on AMD cards; NVIDIA and Intel were not tried.
 
 **Windows toolchains.** A project that should build on Windows commits a
 `scoopfile.json` (the output of `scoop export`) and, for MSVC, a
 `.vsconfig`; the helper installs the listed Scoop buckets and apps (pinned
 versions are honoured) and the Visual Studio components before the job.
-Not tried on a real Windows machine yet.
+A helper that runs as a service cannot install Visual Studio: the job then
+fails and shows the command to run once as an administrator.
 
 **Windows VM on a Linux node (experimental).** `services.galactus-node.windowsVm.enable`
 installs QEMU, firmware, swtpm and drivers. The VM is created and started by

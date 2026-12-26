@@ -549,6 +549,8 @@ func cmdStatus(args []string) error {
 	hard := "limits are best effort"
 	if info.HardLimits {
 		hard = "limits enforced by the kernel"
+	} else if info.EndsAtLimit {
+		hard = "a job above its memory limit is ended, cores are best effort"
 	}
 	fmt.Printf("jobs run:        isolation %q via %s; %s\n", info.Isolation, info.Limiter, hard)
 	// What the owner of this machine allows the control plane.

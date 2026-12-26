@@ -101,6 +101,10 @@ operating system, processor and graphics, shown in the fleet.
   `nvidia`, `amd`, `intel`, `arm`, `qualcomm`. Integrity (npm
   `dist.integrity`, verified on download 2026-12-23):
   `sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==`
+- Who made a computer, same package and version:
+  `dell`, `lenovo`, `hp`, `asus`, `acer`, `msi`, `samsung`, `framework`,
+  `supermicro`, `toshiba`, `fujitsu`, `huawei`, `honor`, `razer`, `lg`,
+  `raspberrypi`, `system76`, `tuxedo`, `panasonic`, `sony`, `xiaomi`.
 - `windows11` is from `simple-icons` 12.0.0; the current release has no
   Windows mark. Integrity:
   `sha512-KsqyGTRS1c9hp1oGEspCdp8qbqljjH199pUZZWR3DeStg2RBjzB3EJT9kLZ8tPlIrWOyktjj+TIgDQphYHq7XQ==`

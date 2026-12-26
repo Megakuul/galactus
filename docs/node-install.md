@@ -602,7 +602,8 @@ launchctl print gui/$(id -u)/org.galactus.node | head -30
 tail -f ~/Library/Logs/galactus-node.log
 ```
 
-On macOS, `probe` reports `"hard_limits": false`, and `"isolation": "none"`
+On macOS, `probe` reports `"hard_limits": false` and
+`"ends_at_memory_limit": true` (the helper ends a job above its memory limit), and `"isolation": "none"`
 unless you chose `standard`. That is how macOS nodes work, not an error.
 
 ## 5. Windows

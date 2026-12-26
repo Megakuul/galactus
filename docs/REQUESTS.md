@@ -45,8 +45,8 @@ piece of work of its own.
 7. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
    CLI keeps its login.
 8. [ ] **What was seen, per person** instead of per browser (R9.6).
-9. [ ] **Windows tools tried for real** with a small project (R8.2), which installs
-    Scoop on the laptop.
+9. [x] **Windows tools tried for real** (R8.2): Go and a pinned jq from a
+    `scoopfile.json` on the laptop (`TestRealScoop`).
 10. [b] **One worker per folder after a crash** (R1.3): a session and its delegate
     must not both go on in it. The delegate is closed and the session hears what it
     was at (`TestDelegateOverRestart`, with a crash too).
@@ -322,8 +322,7 @@ ensure that I can rename fleet nodes in the panel and also give some vendor spec
 **Audit:** [b] The pencil beside a node's name renames it, and nodes show the
 marks of their system, processor and graphics maker (D68). Tested; looked at in
 headless Chromium with the demo data, desktop and phone, dark and light. The
-maker of the computer itself (Dell, Lenovo, ...) is not shown: the helper does
-not report it. The helper's tray icon keeps the name from the enrolment.
+maker of the computer itself (Dell, Lenovo, ...) is shown too since 2026-12-26. The helper's tray icon keeps the name from the enrolment.
 
 ### Written down as an idea, started 2026-12-23 (use the Mac)
 for macos it right now seems it is rarely used... ensure that the agent really knows what he is dealing with. Sometimes it can be cheap to quickly adjust the software to support mac to utilize the extremly fast m4 chip on it. So ensure that it does not just bluntly decide on platform but also considers options if viable machines are really powerful and free etc..

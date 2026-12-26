@@ -187,15 +187,15 @@ What the trials found and what was changed:
 | Each CLI's headless mode: streaming, resume, permission prompts, end-of-turn hooks | Documented per CLI, observed for Claude Code and Antigravity against mock APIs; Codex and Gemini from source and logged-out runs. Gemini CLI no longer serves personal Google logins (D20) | `docs/spikes/agent-clis.md` |
 | Subscription terms for headless use on a server and several accounts in one pool | Antigravity: headless use of the unmodified CLI is allowed; pooling entitlements across several *users* is not. all three providers' terms are in the second source | `docs/spikes/agent-clis.md`, `docs/spikes/subscription-usage.md` |
 | How remaining usage can be read per account | Claude Code: `rate_limit_event` in its stream (5-hour and 7-day utilisation). Codex: `token_count.rate_limits` in its rollout files. Gemini CLI: nothing headless. Antigravity: `agy usage --json` exists, shape unknown, not used. Observed with real accounts of Claude, Codex and Antigravity | `docs/spikes/agent-clis.md`, `internal/agent` |
-| Rootless container GPU access for NVIDIA, AMD, Intel | Implemented (`/dev/dri`; NVIDIA through CDI, else device nodes) seen with Vulkan on two AMD machines; NVIDIA and Intel not tried | `internal/node/runner/container_linux.go` |
-| Live memory limit behaviour on macOS | There is none: macOS has no cgroups or job objects. CPU is throttled by duty-cycling the job's process group; memory is only reported. Written from documentation, not run | `internal/node/runner/platform_darwin.go` |
+| Rootless container GPU access for NVIDIA, AMD, Intel | Implemented (`/dev/dri`; NVIDIA through CDI, else device nodes) seen with Vulkan on two AMD machines, with OpenGL on one; NVIDIA and Intel not tried | `internal/node/runner/container_linux.go` |
+| Live memory limit behaviour on macOS | There is none: macOS has no cgroups or job objects, and `setrlimit` refuses every memory limit (tried on 15.3). The helper measures a job's processes and ends the job when it is above; CPU is throttled by duty-cycling (D168). See "Limits, tools and makers of machines" | `internal/node/runner/proctree_darwin.go` |
 
 ### Further ones
 
 | Question | Answer |
 |---|---|
 | How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
-| Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
+| Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); the first run on Windows, the second only without Visual Studio |
 | How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
 | Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D161) |
 | Secrets projects need for tests | **Still open.** There is no store for secrets of tests (those of deployed services: D162); `galactus run -e KEY=VALUE` passes values the agent already has |
@@ -1683,3 +1683,27 @@ the requests.
   for them, and in which the user is asked because nobody may.
 - **Not run:** an idea of an Antigravity project started by a real stand-in; the side
   window in the console of this installation with Codex or Antigravity.
+
+## Limits, tools and makers of machines (D168)
+
+Run on the owner's machines on 2026-12-26 unless it says otherwise.
+
+- **Mac mini (M4, macOS 15.3.1):** `TestMemoryLimit` (at once, slowly, spread over
+  children, detached children) ended each job 0.2 to 0.5 s after it passed its limit
+  and named the reason; one just below was left alone. A look at all processes takes
+  0.14 ms. `TestLoweredLimitSparesJob`, `TestNothingStaysBehind` and
+  `TestCancelKillsWholeTree` passed too. The limits were small ones, so that the
+  machine was never short; a job that takes all of its memory was not tried.
+- **Windows laptop:** 900 MB under a limit of 512 MB ended with the reason
+  (`TestJobObjectMemory`); limits of 3, 1 and 2 cores, changed while it ran, gave
+  2.61, 0.94 and 1.77 (`TestJobObjectCoresLive`). `TestRealScoop`: jq 1.7.1 as pinned.
+  `TestRealVSConfig`: Visual Studio missing, and the message has the command for it.
+  **Not run:** the same with Visual Studio there.
+- **Graphics:** a Radeon 860M in a podman container is what `vulkaninfo` (RADV) and
+  `eglinfo` (radeonsi) name. `clinfo` listed nothing; the machine does not offer
+  OpenCL either. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
+- **Windows installer:** its dialogs, canceling and a missing token under Wine.
+  Installing, repairing, replacing and removing runs in `node-release.yml`
+  (`TestMSI`) on Windows Server; its first run follows the delivery. The laptop's jobs have no administrator rights.
+- **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
+  with what real firmware says.

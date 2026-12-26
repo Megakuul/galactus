@@ -288,10 +288,10 @@ func (s *server) seedNodes(now time.Time) {
 				Disks:       []proto.Disk{{Mount: "/", FS: "apfs", TotalBytes: 994 * gib, FreeBytes: 388 * gib}},
 				GPUs:        []proto.GPU{{Vendor: "apple", Model: "Apple M4 Pro GPU (20 cores)", VRAMBytes: 48 * gib, Integrated: true, APIs: map[string]string{"metal": "4.0"}}},
 				Update:      &proto.HelperUpdate{Mode: proto.UpdateAuto},
-				Isolation:   "none", HasBattery: true, Displays: []string{"quartz"}, Nix: "2.31.2",
+				Isolation:   "none", EndsAtMemoryLimit: true, HasBattery: true, Displays: []string{"quartz"}, Nix: "2.31.2",
 				Tools: map[string]string{"git": "2.50.1", "xcodebuild": "17.2", "go": "1.27.4", "node": "24.21.0"},
 				Notes: []string{"jobs run natively as this user, without isolation",
-					"core and memory limits are best effort (no cgroups on macOS)",
+					"this system enforces no limits itself: the helper ends a job that holds more memory than it may, and cores are best effort",
 					"screenshots need the Screen Recording permission for galactus-node, which is not granted"},
 				// A laptop someone works at: nothing extra allowed, but nobody chose to isolate its jobs either.
 				Screenshots: "off", LiveScreen: proto.LiveScreenOff, Owner: &proto.OwnerSettings{LiveScreen: proto.LiveScreenOff, MaxCores: 8, MaxMemoryBytes: 24 * gib}},
