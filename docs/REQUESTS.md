@@ -31,7 +31,7 @@ piece of work of its own.
    virtual servers, not yet with a real key in the real cluster.
 3. [b] **A limit of a single model** (R2.12) stops only that model, not the account; chosen
    by the user on 2026-12-26 to be built next. Automatic ideas expect the use that fits the
-   plan (R2.6). Both D177. No model of a real account has been used up since.
+   plan (R2.6). Both D178. No model of a real account has been used up since.
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
    server's configuration, and choose commands of a project, such as its tests, that must pass before delivery.
 5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
@@ -840,8 +840,8 @@ make3d` and the limit in Settings > Integrations, with the recommended service
 (Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
-[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logs in. Seen 2026-12-26. [b] The first
-real order, with what Tripo's tools are really called (made; its file was refused because of a wrong argument). [x] The tank Opus built in code from one
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logs in. Seen 2026-12-26. [x] The first
+real order, with what Tripo's tools are really called. Seen 2026-12-26: a tank from a photo. [x] The tank Opus built in code from one
 picture, handed over with the comparison. Seen 2026-12-26. [ ] Tripo's tank beside it.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
@@ -870,8 +870,9 @@ Updates to main must update the running application, and preview.deterministi.cc
 
 **Audit:** [x] Both (D159). Seen 2026-12-26: the owner
 confirmed that Claw on `hetzer` runs the newest commit of `main`; `galactus preview` made
-nothing on the real server. [ ] Claw's own `docs/STATUS.md` still says that the user
-deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+nothing on the real server. [x] Claw's own
+`docs/STATUS.md` said that the user deploys by hand. Decided 2026-12-26: the owner had it
+corrected in Claw, or gave it to a session there. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
 
 ### Written down as an idea, started 2026-12-26 (finish the security work)

@@ -24,13 +24,23 @@ and why something is as it is to `DECISIONS.md`.
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
   stand-ins and the demo server; not yet seen on the real server.
 
-- **A used-up limit of one model stops only that model** (D177): Opus, Sonnet or Fable on
+- **A used-up limit of one model stops only that model** (D178): Opus, Sonnet or Fable on
   Claude, Gemini apart from the Claude and GPT models on Antigravity, a model with its own
   limit on Codex. Automatic ideas start fewer sessions at once on a small plan. Not yet
   seen with a model of a real account at 100 %.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.
+
+- **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
+  plan: seen 2026-12-26 with one picture, not yet with several views.
+- **In progress: more of Tripo** (parts, skeletons, movements; `REQUESTS.md`, "more of
+  Tripo"). Nothing of it is built. Tripo hides those tools from a login without
+  `asset:edit`; Galactus asks for that since 2026-12-26 (D177), and the owner has to log in
+  again. Next: read the tools with `galactus make3d --tools` (free), then try each step
+  once: split a tank so that its turret turns, a skeleton and a walk for a character. Build
+  only what comes out well, behind the limit and the orders of `model3d`. The trial tank is a
+  model of the account already; the same order fetches it for six days.
 
 ## What does not do what was asked for yet
 

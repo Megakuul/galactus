@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Limits of single models (R2.12, D177). A used-up limit of one model stops
+// Limits of single models (R2.12, D178). A used-up limit of one model stops
 // the sessions on that model; the account goes on with the others. They are
 // kept apart from the account's own numbers in Usage.Models, and
 // Account.For is the one place that puts the two together, for one model.
