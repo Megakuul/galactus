@@ -220,7 +220,10 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delivered()
-	writeJSON(w, ss.deploymentView(dep, map[string]string{c.ID: c.Name}))
+	ss.tellChanged(r.Context(), plan.changed)
+	v := ss.deploymentView(dep, map[string]string{c.ID: c.Name})
+	v.ChangedChecks = plan.changed
+	writeJSON(w, v)
 }
 
 // writeDeployErr adds what a session does about secrets nobody has entered.

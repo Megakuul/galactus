@@ -295,6 +295,7 @@ func (a *app) cmdDeploy(args []string) int {
 		return a.fail(err)
 	}
 	fmt.Fprintf(a.stderr, "galactus: deployment %s: commit %s to %s\n", d.ID, shortCommit(d.Commit), d.ClusterName)
+	a.sayChanged(d.ChangedChecks)
 	if *noWait {
 		fmt.Fprintln(a.stdout, d.ID)
 		fmt.Fprintf(a.stderr, "galactus: it continues in the background; follow it with: galactus deploy-logs %s -f\n", d.ID)

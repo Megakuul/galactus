@@ -236,13 +236,13 @@ func shipKey(commit string, checks []core.ProjectCheck) string {
 	return commit + string(b)
 }
 
-// tellChanged tells the user that delivered work changed the project's checks.
+// tellChanged tells the user that work that went out changed the project's checks.
 func (ss *session) tellChanged(ctx context.Context, changed []string) {
 	if len(changed) == 0 {
 		return
 	}
 	if t, ok := ss.checked().(teller); ok {
-		_ = t.Tell(context.WithoutCancel(ctx), ss.s.ID, "This delivery changed the project's checks: "+strings.Join(changed, "; "))
+		_ = t.Tell(context.WithoutCancel(ctx), ss.s.ID, "The work that just went out changed the project's checks: "+strings.Join(changed, "; "))
 	}
 }
 

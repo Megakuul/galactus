@@ -689,6 +689,13 @@ func (a *app) cmdShip(args []string) int { return a.ship("ship", shipUsage, args
 // cmdPR keeps the name agents and older instructions use.
 func (a *app) cmdPR(args []string) int { return a.ship("pr", prUsage, args) }
 
+// sayChanged has the agent tell what its work changed about the checks.
+func (a *app) sayChanged(checks []string) {
+	if len(checks) > 0 {
+		fmt.Fprintf(a.stderr, "galactus: this changed the project's checks (%s). Tell the user so, and why\n", strings.Join(checks, "; "))
+	}
+}
+
 // unprepared are the platforms the project's checks would find no toolchain on.
 func (a *app) unprepared() []string {
 	cwd, err := a.getwd()
@@ -746,9 +753,7 @@ func (a *app) ship(name, usage string, args []string) int {
 	for _, c := range res.Checks {
 		fmt.Fprintf(a.stderr, "galactus: check passed: %s\n", c)
 	}
-	if len(res.ChangedChecks) > 0 {
-		fmt.Fprintf(a.stderr, "galactus: this changed the project's checks (%s). Tell the user so, and why\n", strings.Join(res.ChangedChecks, "; "))
-	}
+	a.sayChanged(res.ChangedChecks)
 	if *asJSON {
 		return a.printJSON(res)
 	}

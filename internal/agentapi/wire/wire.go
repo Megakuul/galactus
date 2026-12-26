@@ -380,6 +380,8 @@ type DeploymentView struct {
 	ClusterOutcome string `json:"cluster_outcome,omitempty"`
 	// ByThisSession is true when this session started it.
 	ByThisSession bool `json:"by_this_session"`
+	// ChangedChecks is that of ShipResult, in the answer to `galactus deploy`.
+	ChangedChecks []string `json:"changed_checks,omitempty"`
 }
 
 // ClusterView is a cluster as an agent sees it: its machines, and what of the

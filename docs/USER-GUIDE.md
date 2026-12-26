@@ -1454,7 +1454,7 @@ This project runs `just test` and `lint`, no `build`, and `web` only if it has a
 - `galactus deploy` of work that is not on the default branch yet runs them as well.
 - An agent cannot deliver past a failed check. It can change the checks in the
   project's `galactus.json`, like any other file; the conversation then says what the
-  delivery changed.
+  delivery or the deployment changed.
 - What you do yourself does not run them: **Ship** in a session, `/pr` on Discord,
   deploying from the console and going back to an earlier state. Sessions that write only the project memory do not either.
 

@@ -46,7 +46,7 @@ export function checks(s) {
       h('div', { class: 'hstack wrap' },
         button('Add check', { icon: 'plus', kind: 'primary', onclick: () => edit(null) }),
         missing.map((c) => button(c.name, { icon: 'plus', kind: 'ghost', onclick: () => edit(c) }))),
-      h('p', { class: 'small muted' }, 'A project changes what is different for it under "checks" in its own ', h('code', null, 'galactus.json'), ': another command, or false to switch one off. You are told when a delivery does that. The settings of a project show what applies there. What you deliver or deploy by hand, here or on Discord, does not run them.'));
+      h('p', { class: 'small muted' }, 'A project changes what is different for it under "checks" in its own ', h('code', null, 'galactus.json'), ': another command, or false to switch one off. You are told when work that goes out does that. The settings of a project show what applies there. What you deliver or deploy by hand, here or on Discord, does not run them.'));
   };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 2 })));

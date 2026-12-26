@@ -43,6 +43,25 @@ func (p *planProjects) set(plan core.DeliveryPlan) {
 	p.plan = plan
 }
 
+// told records what the user reads in the conversation.
+type told struct {
+	agentapi.Delegates
+	agentapi.Checked
+	mu    sync.Mutex
+	lines []string
+}
+
+func (t *told) MayDeliver(context.Context, string, string) (func(context.Context), error) {
+	return func(context.Context) {}, nil
+}
+
+func (t *told) Tell(_ context.Context, _, text string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lines = append(t.lines, text)
+	return nil
+}
+
 func check(name, run, os string) core.ProjectCheck {
 	return core.ProjectCheck{DeliveryCheck: core.DeliveryCheck{Name: name, Run: run, OS: os}, From: core.CheckShared, Applies: true}
 }
@@ -257,6 +276,18 @@ func TestDeployRunsTheChecks(t *testing.T) {
 	bad = false
 	if code, msg := deploy(c1); code != 200 || len(f.nodes.AllJobs()) != 2 {
 		t.Fatalf("%d %s", code, msg)
+	}
+	// A check that is switched off to get out is not switched off in silence.
+	user := &told{}
+	f.srv.SetDelegates(user)
+	off := plan
+	off.Checks, off.Changed = nil, []string{"test is switched off"}
+	pp.set(off)
+	if code, msg := deploy(c1); code != 200 || !strings.Contains(msg, `"changed_checks":["test is switched off"]`) {
+		t.Fatalf("%d %s", code, msg)
+	}
+	if len(user.lines) != 1 || !strings.Contains(user.lines[0], "test is switched off") {
+		t.Fatalf("the user was told %q", user.lines)
 	}
 	// What was delivered passed then.
 	plan.Nothing = true
