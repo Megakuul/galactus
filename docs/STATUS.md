@@ -60,6 +60,9 @@ the attacks below say, not a proof.
   screens, and secrets in logs. What it found is fixed (D165), the worst being
   that a deployed project could read what is root's on its server. `VERIFIED.md`
   says how each fix was tried, and what was only read.
+- **A third look**, by somebody who had not written the fixes, tried them again and read what
+  arrived since. It found that a small attached file could take all memory of the server,
+  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D177).
 - **The fixes reach** the servers of a cluster with the next look at them, once Galactus
   itself runs this version; every service restarts once for it. Machines need the new helper.
 
@@ -76,9 +79,11 @@ Still true, and accepted:
 - The guard reads pictures, PDF files, archives and the default branch of repositories (D176).
   Not videos, HEIC, archives with a password, other branches, packages and web pages. Measured
   with Claude as the judge (`VERIFIED.md`); not yet seen on the real server.
-- The internet is open to sessions, private networks are not (D24). The owner was asked
-  on 2026-12-26 whether to allow listed sites only, and whether a member may have
-  a maintainer's session deploy.
+- The internet is open to sessions, private networks are not (D24): the owner decided on
+  2026-12-26 to leave it so.
+- What somebody writes into a session bounds it until the next person writes (D177). A process the
+  agent left running in the background, or an order it keeps in mind, can still act then.
+  Who may ship to a project's default branch still updates its deployment by that (D159).
 
 ## How it is tested
 

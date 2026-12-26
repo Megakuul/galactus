@@ -71,7 +71,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `backup` | `core.BackupSettings`: where the backups go, as set in the console (D94), and the root service that backs up the data directory, which is galactusd started as `state-backup`. `deploy` imports it for the repository of project data. |
 | `model3d` | The paid service that turns pictures into 3D models (`galactus make3d`): one adapter per service, the login there and its renewal (OAuth), the monthly limit, and the orders, so that none is paid for twice (D154, D158). Tripo Studio is reached through its MCP server. The only code that uses the login. |
 | `guard` | Who is checked, blocking with everything that follows, and the reports for administrators. The judging itself is in `session` (`screen.go`; files in `screenfile.go`, repositories in `repotext.go`). |
-| `filetext` | What can be read in an attached file: text, pictures, documents, archives, within limits. What Go cannot parse goes to poppler and libarchive in a sandbox. |
+| `filetext` | What can be read in an attached file: text, pictures, documents, archives, within limits. galactusd starts itself for that as a process of its own, in a sandbox and with a memory limit; what Go cannot parse goes to poppler and libarchive there. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
 | `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |

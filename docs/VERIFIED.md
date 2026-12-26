@@ -1535,7 +1535,17 @@ The second review read what the first had not. How its fixes were tried:
   directories by links: nothing is read, written or deleted behind them), and the real agy 1.6.2,
   logged out. **Not run:** signing in to Antigravity in the console, and a real
   account's session across the hour after which its access is renewed.
-- **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
+- **Copies for failover** carry files whose names are not UTF-8, also after a restart of
+  either side (`TestCopy`). Not fixed: paths longer than 4096 bytes in all make a copy fail, and
+  Galactus says so.
+- **The third look** tried the fixes again with tests of its own: links swapped into 7 places of
+  an account's directory 20,000 times each, 3,905 walks over files that vanish, settings and logins that
+  a session overwrote. Nothing got out. What it found instead is now tested:
+  `TestFileThatTakesAllMemory` (30 KB that took 3 GB), `TestReaderInTheSandbox`, `TestReadersTakeTurns`,
+  `TestLimited`, `TestProgressive`, `TestCopyChangedHostile`, `TestRepoTextHostile`, `TestRepoWarningQuotes`,
+  `TestLimitsAtOnce`, "holes" in `TestImportRefusesABadFile`.
+- **Who wrote bounds the session** (D177): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
+  `TestJobOfWhatSomebodyElseWrote`. Not tried with two real people.
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
   commit ac397b11. The first takes about 26 minutes there and longer on the laptop, so it does not fit
