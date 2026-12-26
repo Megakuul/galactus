@@ -1689,9 +1689,16 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   address to come back to, and refuses the device flow; its MCP server answers a
   request without a login with 401. The way before it, with an API key, came as far as
   "Insufficient balance".
-- **No real login and no real model yet.** Tripo publishes neither the names of its tools'
-  arguments nor the form of their answers. They are read from what the server says after a login;
-  `galactus make3d --tools` prints it.
+- Real, 2026-12-26, with the owner's login: Tripo offers 29 tools and describes their arguments;
+  `galactus make3d --tools` prints that. One picture of a tank was uploaded, ordered (45 credits)
+  and made within 90 seconds. Its file did not arrive at first: `tripo_export_model` refuses
+  `texture_packaging` for a GLB, which Galactus sent. After the correction the same command
+  fetched it without paying again: 146,406 triangles in one mesh, one material with three
+  textures, 6.4 MB, packed with meshopt, close to the photo. Tripo's free plan does not export
+  this version, so the owner's plan is a paid one.
+- Tripo shows a login only the tools it has the permission for. Those that edit models (parts,
+  low poly, skeleton, movements, new textures) are missing, most likely because Galactus did not ask for `asset:edit`.
+  It does now; a login from before goes on and the card asks to log in again.
 - Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
   callers at once that renew it once; a token refused early; a full disk while
   renewing; a login that ends, told once; orders with several views and with one into
@@ -1708,9 +1715,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
   close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
   anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
-- **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
-  side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
-  heavy 150000 triangles come out.
+- **Not run with the real service:** several views, and with them whether Tripo's "left" is the
+  side that `imagine --views` draws with the front to the left; what Tripo really charged (45 is by its list).
 
 ### Key poses for things that move (D155): what was run
 

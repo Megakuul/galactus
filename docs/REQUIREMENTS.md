@@ -123,7 +123,8 @@ project.
   The main objects come from a paid image-to-3D service when an
   administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
   galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
-  as before when there is none. A heavy model the user attaches is made light for the
+  as before when there is none. Splitting such a model, skeletons and movements are asked
+  for and not built (`REQUESTS.md`, "more of Tripo"). A heavy model the user attaches is made light for the
   game, compared with the original in pictures, and found later under the user's name
   for it (`galactus shrink3d`, D175).
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
@@ -690,7 +691,7 @@ project.
 ### R7.6 Dropped: Windows in a virtual machine
 
 The owner decided on 2026-12-26 that a Linux machine need not host a Windows
-one (D177). A Windows machine is a node of its own (R7.5).
+one (D178). A Windows machine is a node of its own (R7.5).
 
 ### R7.7 The right machine by itself
 
@@ -1180,5 +1181,5 @@ Code in `internal/access`.
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
 - Virtual machines with Windows or macOS as nodes; signing the Windows installer
-  (D177).
+  (D178).
 - Deployment scripts per project.

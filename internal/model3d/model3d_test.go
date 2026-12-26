@@ -1,6 +1,7 @@
 package model3d
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -492,7 +493,25 @@ func TestModelLimit(t *testing.T) {
 	if _, err := s.Start(ctx, "p", "s", order("front", "left", "back", "right"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "subscription") {
 		t.Errorf("after an old file: %v", err)
 	}
+	// Once the reason is gone, the card forgets it without an order, and the
+	// same order waits for the file and pays nothing.
+	made = len(f.orders)
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error == nil {
+		t.Error("still refused, and the card does not say so")
+	}
+	again, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false)
+	if err != nil || !again.Reused || again.State != Running {
+		t.Errorf("a file asked for again: %+v %v", again, err)
+	}
 	f.noExport = ""
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error != nil {
+		t.Errorf("handed out: %s", *st.Error)
+	}
+	if again, err = s.Wait(ctx, "p", bad.ID, time.Second); err != nil || again.State != Done || again.NoFile != "" || len(f.orders) != made {
+		t.Errorf("%+v %v, %d orders", again, err, len(f.orders)-made)
+	}
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)
 	}
@@ -708,6 +727,28 @@ func TestLogin(t *testing.T) {
 	enter(t, s, f)
 	if st, _ := s.Status(ctx); !st.LoggedIn || st.Ended {
 		t.Errorf("%+v", st)
+	}
+
+	// A login from before a permission was asked for goes on, also when it is
+	// renewed, and a new one has it.
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("a new login lacks something")
+	}
+	old := bytes.Replace(set.login, []byte(`"scope":"a b"`), []byte(`"scope":""`), 1)
+	if bytes.Equal(old, set.login) {
+		t.Fatalf("no scope noted: %s", set.login)
+	}
+	set.login = old
+	now = now.Add(time.Hour)
+	if _, err := s.token(ctx, ""); err != nil {
+		t.Error(err)
+	}
+	if st, _ := s.Status(ctx); !st.LoggedIn || !st.Partial {
+		t.Errorf("an old login: %+v", st)
+	}
+	enter(t, s, f)
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("logging in again did not help")
 	}
 }
 

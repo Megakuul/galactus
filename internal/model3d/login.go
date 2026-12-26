@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,8 @@ type login struct {
 	Expires time.Time `json:"expires,omitzero"`
 	Renewed time.Time `json:"renewed,omitzero"`
 	Since   time.Time `json:"since,omitzero"` // when the user logged in
+	// Scope is what the user allowed. Empty: from before it was noted.
+	Scope string `json:"scope,omitempty"`
 	// Ended is why the login is over, until somebody logs in or out.
 	Ended   string   `json:"ended,omitempty"`
 	Pending *pending `json:"pending,omitempty"`
@@ -57,6 +60,7 @@ type pending struct {
 	State    string    `json:"state"`
 	Verifier string    `json:"verifier"`
 	Client   string    `json:"client"`
+	Scope    string    `json:"scope,omitempty"`
 	Redirect string    `json:"redirect"`
 	User     string    `json:"user"`
 	Until    time.Time `json:"until"`
@@ -93,6 +97,13 @@ func (s *Service) since() time.Time {
 	return l.Since
 }
 
+// partial: the user has not allowed all that Galactus asks for today, because
+// the login is from before or something was left out.
+func (l login) partial(wanted string) bool {
+	has := strings.Fields(l.Scope)
+	return slices.ContainsFunc(strings.Fields(wanted), func(s string) bool { return !slices.Contains(has, s) })
+}
+
 func random() string {
 	b := make([]byte, 32)
 	rand.Read(b)
@@ -120,7 +131,7 @@ func (s *Service) BeginLogin(ctx context.Context, user, redirect string) (string
 	if reg.ID == "" {
 		return "", fmt.Errorf("%w: %s registered Galactus without an ID", ErrUnavailable, s.Maker.Name())
 	}
-	p := &pending{State: random(), Verifier: random(), Client: reg.ID, Redirect: redirect, User: user, Until: s.now().Add(loginWithin)}
+	p := &pending{State: random(), Verifier: random(), Client: reg.ID, Scope: o.Scope, Redirect: redirect, User: user, Until: s.now().Add(loginWithin)}
 	s.loginMu.Lock()
 	defer s.loginMu.Unlock()
 	l, err := s.login()
@@ -173,6 +184,7 @@ func (s *Service) FinishLogin(ctx context.Context, user, state, code, refused st
 		return fmt.Errorf("%w: %s did not complete the login: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
 	next.Since = next.Renewed
+	next.Scope = cmp.Or(next.Scope, p.Scope) // unsaid means: all that was asked for
 	if err := s.keepLogin(next); err != nil {
 		return err
 	}
@@ -251,12 +263,26 @@ func (s *Service) renew(ctx context.Context, due func(login) bool) (string, erro
 	case err != nil:
 		return "", fmt.Errorf("%w: %s did not renew the login: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
-	next.Pending, next.Since = l.Pending, l.Since
+	next.Pending, next.Since, next.Scope = l.Pending, l.Since, cmp.Or(next.Scope, l.Scope)
 	if err := s.keepLogin(next); err != nil {
 		slog.Error("model3d: the renewed login could not be stored; it is kept in memory", "err", err)
 		s.held = next
 	}
 	return next.Access, nil
+}
+
+// retryFile asks once more for a file that was refused. The reason may be gone
+// with an update of Galactus or another plan, and the card should not go on
+// giving it until somebody orders something.
+func (s *Service) retryFile(ctx context.Context) {
+	all, err := s.models(ctx)
+	if err != nil {
+		slog.Warn("model3d: the models cannot be read", "err", err)
+		return
+	}
+	if m := withoutFile(all, s.since(), s.now()); m != nil {
+		s.fileAgain(ctx, *m)
+	}
 }
 
 // KeepLogin renews a login that is not used, until ctx ends.
@@ -265,6 +291,9 @@ func (s *Service) KeepLogin(ctx context.Context) {
 		_, err := s.renew(ctx, func(l login) bool { return s.now().Sub(l.Renewed) > renewAfter })
 		if err != nil && !errors.Is(err, ErrNoLogin) {
 			slog.Warn("model3d: the login was not renewed; it is tried again", "err", err)
+		}
+		if err == nil {
+			s.retryFile(ctx)
 		}
 		select {
 		case <-ctx.Done():
@@ -285,11 +314,12 @@ func (s *Service) tokens(ctx context.Context, client, refresh string, form url.V
 		Access  string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 		Expires int    `json:"expires_in"`
+		Scope   string `json:"scope"`
 	}
 	if err := oauthCall(ctx, o.Token, "application/x-www-form-urlencoded", []byte(form.Encode()), &out); err != nil {
 		return login{}, err
 	}
-	l := login{Client: client, Access: out.Access, Refresh: cmp.Or(out.Refresh, refresh), Renewed: s.now()}
+	l := login{Client: client, Access: out.Access, Refresh: cmp.Or(out.Refresh, refresh), Renewed: s.now(), Scope: out.Scope}
 	if l.Access == "" || l.Refresh == "" {
 		return login{}, fmt.Errorf("%w: it gave no lasting login", ErrRefused)
 	}

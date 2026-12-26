@@ -839,8 +839,8 @@ make3d` and the limit in Settings > Integrations, with the recommended service
 (Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
-[b] Log in with Tripo and its MCP server (D158), against a stand-in. [ ] The owner logs in. [ ] The first
-real order, with what Tripo's tools are really called. [x] The tank Opus built in code from one
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logs in. Seen 2026-12-26. [x] The first
+real order, with what Tripo's tools are really called. Seen 2026-12-26: a tank from a photo. [x] The tank Opus built in code from one
 picture, handed over with the comparison. Seen 2026-12-26. [ ] Tripo's tank beside it.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
@@ -869,8 +869,9 @@ Updates to main must update the running application, and preview.deterministi.cc
 
 **Audit:** [x] Both (D159). Seen 2026-12-26: the owner
 confirmed that Claw on `hetzer` runs the newest commit of `main`; `galactus preview` made
-nothing on the real server. [ ] Claw's own `docs/STATUS.md` still says that the user
-deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+nothing on the real server. [x] Claw's own
+`docs/STATUS.md` said that the user deploys by hand. Decided 2026-12-26: the owner had it
+corrected in Claw, or gave it to a session there. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
 
 ### Written down as an idea, started 2026-12-26 (finish the security work)
@@ -931,3 +932,10 @@ like text (D176). [b] Orders in a repository block nobody: agents are warned, ad
 get a report. [b] Measured on examples written by others, see `docs/VERIFIED.md`. [ ] Not read:
 videos, HEIC pictures, archives with a password, other branches, installed packages, web
 pages. [ ] Not seen on the real server yet.
+
+### Written down as an idea, started 2026-12-26 (more of Tripo)
+"Let agents use more of Tripo than turning a picture into a textured 3D model: split a model into parts, simplify its mesh for games, add a skeleton, and apply movements." Only what the logged-in account really can and what gives good results, tried once each ("Leave out what gives poor results and tell the user why"); a step only when the object needs it, code where code is better; within the monthly limit, never paid twice; the result a file such as GLB "with the parts and movements in it".
+
+**Audit:** [x] The owner logged in. Seen 2026-12-26. [b] The login asks for `asset:edit` too: without
+it Tripo shows none of the tools for this. [ ] The owner logs in once more. [ ] Each step
+tried. [ ] The command. `galactus shrink3d` (D175) simplifies already, without credits.
