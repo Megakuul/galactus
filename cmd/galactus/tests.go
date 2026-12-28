@@ -23,7 +23,8 @@ const testsUsage = `usage: galactus tests [--json]
 Shows how much this project tests (its profile decides), the last test
 commands with machine, result and whether they ran on the content you have
 now, suites that take too long, and tests that are known to be unreliable.
-Galactus records what runs through "galactus run".
+Galactus records what runs through "galactus run" and is a test by its name;
+"galactus run --tests -- CMD" records any other command.
 
 --unreliable notes a test that fails without a fault in the work, so that no
 other session looks into it again: when its name turns up in the output of a

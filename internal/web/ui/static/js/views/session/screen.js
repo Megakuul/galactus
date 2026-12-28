@@ -26,7 +26,7 @@ import { openDeploySheet } from '../deploy/shared.js';
 import { githubMissingNote } from '../integrations.js';
 import { pushes } from '../project-settings.js';
 
-const SYNC_PROMPT = (base) => `The default branch (${base}) has new commits. They are fetched as origin/${base}. Bring this branch up to date with it (rebase or merge, whichever keeps history clearer), resolve conflicts carefully, and run the tests afterwards.`;
+const SYNC_PROMPT = (base) => `The default branch (${base}) has new commits. They are fetched as origin/${base}. Bring this branch up to date with it (rebase or merge, whichever keeps history clearer), resolve conflicts carefully, and test only what the merged changes can affect.`;
 
 /**
  * Mounts the session `id` into `root`. Returns {dispose()}.

@@ -52,11 +52,18 @@ export const soundAmbienceVolume = pref('sound.ambience.volume', 0.5);
 export const DEFAULT_PROMPTS = [
   { id: 'status', name: 'status', text: 'Summarise where this work stands: what is done, what is left, and anything you need from me.' },
   { id: 'tests', name: 'tests', text: 'Run the full test suite on a node, fix what fails, and report the result.' },
-  { id: 'sync', name: 'sync', text: 'Bring this branch up to date with the default branch (fetch, rebase or merge), resolve conflicts carefully, and run the tests afterwards.' },
+  { id: 'sync', name: 'sync', text: 'Bring this branch up to date with the default branch (fetch, rebase or merge), resolve conflicts carefully, and test only what the merged changes can affect.' },
   { id: 'review', name: 'review', text: 'Review the diff of this branch against the default branch as a strict reviewer. List concrete problems by file and line, then fix them.' },
   { id: 'pr', name: 'pr', text: 'Make sure the work is committed and the memory files are current, then open a pull request with a clear title and description.' },
 ];
 export const quickPrompts = pref('prompts', DEFAULT_PROMPTS);
+// Browsers keep the prompts they first saw. This one asked for all tests after
+// every merge; whoever changed its words keeps them.
+const OLD_SYNC = 'Bring this branch up to date with the default branch (fetch, rebase or merge), resolve conflicts carefully, and run the tests afterwards.';
+if (quickPrompts.value.some((p) => p.text === OLD_SYNC)) {
+  const text = DEFAULT_PROMPTS.find((p) => p.id === 'sync').text;
+  quickPrompts.set(quickPrompts.value.map((p) => (p.text === OLD_SYNC ? { ...p, text } : p)));
+}
 
 // Kinds match the "kind" field of the push payload in docs/API.md.
 export const NOTIFY_KINDS = [

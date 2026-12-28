@@ -176,8 +176,10 @@ type RunRequest struct {
 	// the start: for commands that must not happen twice.
 	NoRerun bool `json:"no_rerun,omitempty"`
 	// Tree is git's name for the content of the working tree, sent with
-	// commands that run tests (core.TestCommand).
+	// commands that run tests (core.TestCommand, Tests).
 	Tree string `json:"tree,omitempty"`
+	// Tests: the command runs tests, whatever it is called.
+	Tests bool `json:"tests,omitempty"`
 	// TTY runs the command on a pseudo terminal. Cols and Rows are the
 	// initial size, 0 when the client has no terminal of its own.
 	TTY  bool `json:"tty,omitempty"`

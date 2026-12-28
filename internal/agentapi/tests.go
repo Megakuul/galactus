@@ -23,13 +23,14 @@ import (
 
 const testOutputTail = 256 << 10
 
-// testRun returns what jr is as a run of tests, nil if it is none.
-func (ss *session) testRun(jr core.JobRequest, tree string) *core.TestRun {
+// testRun returns what jr is as a run of tests, nil if it is none. said: the
+// agent says that it is.
+func (ss *session) testRun(jr core.JobRequest, tree string, said bool) *core.TestRun {
 	if ss.srv.deps.Tests == nil {
 		return nil
 	}
 	command, ok := core.TestCommand(jr.Argv, jr.Subdir)
-	if !ok {
+	if !ok && !said {
 		return nil
 	}
 	if !gitName(tree) {

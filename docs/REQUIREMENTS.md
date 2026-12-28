@@ -250,7 +250,8 @@ project.
 - **Proof:** A small change in a prototype is live soon after it is built, and its check starts no
   test suite.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no: no session of a real project had it yet.
-- **Note:** What an agent runs without `galactus run` is not seen. A repeated run is pointed out,
+- **Note:** What an agent runs without `galactus run` is not seen, nor a test command whose name does
+  not say so, unless the agent marks it (`--tests`). A repeated run is pointed out,
   not blocked. Whether a model keeps to the rule shows only in use.
 
 ## R2 Model accounts

@@ -130,6 +130,7 @@ func (o *runOpts) register(fs *flagSet, matrix bool) {
 	fs.DurationVar(&o.timeout, "timeout", 0, "kill the command after this long, e.g. 30m")
 	fs.DurationVar(&o.queueTimeout, "queue-timeout", 0, "give up with exit 75 if no machine is free after this long, e.g. 5m (default: wait)")
 	fs.BoolVar(&o.req.NoRerun, "no-rerun", false, "do not run CMD again from the start when its machine is lost mid-run or it runs out of memory")
+	fs.BoolVar(&o.req.Tests, "tests", false, "CMD runs tests although its name does not say so: remember its result (see galactus tests)")
 	fs.BoolVar(&o.noNix, "no-nix", false, "do not enter the project's Nix devShell")
 	fs.StringVar(&o.subdir, "C", "", "run in `DIR` (relative to the current directory)")
 	fs.Var(repeatFlag{&o.env}, "e", "set `KEY=VALUE` in the environment of CMD, repeatable")
@@ -327,7 +328,7 @@ func (r *runner) fail(err error) int {
 
 // run starts the job and follows it to its end.
 func (r *runner) run(c *client, req wire.RunRequest) int {
-	if _, ok := core.TestCommand(req.Argv, ""); ok {
+	if _, ok := core.TestCommand(req.Argv, ""); ok || req.Tests {
 		req.Tree = treeName(req.Cwd)
 		r.tree, r.cwd = req.Tree, req.Cwd
 	}

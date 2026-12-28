@@ -29,12 +29,14 @@ const (
 	// lostAfter: a run whose end nobody saw (galactusd stopped) is forgotten.
 	lostAfter = 6 * time.Hour
 
-	// How long one test command may take. The shortest of the last runs
-	// counts, so a slow or busy machine makes no suite heavy.
+	// How long one test command may take. The shortest of the last runs on any
+	// machine counts, so a slow or busy one makes no suite heavy.
 	limitShort = 5 * time.Minute
 	limitFull  = 20 * time.Minute
 	lastRuns   = 5
 	minRuns    = 2
+	// recent: older runs do not hide that a suite has grown.
+	recent = 7 * 24 * time.Hour
 
 	// One session at a time is asked to shorten a suite.
 	shortenFor = 3 * 24 * time.Hour
@@ -234,21 +236,21 @@ func contradicts(before []core.TestRun, x core.TestRun) *core.TestRun {
 	return nil
 }
 
-// shortest is the shortest of the last runs of a command. A run that failed
-// early says nothing about how long the command takes; ok is false when too few
-// say something.
+// shortest is the shortest of the last runs of a command on each machine, so
+// that many runs on a slow one do not push out those on a fast one. A run that
+// failed early says nothing about how long the command takes; ok is false when
+// too few say something.
 func shortest(runs []core.TestRun, x core.TestRun, limit time.Duration) (best time.Duration, ok bool) {
-	n := 0
+	n, on := 0, map[string]int{}
 	best = math.MaxInt64
 	for _, r := range slices.Backward(runs) {
 		took := time.Duration(r.Seconds * float64(time.Second))
-		if !same(r, x) || !r.Passed() && (!r.Ended || took <= limit) {
+		if !same(r, x) || !r.Passed() && (!r.Ended || took <= limit) || on[r.NodeID] == lastRuns || x.At.Sub(r.At) > recent {
 			continue
 		}
 		best = min(best, took)
-		if n++; n == lastRuns {
-			break
-		}
+		on[r.NodeID]++
+		n++
 	}
 	return best, n >= minRuns
 }

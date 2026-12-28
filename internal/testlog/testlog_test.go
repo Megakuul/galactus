@@ -59,15 +59,17 @@ func has(t *testing.T, what, got string, want ...string) {
 func TestHeavySuite(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	// Slow on the laptop only: nobody is bothered.
-	for range 3 {
-		if s := f.ran("s1", "laptop", "", 9*time.Minute, 0, ""); f.n == 1 && s != "" {
-			t.Errorf("one run says enough: %q", s)
+	// Slow on the laptop only: nobody is bothered, however often it runs there.
+	f.ran("s1", "beast", "", 2*time.Minute, 0, "")
+	for range 2 * lastRuns {
+		if s := f.ran("s1", "laptop", "", 9*time.Minute, 0, ""); s != "" {
+			t.Fatalf("a suite is heavy because of a slow machine: %q", s)
 		}
 	}
-	if s := f.ran("s1", "beast", "", 2*time.Minute, 0, ""); s != "" {
-		t.Errorf("a suite is heavy because of a slow machine: %q", s)
-	}
+	// What was fast long ago does not hide that it has grown.
+	f.at = f.at.Add(recent)
+	f.ran("s1", "laptop", "", 9*time.Minute, 0, "")
+	has(t, "grown", f.ran("s1", "laptop", "", 9*time.Minute, 0, ""), "9m0s")
 	f = newFixture(t)
 	f.ran("s1", "beast", "", 14*time.Minute, 0, "")
 	f.ran("s1", "beast", "", 20*time.Second, 1, "") // says nothing about the length

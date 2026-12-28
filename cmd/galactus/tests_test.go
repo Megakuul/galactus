@@ -35,7 +35,7 @@ func TestTestsAreRemembered(t *testing.T) {
 	}, workstation())
 	git := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", h.dir, "-c", "user.name=x", "-c", "user.email=x@example.com"}, args...)...)
+		cmd := exec.Command("git", append([]string{"-C", h.dir, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=x", "-c", "user.email=x@example.com"}, args...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)

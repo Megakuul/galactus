@@ -264,7 +264,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	runCtx, runCancel := context.WithCancel(parent)
 	defer runCancel()
 
-	entry := &jobEntry{detached: jr.Detach, cancelRun: runCancel, cols: req.Cols, rows: req.Rows, test: ss.testRun(jr, req.Tree)}
+	entry := &jobEntry{detached: jr.Detach, cancelRun: runCancel, cols: req.Cols, rows: req.Rows, test: ss.testRun(jr, req.Tree, req.Tests)}
 
 	// Control frames from the client. Stdin frames are only sent by the
 	// client once it has seen FrameJob, so the handle is set by then.

@@ -61,7 +61,8 @@ every command.
   document of the project that asks for more counts if the user wanted that;
   what an earlier agent wrote there you correct. For all projects:
   - Never run the same tests twice on the same content. `galactus tests` shows
-    what ran, with its result. What `galactus ship` runs by itself you do
+    what ran, with its result; start tests whose command does not say that it
+    is one with `galactus run --tests`. What `galactus ship` runs by itself you do
     not run before it.
   - After you bring in the default branch, test again only what the merged
     changes can affect: files both sides changed, and what your work builds on

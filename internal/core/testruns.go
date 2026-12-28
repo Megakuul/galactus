@@ -122,30 +122,39 @@ func TestDepth(full bool) string {
 		"A general reminder to run every test or check means these, and an older note or document that asks for all of them no longer holds. More only if the user asks for it."
 }
 
+const scriptExt = `(?:sh|bash|py|js|cjs|mjs|ts|rb|ps1)`
+
 var (
 	// testTools are commands that run tests, each at the start of a command or
 	// after what starts another one (env, nix develop -c, npx).
 	testTools = regexp.MustCompile(`(?:^|[\s;&|(/"'])(?:` + strings.Join([]string{
 		`go\s+(?:-C\s+\S+\s+)?test\b`, `gotestsum\b`, `cargo\s+(?:\S+\s+)?(?:test|nextest)\b`, `zig\s+(?:build\s+)?test\b`, `swift\s+test\b`,
-		`(?:npm|pnpm|yarn|bun|deno)\s+(?:\S+\s+)?(?:run\s+|exec\s+)?(?:t|test|tests|e2e|check|verify)(?::[\w:-]+)?(?:\s|$|["'])`,
+		`(?:npm|pnpm|yarn|bun|deno)\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:run\s+|exec\s+)?(?:t|(?:[\w-]+[-:])?(?:tests?|e2e|smoke|check|verify)(?:[-:][\w:-]+)?)(?:\s|$|["'])`,
 		`node\s+(?:\S+\s+)*--test\b`, `(?:vitest|jest|mocha|ava|cypress|playwright|pytest|tox|nox|rspec|phpunit|ctest|bats|busted)(?:\s|$|["'])`,
 		`python[\d.]*\s+-m\s+(?:pytest|unittest)\b`, `manage\.py\s+test\b`, `(?:mix|dotnet|flutter|dart|rails|sbt|lein|stack|cabal)\s+test\b`,
 		`(?:mvn|mvnw|gradle|gradlew)\s+(?:\S+\s+)*(?:test|check|verify)\b`,
 		`(?:just|make|task|mage|rake)\s+(?:\S+\s+)*[\w:-]*(?:test|check|e2e|verify|smoke)[\w:-]*(?:\s|$|["'])`,
-		`nix\s+flake\s+check\b`, `nix\s+build\s+.*\bchecks\.`,
+		`nix\s+flake\s+check\b`, `nix\s+build\s+.*\bchecks\.`, `nix\s+run\s+\S*#[\w.-]*(?:test|e2e|smoke|check)[\w.-]*`,
 	}, "|") + `)`)
-	// testScript is a script of the project whose name says so.
-	testScript = regexp.MustCompile(`(?:^|[\s;&|(/"'])(?:[\w.-]*[-_.])?(?:tests?|e2e|smoke|checks?)(?:[-_.][\w.-]*)?\.(?:sh|bash|py|js|cjs|mjs|ts|rb|ps1)(?:\s|$|["'])`)
-	shellParts = regexp.MustCompile(`&&|\|\||[;|]`)
+	// testScript is a program of the project whose name, or the name of its
+	// folder, says so.
+	testScript = regexp.MustCompile(`(?:^|[\s;&|(/"'])(?:` +
+		`(?:[\w.-]*[-_.])?(?:tests?|e2e|smoke|checks?)(?:[-_.][\w.-]*)?\.` + scriptExt +
+		`|(?:tests?|__tests__|e2e|smoke)/(?:[\w.-]+/)*[\w.-]+\.` + scriptExt + `)(?:\s|$|["'])`)
+	// testProgram is one without an extension, which only counts as the command
+	// itself.
+	testProgram = regexp.MustCompile(`^\s*(?:(?:sh|bash)\s+)?\.{0,2}/?(?:[\w.-]+/)+(?:[\w-]*[-_])?(?:tests?|e2e|smoke|check)(?:[-_][\w-]*)?(?:\s|$)`)
+	shellParts  = regexp.MustCompile(`&&|\|\||[;|]`)
 	// notRun are programs that only read, move or build what they name.
-	notRun = regexp.MustCompile(`^\s*(?:cat|head|tail|less|grep|rg|sed|awk|ls|find|cp|mv|rm|wc|git|echo|chmod|shellcheck|eslint|prettier)\s`)
+	notRun = regexp.MustCompile(`^\s*(?:cat|head|tail|less|grep|rg|sed|awk|ls|find|cp|mv|rm|mkdir|tar|wc|git|echo|chmod|shellcheck|eslint|prettier|tsc|cd)\s`)
 )
 
 const maxTestCommand = 300
 
 // TestCommand returns what a command runs, without the shell around it, and
 // whether that is tests. It goes by names, so it can miss a script and never
-// decides anything but what is remembered and pointed out.
+// decides anything but what is remembered and pointed out; `galactus run --tests`
+// says it outright.
 func TestCommand(argv []string, subdir string) (command string, ok bool) {
 	if len(argv) == 0 {
 		return "", false
@@ -159,7 +168,7 @@ func TestCommand(argv []string, subdir string) (command string, ok bool) {
 	}
 	command = strings.Join(strings.Fields(command), " ")
 	for _, part := range shellParts.Split(command, -1) {
-		if !notRun.MatchString(part) && (testTools.MatchString(part) || testScript.MatchString(part)) {
+		if !notRun.MatchString(part) && (testTools.MatchString(part) || testScript.MatchString(part) || testProgram.MatchString(part)) {
 			ok = true
 			break
 		}

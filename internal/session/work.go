@@ -572,7 +572,7 @@ func (m *Manager) testsForCheck(ctx context.Context, s core.Session, u core.Work
 		text += "\n\nThese tests ran on machines for it. Galactus recorded them, not the agent that built it, so they are evidence:\n\n" + b.String() + `
 Do not run again what passed on exactly this content. Where a run was on an earlier state, run again only what the changes since can affect. Wait for one that still runs (galactus logs JOB -f) instead of starting it a second time. Run a test yourself only where a result is missing that this project asks for, or where you have a concrete doubt; then only that test.`
 	} else {
-		text += "\n\nGalactus has no record of tests for it. Run what is missing by that measure, no more."
+		text += "\n\nGalactus has no record of tests for it. That does not prove that none ran: it knows only what ran on a machine under a name it recognises. Run a test only where you have a concrete doubt, not a whole suite to make up for the record."
 	}
 	for _, h := range o.Heavy {
 		text += fmt.Sprintf("\n\n`%s` takes too long for this project already (%s). Do not run it as a whole. If the change adds tests to it without taking out as much, that is a finding.", h.Command, time.Duration(h.Seconds*float64(time.Second)).Round(time.Second))
