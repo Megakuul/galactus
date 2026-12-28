@@ -156,8 +156,10 @@ func replaceFile(path, text string, mode os.FileMode) error {
 }
 
 // RefreshIdentity gives running sessions the commit identity that was just
-// changed, instead of at their next turn: a signature asked for with a
-// setting that is gone would be refused.
+// changed, or the line their project's commits end with, instead of at their
+// next turn: a signature asked for with a
+// setting that is gone would be refused, and so would a commit that names Galactus in
+// a project that hides AI traces.
 func (m *Manager) RefreshIdentity() {
 	m.mu.Lock()
 	runs := make([]*run, 0, len(m.runs))

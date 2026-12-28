@@ -3,8 +3,10 @@ package e2e
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
@@ -146,7 +148,27 @@ echo "message=$(git log -1 --format=%B | tr '\n' '|')"
 		t.Errorf("not shipped:\n%s", out)
 	}
 
+	// Hidden while a turn runs: its next commit has no line any more.
+	evs := c.events(se.ID, 0)
+	last := evs[len(evs)-1].Seq
+	c.call("POST", "/sessions/"+se.ID+"/messages", map[string]any{"text": shPrompt(`
+echo "before=$(git config hook.galactus-commit-msg.event)"
+i=0; while git config hook.galactus-commit-msg.event >/dev/null && [ $i -lt 100 ]; do i=$((i+1)); sleep 0.1; done
+git commit -q --allow-empty -m "feat: y"
+echo "message=$(git log -1 --format=%B | tr '\n' '|')"
+`)}, nil)
+	for deadline := time.Now().Add(turnTimeout); !slices.ContainsFunc(c.events(se.ID, last), func(e core.Event) bool { return e.Kind == core.EventUser }); {
+		if time.Now().After(deadline) {
+			t.Fatal("the agent never began")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
 	c.call("PATCH", "/projects/"+p.ID, map[string]any{"ai_traces": core.AITracesHidden}, nil)
+	during, _ := shOutput(c.waitSettled(se.ID, last, turnTimeout))
+	if field(during, "before") != "commit-msg" || strings.Trim(field(during, "message"), "|") != "feat: y" {
+		t.Errorf("hidden during a turn:\n%s", during)
+	}
 	commit("feat: x||Co-Authored-By: Claude Opus <noreply@anthropic.com>") // the agent's own; refused below
 	out := c.agentSh(se.ID, `
 galactus brief --small x >/dev/null; galactus ship >/dev/null 2>&1; echo "refused=$?"

@@ -441,7 +441,14 @@ func (a *App) build() error {
 		SyncCheckout: func(ctx context.Context, projectID, checkoutID string) (any, error) {
 			return a.Projects.SyncCheckout(ctx, projectID, checkoutID)
 		},
-		UpdateProject:        a.Projects.Update,
+		UpdateProject: func(ctx context.Context, id string, in core.UpdateProject) (core.Project, error) {
+			p, err := a.Projects.Update(ctx, id, in)
+			if err == nil && in.AITraces != nil {
+				// A turn that runs would go on naming Galactus, or not.
+				a.Sessions.RefreshIdentity()
+			}
+			return p, err
+		},
 		DeleteProject:        a.DeleteProject,
 		ExportLook:           a.ExportLook,
 		ExportProject:        a.ExportProject,
