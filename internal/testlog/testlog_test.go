@@ -26,6 +26,7 @@ func (m kv) KVDelete(_ context.Context, _, key string) error        { delete(m, 
 type fixture struct {
 	*Service
 	t    *testing.T
+	env  string // core.TestRun.Variant of the next runs
 	full bool
 	at   time.Time
 	n    int
@@ -43,7 +44,7 @@ func (f *fixture) ran(session, node, tree string, took time.Duration, code int, 
 	f.n++
 	f.at = f.at.Add(time.Minute)
 	job := "job" + string(rune('a'+f.n))
-	f.Began(f.t.Context(), "claw", core.TestRun{Job: job, Session: session, Command: "npm run e2e", Tree: tree, NodeID: "id-" + node, Node: node, Platform: "linux/amd64", At: f.at})
+	f.Began(f.t.Context(), "claw", core.TestRun{Job: job, Session: session, Command: "npm run e2e", Variant: f.env, Tree: tree, NodeID: "id-" + node, Node: node, Platform: "linux/amd64", At: f.at})
 	return strings.Join(f.Ended(f.t.Context(), "claw", job, proto.JobExit{ExitCode: code, WallSeconds: took.Seconds()}, output, session != "delegate"), "\n")
 }
 
@@ -78,12 +79,25 @@ func TestHeavySuite(t *testing.T) {
 	}
 	has(t, "first", f.ran("s1", "beast", "", 14*time.Minute, 0, ""), "14m0s", "You are the one session")
 	has(t, "second", f.ran("s2", "beast", "", 14*time.Minute, 0, ""), "Another session was asked", "Add nothing")
+	// One part of it, or all of it, in another environment.
+	for i, took := range []time.Duration{10 * time.Second, 10 * time.Second, 14 * time.Minute, 14 * time.Minute} {
+		if f.env = "part"; i > 1 {
+			f.env = "CI"
+		}
+		if s := f.ran("s2", "beast", "", took, 0, ""); strings.Contains(s, "You are") {
+			t.Errorf("run %d: a second session is asked: %q", i, s)
+		}
+	}
+	f.env = ""
+	has(t, "still the first", f.ran("s3", "beast", "", 14*time.Minute, 0, ""), "Another session was asked")
 	has(t, "notes", f.Notes(ctx, "claw"), "npm run e2e", "Do not add to it")
 	f.full = true
 	if s := f.ran("s3", "beast", "", 14*time.Minute, 0, ""); s != "" {
 		t.Errorf("in production it may take that long: %q", s)
 	}
 	f.full = false
+	f.ran("s1", "beast", "", 3*time.Minute, 0, "")
+	f.env = "CI"
 	f.ran("s1", "beast", "", 3*time.Minute, 0, "")
 	if s := f.Notes(ctx, "claw"); s != "" {
 		t.Errorf("shortened, and still: %q", s)

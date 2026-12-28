@@ -73,12 +73,16 @@ func New(store Store, full func(ctx context.Context, projectID string) bool, log
 type record struct {
 	Runs       []core.TestRun        `json:"runs,omitempty"` // oldest first
 	Unreliable []core.UnreliableTest `json:"unreliable,omitempty"`
-	// Shorten is who was asked to shorten which command.
+	// Shorten is who was asked to shorten which command. It is one suite in
+	// whatever environment it runs, so there is one entry for all of them.
 	Shorten map[string]asked `json:"shorten,omitempty"`
 }
 
 type asked struct {
-	Session string    `json:"session"`
+	Session string `json:"session"`
+	// Variant is that of the runs that took too long: only they show that it
+	// was shortened. In another environment a part of it may run.
+	Variant string    `json:"variant,omitempty"`
 	At      time.Time `json:"at"`
 }
 
@@ -206,10 +210,12 @@ func (s *Service) Ended(ctx context.Context, projectID, jobID string, exit proto
 			say = append(say, fmt.Sprintf("the same command on the same content %s on %s (job %s) and %s on %s now. If one test is the reason and not your change, note it for all sessions: galactus tests --unreliable NAME --on MACHINE --why WHY",
 				other.Outcome(), other.Node, other.Job, x.Outcome(), x.Node))
 		}
-		if best, ok := shortest(r.Runs, *x, limit); ok && best > limit {
+		switch best, ok := shortest(r.Runs, *x, limit); {
+		case !ok: // too few to tell
+		case best > limit:
 			say = append(say, r.heavy(*x, best, limit, mayShorten, s.now()))
-		} else {
-			delete(r.Shorten, x.Command)
+		case r.Shorten[x.Command].Variant == x.Variant:
+			delete(r.Shorten, x.Command) // it is short enough now
 		}
 		return nil
 	})
@@ -268,7 +274,7 @@ func (r *record) heavy(x core.TestRun, best, limit time.Duration, mayShorten boo
 		if r.Shorten == nil {
 			r.Shorten = map[string]asked{}
 		}
-		r.Shorten[x.Command] = asked{x.Session, now}
+		r.Shorten[x.Command] = asked{x.Session, x.Variant, now}
 	}
 	return text + "You are the one session asked to shorten it: once your request is delivered, merge tests that walk the same path, remove what a cheaper test or another one covers, and split off what belongs to one part only, " +
 		"so that it can run alone. Keep what guards data, money, logins and bugs that were real. Deliver that as a commit of its own. Until then add nothing to it"
