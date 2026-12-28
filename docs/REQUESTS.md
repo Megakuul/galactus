@@ -57,6 +57,9 @@ piece of work of its own.
     must not both go on in it. The delegate is closed and the session hears what it
     was at (`TestDelegateOverRestart`, with a crash too).
 
+11. [b] **Only the tests a change needs** (R1.16, D189), asked for on 2026-12-28 as a clear
+    failure of Galactus. To be seen: a session of Claw that ships without hours of tests.
+
 What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
 
 ## The queue of 2026-12-22
@@ -966,3 +969,12 @@ dependencies and priority, holds back, marks done, moves, starts and removes ide
 whole stack with a fake agent, the console in a browser against the demo server. [ ] Not seen: a real
 model giving these orders, a merged pull request on the real GitHub letting the next idea go.
 [ ] Not possible: ideas of different projects waiting for each other, setting it on Discord.
+
+### Asked on 2026-12-28 (too many tests)
+"agents must run only the tests a change needs, in all projects, and above all in projects that are not in production." "with the profile the project Claw has, the amount of testing is totally wrong." Wanted: the profile really decides, "More only in production or when the user asks"; no instructions that contradict it, in the system prompt, reminders, ideas and the check; the check "uses the session's results for the same commit instead of repeating them"; "Test suites are compacted automatically"; after a merge only what it could affect; "Known unreliable tests are remembered per project and machine".
+
+**Audit:** [b] One measure from the profile in all texts of Galactus. [b] The check gets the
+recorded runs. [b] Suites over the limit: one session shortens, the others add nothing. [b] After
+a merge only what it can affect. [b] Unreliable tests per project and machine. Tested with
+stand-ins, D189. "Still run every check" is in no text of Galactus: Claude Code adds such a
+reminder after slow commands; the rules now say which tests it means. [ ] Not seen: a real session of Claw with it.

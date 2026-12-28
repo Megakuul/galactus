@@ -1,5 +1,6 @@
 ---
 name: Production
+testing: full
 description: This runs for real users. Failure modes, observability, migrations, backwards compatibility, a security checklist, health checks and a deploy declaration are part of every change.
 ---
 This software serves real users and holds real data. Every change is judged

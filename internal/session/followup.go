@@ -1296,7 +1296,7 @@ func checkPrompt(failure string, facts []string) string {
 	}
 	b.WriteString(`
 1. Go through everything the user asked for in this session, in their messages, in the idea it started from and in their answers. Compare it with what is really there, not with what you said about it, and with what they wanted to achieve, not only with the wording.
-2. Do now what is missing, half done, untested or not delivered. Do not describe it, do it.
+2. Do now what is missing, half done or not delivered. Do not describe it, do it. Tests that ran on this content count; run only those your instructions ask for and that are missing.
 3. A question or a choice you only put in a message does not reach the user. File it with ` + "`galactus ask --no-wait`" + `, unless ` + "`galactus questions`" + ` lists it already, and carry on with what does not depend on it.
 4. What went down is yours to get over, without asking the user or waiting for them: a restart of Galactus, a job that was cut off, a machine that is offline, a service that does not answer. Start again what was stopped. Cancel a job that waits for a machine that is offline and run it on one that is up (` + "`galactus nodes`" + `).
 5. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.

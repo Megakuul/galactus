@@ -37,12 +37,16 @@ type jobEntry struct {
 	nodeName string
 	detached bool
 
-	mu         sync.Mutex
-	job        core.Job
-	handle     core.JobHandle
-	canceled   bool
-	cancelRun  context.CancelFunc // aborts placement while queued
-	cols, rows int                // last size the client reported
+	mu          sync.Mutex
+	job         core.Job
+	handle      core.JobHandle
+	canceled    bool
+	cancelRun   context.CancelFunc // aborts placement while queued
+	cols, rows  int                // last size the client reported
+	test        *core.TestRun      // what it is as a run of tests, nil if it is none (tests.go)
+	content     chan struct{}      // closed once the client said what content it got
+	contentSaid bool
+	notes       []string // what is to be said of its end
 }
 
 func (j *jobEntry) info() wire.JobInfo {
@@ -260,7 +264,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	runCtx, runCancel := context.WithCancel(parent)
 	defer runCancel()
 
-	entry := &jobEntry{detached: jr.Detach, cancelRun: runCancel, cols: req.Cols, rows: req.Rows}
+	entry := &jobEntry{detached: jr.Detach, cancelRun: runCancel, cols: req.Cols, rows: req.Rows, test: ss.testRun(jr, req.Tree)}
 
 	// Control frames from the client. Stdin frames are only sent by the
 	// client once it has seen FrameJob, so the handle is set by then.
@@ -281,6 +285,8 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 				if !ss.srv.stopping.Load() {
 					entry.cancel()
 				}
+			case wire.FrameTree:
+				ss.testContent(entry, string(p))
 			case wire.FrameResize:
 				var rz wire.Resize
 				if json.Unmarshal(p, &rz) == nil && !entry.resize(rz.Cols, rz.Rows) && !warned {
@@ -336,10 +342,15 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: hint})
 		}
 	}
+	if entry.test != nil && !req.NoHints {
+		if hint := ss.srv.deps.Tests.Before(ss.ctx, ss.s.ProjectID, *entry.test, jr.Needs.OS); hint != "" {
+			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: hint})
+		}
+	}
 	var exit *proto.JobExit
 	for attempt := 1; ; attempt++ {
 		var ok bool
-		exit, ok = ss.runAttempt(runCtx, runCancel, sc, entry, jr, req)
+		exit, ok = ss.runAttempt(runCtx, runCancel, sc, gone, entry, jr, req)
 		if !ok {
 			return
 		}
@@ -428,7 +439,7 @@ func (ss *session) runAgain(needs *core.JobNeeds, exit *proto.JobExit) string {
 // runAttempt places the job once and relays it to the client until it ends.
 // ok is false when the client has already been told how the request ended
 // (the job could not be placed).
-func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFunc, sc *streamConn, entry *jobEntry, jr core.JobRequest, req wire.RunRequest) (exit *proto.JobExit, ok bool) {
+func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFunc, sc *streamConn, gone <-chan struct{}, entry *jobEntry, jr core.JobRequest, req wire.RunRequest) (exit *proto.JobExit, ok bool) {
 	// While the scheduler holds the job, say what it waits for: an agent
 	// that only sees silence cannot tell a busy machine from one that is
 	// switched off for the night.
@@ -521,7 +532,9 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 	job := h.Job()
 	nodeName := job.NodeID
 	unprepared := ""
+	var node core.Node
 	if n, err := ss.nodes().Get(ss.ctx, job.NodeID); err == nil {
+		node = n
 		if n.Name != "" {
 			nodeName = n.Name
 		}
@@ -541,6 +554,9 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 		_ = h.Cancel()
 	}
 	ss.addJob(entry)
+	if entry.test != nil {
+		ss.testBegan(entry, *entry.test, node)
+	}
 	// Close may have run between Run returning and addJob; it would then
 	// have missed this job.
 	ss.mu.Lock()
@@ -571,11 +587,14 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 		sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: unprepared})
 	}
 
+	var tail []byte
+	started := false
 	for msg := range h.Output() {
 		switch {
 		case msg.State != nil:
 			if !msg.State.Notice {
 				entry.setState(phaseState(msg.State.Phase))
+				started = started || msg.State.Phase == proto.PhaseRunning
 			}
 			sc.sendJSON(wire.FrameState, msg.State)
 		case msg.Output != nil:
@@ -584,6 +603,9 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 				stream = wire.FrameStderr
 			}
 			sc.send(stream, msg.Output.Data)
+			if entry.test != nil {
+				tail = keepTail(tail, msg.Output.Data)
+			}
 		case msg.Exit != nil:
 			e := *msg.Exit
 			exit = &e
@@ -596,6 +618,14 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 			e = proto.JobExit{ExitCode: -1, Error: err.Error()}
 		}
 		exit = &e
+	}
+	if entry.test != nil {
+		if started && entry.test.Tree != "" {
+			entry.awaitContent(gone)
+		}
+		for _, note := range ss.testEnded(entry, *exit, tail) {
+			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: note})
+		}
 	}
 	return exit, true
 }
@@ -751,7 +781,7 @@ func (ss *session) handleCancel(w http.ResponseWriter, r *http.Request) {
 // there after a restart of the control plane too.
 func (ss *session) handleLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, ok := ss.ownJob(w, r, id); !ok {
+	if !ss.readableJob(w, r, id) {
 		return
 	}
 	follow := r.URL.Query().Get("follow") == "1"
@@ -815,6 +845,15 @@ loop:
 		}
 	}
 	if exit != nil {
+		if e := ss.job(id); e != nil {
+			e.mu.Lock()
+			notes := e.notes
+			e.mu.Unlock()
+			for _, note := range notes {
+				b, _ := json.Marshal(proto.JobStateUpdate{Notice: true, Detail: note})
+				_ = send(wire.FrameState, b)
+			}
+		}
 		b, _ := json.Marshal(exit)
 		_ = send(wire.FrameExit, b)
 	}

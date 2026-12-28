@@ -16,8 +16,9 @@ description: Checklist to run before calling a task done or opening a pull reque
 4. `CHANGELOG.md` has an entry under "Unreleased" in the right section
    (Added, Changed, Deprecated, Removed, Fixed, Security), written for
    users.
-5. Tests go through the public API and pass on every supported platform
-   and on the oldest supported language version, e.g.
+5. Tests go through the public API, and those of what changed pass. For a
+   release all pass on every supported platform and on the oldest supported
+   language version, e.g.
    `galactus matrix --os linux,windows -- <test command>`.
 6. No new dependency, or it is justified in the pull request. No
    dependency type newly exposed in the public API.

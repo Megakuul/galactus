@@ -7,7 +7,8 @@ description: Checklist to run before calling a task done or opening a pull reque
 Every step applies to every change; write "not applicable" with a reason in
 the pull request rather than skipping silently.
 
-1. Checks: formatter, linter, unit and integration tests pass.
+1. Checks: formatter, linter, unit and integration tests passed once on this
+   content. After a merge, those the merged changes can affect.
 2. Failure modes: for each external call you added or changed there is a
    timeout, a bounded retry only where idempotent, an error that is handled
    or returned with context, and a test for one failure path.

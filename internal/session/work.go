@@ -122,6 +122,29 @@ func (r *run) asksForWork(msg message) bool {
 	return !msg.Auto && !msg.handoff && !msg.Pause && r.meta.DelegateOf == ""
 }
 
+// testNote says with each message how much this project tests: sessions that
+// began earlier have older instructions, and the CLIs remind of testing in
+// general.
+func (r *run) testNote() string {
+	return "\n\n[Galactus, not the user: " + core.TestDepth(r.m.testsInFull(context.Background(), r.projectID())) + "]"
+}
+
+func (r *run) projectID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.s.ProjectID
+}
+
+// testDepth (Projects): whether a project tests thoroughly.
+type testDepth interface {
+	TestsInFull(ctx context.Context, projectID string) bool
+}
+
+func (m *Manager) testsInFull(ctx context.Context, projectID string) bool {
+	d, ok := m.deps.Projects.(testDepth)
+	return ok && d.TestsInFull(ctx, projectID)
+}
+
 // briefNote is what the agent gets with a message. The conversation shows the
 // message as the user wrote it.
 func (r *run) briefNote(msg message) string {
@@ -129,7 +152,7 @@ func (r *run) briefNote(msg message) string {
 	if !r.asksForWork(msg) || strings.HasPrefix(strings.TrimSpace(msg.Text), "/") {
 		return ""
 	}
-	return briefNote
+	return briefNote + r.testNote()
 }
 
 // FileBrief records how the session understood what it was asked for. With
@@ -432,7 +455,7 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 		found = last.Found
 	}
 	return core.WorkCheck{
-		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found),
+		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found, m.testsForCheck(ctx, s, u)),
 		Commit: u.Head, Started: time.Now(), Agent: s.Agent, Model: s.Model, Effort: s.Effort,
 	}, nil
 }
@@ -496,7 +519,76 @@ func (m *Manager) userWords(ctx context.Context, s core.Session, checked time.Ti
 	return clip(b.String(), maxWords), nil
 }
 
-func workCheckPrompt(words string, examples, deviations []string, base, commit, found string) string {
+// maxRunsForCheck bounds the test runs a checker is told of.
+const maxRunsForCheck = 15
+
+// testsForCheck tells a checker what tests ran for the work and how much this
+// project tests, so that it repeats nothing.
+func (m *Manager) testsForCheck(ctx context.Context, s core.Session, u core.WorkSize) string {
+	var b strings.Builder
+	full := m.testsInFull(ctx, s.ProjectID)
+	if m.deps.Tests == nil {
+		return testsWanted(full)
+	}
+	o, err := m.deps.Tests.Overview(ctx, s.ProjectID)
+	if err != nil {
+		m.log.Warn("session: the test runs for a check cannot be read", "session", s.ID, "err", err)
+		return testsWanted(full)
+	}
+	line := map[string]bool{s.ID: true}
+	for from := s.HandoffFrom; from != "" && !line[from]; {
+		prev, err := m.deps.Store.GetSession(ctx, from)
+		if err != nil {
+			break
+		}
+		line[prev.ID], from = true, prev.HandoffFrom
+	}
+	// The latest of each command and platform, on this content also of other
+	// sessions.
+	seen, n := map[string]bool{}, 0
+	for _, r := range slices.Backward(o.Runs) {
+		exact := r.Tree != "" && r.Tree == u.Tree
+		key := strings.Join([]string{r.Command, r.Variant, r.Platform, fmt.Sprint(exact)}, "\x00")
+		if !exact && !line[r.Session] || seen[key] || !exact && seen[strings.TrimSuffix(key, "false")+"true"] || n == maxRunsForCheck {
+			continue
+		}
+		seen[key] = true
+		n++
+		on := "on content that is not known"
+		switch {
+		case exact:
+			on = "on exactly the content of this commit"
+		case r.Tree != "":
+			on = fmt.Sprintf("on an earlier state; `git diff --stat %s %s` shows what changed since", r.Tree, u.Head)
+		}
+		read := "`galactus logs " + r.Job + "` has the output"
+		if !line[r.Session] {
+			read = "by another session"
+		}
+		fmt.Fprintf(&b, "- `%s` on %s: %s, %s (%s)\n", r.Command, r.Node, r.Outcome(), on, read)
+	}
+	text := testsWanted(full)
+	if b.Len() > 0 {
+		text += "\n\nThese tests ran on machines for it. Galactus recorded them, not the agent that built it, so they are evidence:\n\n" + b.String() + `
+Do not run again what passed on exactly this content. Where a run was on an earlier state, run again only what the changes since can affect. Wait for one that still runs (galactus logs JOB -f) instead of starting it a second time. Run a test yourself only where a result is missing that this project asks for, or where you have a concrete doubt; then only that test.`
+	} else {
+		text += "\n\nGalactus has no record of tests for it. Run what is missing by that measure, no more."
+	}
+	for _, h := range o.Heavy {
+		text += fmt.Sprintf("\n\n`%s` takes too long for this project already (%s). Do not run it as a whole. If the change adds tests to it without taking out as much, that is a finding.", h.Command, time.Duration(h.Seconds*float64(time.Second)).Round(time.Second))
+	}
+	return strings.TrimSpace(text)
+}
+
+func testsWanted(full bool) string {
+	text := core.TestDepth(full)
+	if full {
+		return text + " Tests that are missing for what the change does are a finding."
+	}
+	return text + " That few tests were written or run is no finding, unless the user asked for them."
+}
+
+func workCheckPrompt(words string, examples, deviations []string, base, commit, found, tests string) string {
 	var b strings.Builder
 	b.WriteString(`Check the work of another agent before the user gets it. You did not build it, and you get nothing it says about it, only what the user wrote. The question is not whether the code does what the wording says, but whether the user gets what they wanted.
 
@@ -522,8 +614,9 @@ The user's own words, oldest first:
 	if found != "" {
 		b.WriteString("An earlier check found this. See whether it is settled:\n\n> " + strings.ReplaceAll(strings.TrimSpace(clip(found, 6000)), "\n", "\n> ") + "\n\n")
 	}
+	b.WriteString("How much is tested:\n\n" + tests + "\n\n")
 	b.WriteString(`1. Before you look at the change, decide from the user's words alone what they want to achieve, what they would take for granted without saying it, and what would annoy them. "galactus brief" lists their accounts, machines and clusters.
-2. Try the examples on the result. Run it, or the part that decides, where that is possible (heavy things with "galactus run"); follow the code by hand where it is not. The examples come from the builder: add one to three of your own from the user's real situation, among them an awkward one with very unequal, missing or unknown values. Would a reasonable person call a result stupid?
+2. Try the examples on the result. Run the part that decides, where that is quick (heavy things with "galactus run"); follow the code by hand where it is not. Trying an example is not running the test suite. The examples come from the builder: add one to three of your own from the user's real situation, among them an awkward one with very unequal, missing or unknown values. Would a reasonable person call a result stupid?
 3. People name the place where something struck them. Look for other places where the same purpose applies, by the same rule or for the same thing, that still behave the old way.
 4. Look for where the wording is met and the purpose is not, and for what was quietly weakened: off by default, only for one provider or platform, a step left to the user, a part that is missing, something that is said to work and does not. That is a finding if nothing the user reads names it.
 5. The user's rules for all projects ("User defaults" in your instructions, if there are any) hold for this work, except where the project's own instructions say otherwise. Work that breaks one is a finding.

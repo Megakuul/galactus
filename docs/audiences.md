@@ -23,11 +23,15 @@ A profile is three things:
 | ID | For | What changes |
 |---|---|---|
 | `balanced` | default | nothing is added to the instructions; no skills |
-| `agents` | code that agents maintain | one check command; tests as specification, written failing first; explicit types and invariants; intent comments; files under about 400 lines; one name per concept; decisions and runnable examples kept current |
+| `agents` | code that agents maintain | one short check command; tests for what is not obvious; explicit types and invariants; intent comments; files under about 400 lines; one name per concept; decisions and runnable examples kept current |
 | `developers` | code that people maintain | idiom and the surrounding style first; no abstraction before the third use; comments only for a non-obvious why; tests a team would keep; one logical change per commit with a 50-character imperative subject; pull requests written for reviewers |
 | `prototype` | answering a question fast | happy path; one smoke test; shortcuts allowed, each marked `SHORTCUT:` and listed under "Debt" in `docs/STATUS.md`; never: secrets in the repository, destructive actions on real data, unasked paid services |
 | `production` | real users and data | timeouts, bounded retries and a tested failure path per dependency; structured logs; health check and deploy declaration mandatory; expand/migrate/contract migrations; backwards compatibility; a security checklist per change; rollback stated in the pull request |
-| `library` | other people's code depends on it | minimal public surface; semantic versioning with deprecation before removal; every public item documented with a tested example; `CHANGELOG.md`; tests through the public API on every supported platform (`galactus matrix`) |
+| `library` | other people's code depends on it | minimal public surface; semantic versioning with deprecation before removal; every public item documented with a tested example; `CHANGELOG.md`; tests through the public API, on every supported platform before a release (`galactus matrix`) |
+
+How much is tested follows the profile everywhere (D189): with `testing: full` in
+its front matter, as `production` has it, a project tests thoroughly; without it
+agents run the short check and the tests their change could break.
 
 The texts are `internal/project/audiences/<id>/profile.md` and
 `.../skills/<name>/SKILL.md`. A `teaching` profile was considered and left

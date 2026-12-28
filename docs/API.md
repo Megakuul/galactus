@@ -811,11 +811,14 @@ Built-in IDs, in display order (the names and descriptions come from
 | ID | Name | In one line |
 |---|---|---|
 | `balanced` | Balanced | The default: sensible tests and comments, no special emphasis. Today's behaviour. |
-| `agents` | For AI agents | Agents will maintain it: tests are the specification, explicit types and invariants, intent comments, small modules, decisions recorded, everything machine-checkable. |
+| `agents` | For AI agents | Agents will maintain it: few tests that say what matters, explicit types and invariants, intent comments, small modules, decisions recorded, everything machine-checkable. |
 | `developers` | For developers | People will maintain it: readability and idiom first, few but good comments, conventional layout, clean history and pull requests, nothing clever. |
 | `prototype` | Prototype | Speed: happy path, minimal tests, shortcuts allowed and listed as debt in the status file. |
 | `production` | Production | It runs for real users: failure modes, observability, migrations, backwards compatibility, security checklist, health checks and a deploy declaration. |
 | `library` | Library | Others depend on it: stable public API, semantic versioning, user documentation and examples, changelog, tests across platforms. |
+
+`full_tests` is true for a profile whose projects test thoroughly (`production`);
+all others run a short check and the tests a change could break.
 
 The owner can add profiles (and replace the text of built-in ones) in the
 defaults repository; added ones have IDs matching `[a-z0-9][a-z0-9-]{0,31}`.

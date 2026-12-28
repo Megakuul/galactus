@@ -118,6 +118,8 @@ type Deps struct {
 	// SignCommit signs a git commit with the key of the user the session
 	// works for right now. Nil: no commit is signed.
 	SignCommit func(sessionID string, commit []byte) (signature string, err error)
+	// Tests remembers what tests ran. Nil: nothing is remembered.
+	Tests core.TestLog
 	// Report takes what an agent says about a user who asked it for an
 	// attack. Nil: `galactus report` is not available.
 	Report func(ctx context.Context, sessionID, quote, reason string) error
@@ -489,6 +491,8 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)
+	mux.HandleFunc("GET "+wire.PathTests, ss.handleTests)
+	mux.HandleFunc("POST "+wire.PathTests, ss.handleTestNote)
 	mux.HandleFunc("GET "+wire.PathBackups, ss.handleBackups)
 	mux.HandleFunc("POST "+wire.PathBackups, ss.handleBackup)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

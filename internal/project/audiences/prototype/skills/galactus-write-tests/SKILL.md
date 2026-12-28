@@ -7,7 +7,8 @@ description: How much to test in this project, which is a prototype built for sp
 Test as little as keeps you fast.
 
 1. Keep exactly one smoke test that runs the main flow end to end on the
-   happy path, and keep it passing. Extend it when the main flow grows.
+   happy path, and keep it passing. Extend it when the main flow grows, not
+   for each feature. If there are more by now, merge them into it.
 2. Add a unit test only for logic you got wrong once, or that is too
    intricate to check by running the demo (a parser, a calculation).
 3. Do not write tests for error handling, edge cases, the UI, or anything

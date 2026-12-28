@@ -55,7 +55,7 @@ const Note = `
 ---
 The text above is an idea the user wrote down earlier. Galactus started this session for it on its own, with allowance that was free, and the user is not watching.
 - First check that the idea is not done already and still makes sense in the project as it is now. If not, say so and stop.
-- Otherwise build it, check that it works, and deliver it with ` + "`galactus ship`" + ` (it pushes to the default branch or opens a pull request, as the project is set up).
+- Otherwise build it, try what you built, with the tests your instructions ask for and no more, and deliver it with ` + "`galactus ship`" + ` (it pushes to the default branch or opens a pull request, as the project is set up).
 - Decisions that are the user's go to ` + "`galactus ask --no-wait`" + `; carry on with what does not depend on them. If the idea is too vague to build anything useful, ask what is meant and stop instead of guessing.`
 
 // Deps are the collaborators. Everything but Files and Log is required.
@@ -674,7 +674,7 @@ func besideNote(others []core.Session) string {
 	for _, x := range others {
 		fmt.Fprintf(&b, "  - %q on %s\n", title(x.Title), x.Branch)
 	}
-	b.WriteString("  Stay clear of what is theirs. Where your idea needs or reworks what one of them is changing, do the rest first. What they push shows after `galactus sync` as origin/<branch>. Before you ship, sync, bring in the default branch and test again: they may have shipped meanwhile.")
+	b.WriteString("  Stay clear of what is theirs. Where your idea needs or reworks what one of them is changing, do the rest first. What they push shows after `galactus sync` as origin/<branch>. Before you ship, sync and bring in the default branch: they may have shipped meanwhile. Test again only what their changes can affect in your work, or yours in theirs; if they have nothing to do with each other, nothing.")
 	return b.String()
 }
 

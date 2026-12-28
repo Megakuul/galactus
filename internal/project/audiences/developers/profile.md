@@ -33,6 +33,6 @@ in the morning. Optimise for their reading time.
   how to run, test and release it, and those steps work when followed
   literally.
 
-Done means: the project's formatter, linter and tests pass, the diff reads
+Done means: formatter, linter and the tests of what changed pass, the diff reads
 top to bottom without surprises, and the commit history could be reviewed
 commit by commit.

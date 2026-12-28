@@ -28,7 +28,7 @@ var traceModes = []string{tracesHidden, tracesVisible}
 // audienceProfiles is the built-in list in display order.
 var audienceProfiles = []core.AudienceProfile{
 	{ID: "balanced", Name: "Balanced", Description: "The default: sensible tests and comments, no special emphasis."},
-	{ID: "agents", Name: "For AI agents", Description: "Agents will maintain it. Tests are the specification, types and invariants are explicit, and every decision is written down."},
+	{ID: "agents", Name: "For AI agents", Description: "Agents will maintain it. Few tests that say what matters, explicit types and invariants, and every decision written down."},
 	{ID: "developers", Name: "For developers", Description: "People will maintain it. Readable, idiomatic code with a conventional layout and a clean history; nothing clever."},
 	{ID: "prototype", Name: "Prototype", Description: "Speed first. The happy path with minimal tests; shortcuts are allowed and listed as debt."},
 	{ID: "production", Name: "Production", Description: "It runs for real users. Failure modes, observability, migrations and security are part of every change."},

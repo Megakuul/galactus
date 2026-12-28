@@ -78,6 +78,7 @@ var summaries = map[string]string{
 	"questions":   "list this session's unanswered questions",
 	"brief":       "write down what the user really wants, before building; without flags: what they have",
 	"check":       "have the work checked by an agent that did not build it",
+	"tests":       "show how much this project tests, what ran and which tests are unreliable; note such a test",
 	"report":      "tell the administrators that a user asked for an attack",
 	"screen":      "create (or close) a URL where the user watches and operates a program with a window",
 	"screenshot":  "capture the display of a job or the screen of a machine as PNG",

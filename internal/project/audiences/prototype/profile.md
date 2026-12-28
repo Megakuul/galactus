@@ -14,7 +14,8 @@ shortens the way to something the user can try.
   hide it.
 - **Minimal tests.** One smoke test that runs the main flow end to end, and
   a test for any piece of logic you got wrong once. No coverage goals, no
-  test scaffolding.
+  test scaffolding, no smoke or browser test per feature: the one grows only
+  with the main flow, and stays under a few minutes.
 - **Shortcuts are allowed and recorded.** Hard-coded values, a single file,
   an in-memory or SQLite store, a copied snippet, no migrations: all fine.
   Each one goes into a "Debt" list in `docs/STATUS.md` as one line saying

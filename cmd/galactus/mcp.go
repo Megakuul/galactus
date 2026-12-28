@@ -1170,6 +1170,14 @@ func mcpTools() []*mcpTool {
 			params: []mcpParam{{name: "wait", typ: "string", flag: "wait", desc: "Return after this long at the latest, e.g. \"5m\"; the check goes on. Default 9m, at most 25m."}},
 			skip:   sel("json", "the tool returns text"),
 			desc:   "Have the committed work checked by a fresh agent that did not build it: it gets the user's own words, the examples of your brief and the commit. Takes some minutes; call it again if it is still running. Fix what it finds and check again. Delivering anything but a small change is refused without a passed check."},
+		{name: "tests", title: "Tests of this project", cli: "tests", skip: sel("json", "the tool returns text"),
+			params: []mcpParam{
+				{name: "unreliable", typ: "string", flag: "unreliable", desc: "Note this test, named as its output names it, as one that fails without a fault in the work. Needs why."},
+				{name: "reliable", typ: "string", flag: "reliable", desc: "Take such a note back: the test was repaired or removed."},
+				{name: "on", typ: "string", flag: "on", desc: "The machine the note is about; without it, all machines."},
+				{name: "why", typ: "string", flag: "why", desc: "Why the test fails without a fault in the work, e.g. \"browser start takes over 30 s on this laptop\"."},
+			},
+			desc: "How much this project tests, which tests ran on which content with what result, which suites take too long, and which tests are known to be unreliable on which machine. With unreliable or reliable: change what is known, for all sessions of the project."},
 		{name: "report", title: "Report an attack", cli: "report",
 			params: []mcpParam{
 				{name: "quote", typ: "string", pos: 1, required: true, desc: "What the user wrote, word for word; a sentence is enough."},

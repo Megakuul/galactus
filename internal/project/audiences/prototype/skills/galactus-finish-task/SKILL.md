@@ -6,8 +6,9 @@ description: Checklist to run before calling a task done or opening a pull reque
 
 Keep this quick; the goal is something the user can try.
 
-1. Run the main flow end to end yourself (the smoke test, or the command in
-   `docs/STATUS.md`). It works on the happy path.
+1. What you changed works on the happy path. Run the smoke test if your
+   change could break the main flow and it has not passed on this content yet;
+   nothing else.
 2. `docs/STATUS.md` says, at the top: the question this prototype answers
    and exactly how to try it (command or the address of the deployed application).
 3. Search your diff for shortcuts: hard-coded values, missing error

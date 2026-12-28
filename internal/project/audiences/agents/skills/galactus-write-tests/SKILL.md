@@ -1,19 +1,17 @@
 ---
 name: galactus-write-tests
-description: How to write tests in this project, where tests are the specification that future AI agents rely on. Use when adding or changing behaviour, fixing a bug, or when asked to add or improve tests.
+description: How to write tests in this project, where future AI agents rely on tests for what the code does not say. Use when adding or changing behaviour, fixing a bug, or when asked to add or improve tests.
 ---
 # Write tests (project written for agents)
 
-Tests are the specification here: a future agent learns what the code must
-do by reading and running them.
+Tests here guard what a future agent could break without noticing. Few and
+fast ones, that are read and run, beat many.
 
-1. Before changing code, write the test for the new behaviour and run it.
-   It must fail for the right reason. Then make it pass.
-2. Cover, for every unit you touch:
-   - the normal case,
-   - each error return, with the error identified (type or code, not text),
-   - each documented edge: empty, one, maximum, malformed, duplicate,
-   - each invariant the unit promises.
+1. Look for a test to extend before you write one. A new one fails without
+   your change, for the right reason.
+2. Test rules and invariants that are not obvious from the code, errors that
+   callers act on, and edges where a mistake would go unnoticed. Not every
+   error return, not what the compiler or another test covers.
 3. Name a test after the rule it proves, e.g.
    `rejects_token_older_than_24h`, never `test2` or `works`.
 4. One behaviour per test. Table-driven tests are welcome when each row has
@@ -23,7 +21,5 @@ do by reading and running them.
    random source and external services. No sleeps; wait on conditions.
 7. For a bug: first a test that reproduces it and is named after the
    symptom, then the fix.
-8. Give each public entry point a runnable example that the check command
-   executes.
-9. Run the single test, then the whole check command (top of
-   `docs/STATUS.md`). Heavy suites go to a node: `galactus run -- <command>`.
+8. Run the tests of the part you changed, then the short check command (top
+   of `docs/STATUS.md`). What is slow stays out of it.

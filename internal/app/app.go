@@ -49,6 +49,7 @@ import (
 	"github.com/megakuul/galactus/internal/settings"
 	"github.com/megakuul/galactus/internal/storage"
 	"github.com/megakuul/galactus/internal/store"
+	"github.com/megakuul/galactus/internal/testlog"
 	"github.com/megakuul/galactus/internal/trouble"
 	"github.com/megakuul/galactus/internal/web"
 )
@@ -73,6 +74,7 @@ type App struct {
 	Projects    *project.Service
 	Settings    *settings.Store
 	models3D    *model3d.Service
+	tests       *testlog.Service
 	Accounts    *accounts.Pool
 	Inbox       *inbox.Inbox
 	Nodes       *nodes.Service
@@ -271,7 +273,10 @@ func (a *App) build() error {
 
 	a.models3D = &model3d.Service{Maker: model3d.NewStudio(), Settings: a.Settings, KV: a.Store,
 		LoginLost: func(service string) { a.Bus.Publish(core.TopicModels3DLogin, service) }}
+	a.tests = testlog.New(a.Store, a.Projects.TestsInFull, log)
+	a.Projects.TestNotes = a.tests.Notes
 	a.AgentAPI = agentapi.New(agentapi.Deps{
+		Tests:       a.tests,
 		Nodes:       a.Nodes,
 		Inbox:       a.Inbox,
 		Projects:    a.Projects,
@@ -322,6 +327,7 @@ func (a *App) build() error {
 		Bus:         a.Bus,
 		AgentSocket: a.AgentAPI,
 		Access:      a.Access,
+		Tests:       a.tests,
 		MayDrive:    a.mayDrive,
 		Guard:       a.Guard,
 		Logger:      log,

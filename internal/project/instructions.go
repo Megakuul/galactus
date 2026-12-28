@@ -10,7 +10,7 @@ package project
 //
 //	<!-- galactus:begin <token> -->
 //	layer 1: Galactus rules (templates/rules.md.tmpl), then the project's
-//	         audience profile (audience.go)
+//	         audience profile (audience.go) and what is known of its tests
 //	layer 2: the user's global defaults: the rules written in the console,
 //	         then those of the global configuration repository
 //	<!-- galactus:end <token> -->
@@ -254,6 +254,8 @@ type rulesData struct {
 	// Push: finished work goes straight onto the default branch
 	// (core.DeliveryPush); false: pull requests.
 	Push bool
+	// FullTests: the project is in production by its profile.
+	FullTests bool
 }
 
 // compose renders layer 1 (the Galactus rules, then the project's audience
@@ -262,13 +264,20 @@ func (s *Service) compose(ctx context.Context, p core.Project, agent core.AgentK
 	d.Hidden = tracesHidden(p)
 	d.AutoPush = p.GitHubRepo != "" && effectiveAutoPush(p.AutoPush) == core.AutoPushOn
 	d.Push = effectiveDelivery(p.Delivery) == core.DeliveryPush
+	profile := s.audienceFor(ctx, p.Audience)
+	d.FullTests = profile.FullTests
 	var rules bytes.Buffer
 	if err := rulesTmpl.Execute(&rules, d); err != nil {
 		return "", err
 	}
 	out := strings.TrimSpace(rules.String())
-	if sec := s.audienceFor(ctx, p.Audience).section(); sec != "" {
+	if sec := profile.section(); sec != "" {
 		out += "\n\n" + sec
+	}
+	if s.TestNotes != nil {
+		if notes := s.TestNotes(ctx, p.ID); notes != "" {
+			out += "\n\n" + notes
+		}
 	}
 	if global := s.globalInstructions(ctx, agent); global != "" {
 		out += "\n\n" + global

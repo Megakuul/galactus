@@ -18,7 +18,8 @@ Tests here guard the contract with callers.
 5. Every fixed bug gets a regression test that failed before the fix.
 6. No test depends on network, wall-clock time, locale, file-system case
    or path separators; those differ on users' machines.
-7. Run on each supported platform and language version before a pull
-   request, e.g. `galactus matrix --os linux,windows -- <test command>`.
+7. For a change run the tests it could break. Before a release run all on
+   each supported platform and language version, e.g. `galactus matrix --os linux,windows -- <test command>`.
 8. Do not weaken or delete an existing test to make a change pass: that is
-   a breaking change to discuss with the user.
+   a breaking change to discuss with the user. Merging tests that check the
+   same is not.

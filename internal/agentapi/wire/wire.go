@@ -52,6 +52,7 @@ const (
 	PathDeployments    = "/v1/deployments"                 // GET [?cluster=&limit=] -> []DeploymentView, POST DeployRequest -> DeploymentView
 	PathDeployment     = "/v1/deployments/{id}"            // GET -> DeploymentView; id "latest" [?cluster=]
 	PathDeploymentLogs = "/v1/deployments/{id}/logs"       // GET [?follow=1] -> text/plain stream
+	PathTests          = "/v1/tests"                       // GET -> core.TestOverview, POST TestNote -> {}
 	PathRollback       = "/v1/clusters/{cluster}/rollback" // POST -> DeploymentView
 	PathBackups        = "/v1/clusters/{cluster}/backups"  // GET -> Backups, POST -> core.BackupSnapshot
 )
@@ -174,11 +175,23 @@ type RunRequest struct {
 	// NoRerun keeps a job whose machine was lost from being run again from
 	// the start: for commands that must not happen twice.
 	NoRerun bool `json:"no_rerun,omitempty"`
+	// Tree is git's name for the content of the working tree, sent with
+	// commands that run tests (core.TestCommand).
+	Tree string `json:"tree,omitempty"`
 	// TTY runs the command on a pseudo terminal. Cols and Rows are the
 	// initial size, 0 when the client has no terminal of its own.
 	TTY  bool `json:"tty,omitempty"`
 	Cols int  `json:"cols,omitempty"`
 	Rows int  `json:"rows,omitempty"`
+}
+
+// TestNote notes a test as unreliable, or with Reliable takes that back.
+type TestNote struct {
+	Name string `json:"name"`
+	// Node is a machine, "" for all of them.
+	Node     string `json:"node,omitempty"`
+	Why      string `json:"why,omitempty"`
+	Reliable bool   `json:"reliable,omitempty"`
 }
 
 // Resize is the payload of FrameResize.
@@ -453,6 +466,9 @@ const (
 	FrameStdinEOF byte = 'I' // empty
 	FrameCancel   byte = 'c' // empty
 	FrameResize   byte = 'r' // Resize, TTY jobs only
+	// FrameTree answers proto.PhaseRunning when RunRequest.Tree was sent: that
+	// name if the content is still the same, empty if it changed meanwhile.
+	FrameTree byte = 't'
 )
 
 // MaxFrame bounds a frame payload; writers split larger data.

@@ -84,6 +84,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/screenshot` | Screen capture with whatever the platform offers. |
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (D23). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
+| `testlog` | `core.TestLog`: per project what tests ran on which content, suites that take too long, unreliable tests (D189). |
 | `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D91). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
@@ -200,7 +201,8 @@ Galactus sent) becomes the session's open request (D134,
   once.
 - **Check.** `galactus check` starts a delegate in the same working tree.
   Galactus writes its prompt: the user's messages and answers, the examples, the
-  commit range, earlier objections; nothing of the agent's own claims. Its last
+  commit range, earlier objections, and the test runs Galactus recorded with the
+  content they ran on; nothing of the agent's own claims. Its last
   line is `Verdict: pass` or `Verdict: fix`. The verdict is kept with the commit
   it was given for.
 - **Gate.** `MayDeliver` refuses `ship`, `pr` and `deploy` from the session's

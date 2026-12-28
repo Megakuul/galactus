@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -273,7 +274,7 @@ func TestBriefNote(t *testing.T) {
 	if h.count(s.ID, core.EventUser, "galactus brief") != 0 {
 		t.Error("the conversation shows the reminder")
 	}
-	for text, want := range map[string]string{"do it": briefNote, "/compact": ""} {
+	for text, want := range map[string]string{"do it": briefNote + r.testNote(), "/compact": ""} {
 		if got := r.briefNote(message{Text: text}); got != want {
 			t.Errorf("%q: %q", text, got)
 		}
@@ -334,6 +335,57 @@ func TestParseWorkVerdict(t *testing.T) {
 	} {
 		if passed, ok := parseWorkVerdict(text); passed != want[0] || ok != want[1] {
 			t.Errorf("%q: %v %v", text, passed, ok)
+		}
+	}
+}
+
+type fakeTests struct {
+	core.TestLog
+	o core.TestOverview
+}
+
+func (f *fakeTests) Overview(context.Context, string) (core.TestOverview, error) { return f.o, nil }
+
+// The checker goes by what ran for the work and is told what is missing.
+func TestCheckKnowsTheTests(t *testing.T) {
+	h := workHarness(t, &core.WorkSize{Head: "c1", Tree: "t2", Files: 1, Lines: 100}, nil)
+	s := h.rested("say:hello")
+	h.brief(s.ID, fullBrief, false)
+	prompt := func() string {
+		t.Helper()
+		c, err := h.m.PrepareCheck(ctx, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Prompt
+	}
+	if p := prompt(); !strings.Contains(p, core.TestDepth(false)) {
+		t.Error("the checker does not know how much this project tests")
+	}
+	run := func(job, session, command, tree string, code int) core.TestRun {
+		return core.TestRun{Job: job, Session: session, Command: command, Tree: tree, Node: "beast", Ended: true, Seconds: 60, ExitCode: code}
+	}
+	h.m.deps.Tests = &fakeTests{o: core.TestOverview{
+		Runs: []core.TestRun{
+			run("j1", s.ID, "unit", "t1", 1), run("j2", s.ID, "unit", "t2", 0), run("j3", s.ID, "e2e", "t1", 0),
+			run("j4", "other", "lint", "t2", 0), run("j5", "other", "e2e", "t9", 1),
+		},
+		Heavy: []core.HeavySuite{{Command: "e2e", Seconds: 840}},
+	}}
+	p := prompt()
+	for _, want := range []string{
+		"`unit` on beast: passed in 1m0s, on exactly the content of this commit", "logs j2",
+		"`e2e` on beast: passed in 1m0s, on an earlier state; `git diff --stat t1 c1`",
+		"`lint` on beast: passed in 1m0s, on exactly the content of this commit (by another session)",
+		"Do not run again what passed", "`e2e` takes too long",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the checker is not told %q:\n%s", want, p)
+		}
+	}
+	for _, not := range []string{"logs j1", "t9"} {
+		if strings.Contains(p, not) {
+			t.Errorf("the checker is told %q", not)
 		}
 	}
 }

@@ -33,7 +33,7 @@ The user is usually not watching: questions go to their inbox and may be
 answered hours later, so keep working meanwhile.
 
 COMPUTE
-  nodes                      machines: hardware, OS, what is free right now
+  nodes, tests               machines and what is free; what was tested here
   run [NEEDS] -- CMD...      sync the working tree to a machine, run CMD there
   matrix --os A,B -- CMD...  run CMD on several platforms at once
   jobs, logs JOB [-f], cancel JOB   this session's jobs: list, output, stop
@@ -187,6 +187,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"questions":   (*app).cmdQuestions,
 	"brief":       (*app).cmdBrief,
 	"check":       (*app).cmdCheck,
+	"tests":       (*app).cmdTests,
 	"report":      (*app).cmdReport,
 	"screen":      (*app).cmdScreen,
 	"screenshot":  (*app).cmdScreenshot,

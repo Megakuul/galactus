@@ -22,5 +22,5 @@ Write the tests a team would be glad to keep: few, readable, fast.
 6. Failure messages say input, actual and expected.
 7. Many fast unit tests, few end-to-end tests. Mock only what is slow or
    external; prefer a real in-memory or temporary instance.
-8. Run the tests you wrote, then the whole suite. Heavy suites go to a
-   node: `galactus run -- <command>`.
+8. Run the tests you wrote and those of the parts your change could break,
+   not the whole suite. Heavy ones go to a node: `galactus run -- <command>`.

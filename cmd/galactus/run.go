@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
 )
 
@@ -291,8 +292,11 @@ type runner struct {
 	wmu  sync.Mutex
 	job  wire.JobInfo
 	node string
-	end  string
-	raw  bool
+	// tree is the content the tests were asked for on, "" for other commands,
+	// cwd a directory in it, treeFor the job it was confirmed for.
+	tree, cwd, treeFor string
+	end                string
+	raw                bool
 }
 
 func (r *runner) send(typ byte, p []byte) error {
@@ -323,6 +327,10 @@ func (r *runner) fail(err error) int {
 
 // run starts the job and follows it to its end.
 func (r *runner) run(c *client, req wire.RunRequest) int {
+	if _, ok := core.TestCommand(req.Argv, ""); ok {
+		req.Tree = treeName(req.Cwd)
+		r.tree, r.cwd = req.Tree, req.Cwd
+	}
 	conn, br, err := c.startRun(wire.PathRun, req)
 	if err != nil {
 		return r.fail(err)
@@ -480,6 +488,16 @@ func (r *runner) handle(f frame, canceledBy os.Signal) (int, bool) {
 			r.progress("preparing toolchain on %s%s", r.node, detail)
 		case st.Phase == proto.PhaseRunning:
 			r.progress("running on %s%s", r.node, detail)
+			// The tree is copied only when a machine is free, and may have
+			// changed until then.
+			if r.tree != "" && r.treeFor != r.job.ID {
+				r.treeFor = r.job.ID
+				tree := treeName(r.cwd)
+				if tree != r.tree {
+					tree = ""
+				}
+				_ = r.send(wire.FrameTree, []byte(tree))
+			}
 			if r.detach {
 				return r.detached()
 			}

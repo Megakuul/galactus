@@ -1525,6 +1525,18 @@ This project runs `just test` and `lint`, no `build`, and `web` only if it has a
 - What you do yourself does not run them: **Ship** in a session, `/pr` on Discord,
   deploying from the console and going back to an earlier state. Sessions that write only the project memory do not either.
 
+### How much is tested
+
+The project's profile (who it is written for) decides. With **Production** agents test
+thoroughly. With every other profile they run a short check and the tests of the parts their
+change could break, so work goes out soon after it is built. If you want more once, say so in the
+message; if you want it always, choose Production. Commands under **Settings > Checks** always run.
+
+Galactus remembers what tests ran on your machines and on which content, so nothing has to run
+twice, also not in the independent check. When a suite takes too long, one session is asked to
+shorten it. A test that fails on one machine without a reason is noted, and no other session looks
+into it again. Nothing of this has to be set up.
+
 ## 12. Deployments
 
 Projects are deployed to clusters: a few NixOS servers that share the services

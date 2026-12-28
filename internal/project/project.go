@@ -95,6 +95,9 @@ type Service struct {
 	// ConsoleChecks, when set, are the checks for all projects written in the
 	// console (checks.go).
 	ConsoleChecks func() []core.DeliveryCheck
+	// TestNotes, when set, is what is known of a project's tests, for the
+	// instructions (internal/testlog).
+	TestNotes func(ctx context.Context, projectID string) string
 	// ConsoleRules, when set, returns the rules for all projects written in
 	// the console and the repository chosen there (instructions.go).
 	ConsoleRules func() (text, repo string)

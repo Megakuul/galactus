@@ -234,10 +234,34 @@ func TestBuiltinAudiences(t *testing.T) {
 			// The common denominator of the three CLIs (docs/audiences.md):
 			// name equal to the folder, a description of at most 1024.
 			dir, file := filepath.Split(sk.RelPath)
-			name, desc, body := parseAudienceDoc(sk.Content)
+			name, desc, _, body := parseAudienceDoc(sk.Content)
 			if file != "SKILL.md" || name != strings.TrimSuffix(dir, "/") || !audienceIDRe.MatchString(name) || desc == "" || len(desc) > 1024 || body == "" {
 				t.Errorf("%s: skill %s: name %q, description %d bytes", a.ID, sk.RelPath, name, len(desc))
 			}
+		}
+	}
+}
+
+// The profile decides how much agents are told to test, in the rules too.
+func TestProfileDecidesTheTests(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.GlobalConfigRepo = "me/defaults" })
+	ctx := context.Background()
+	e.remote("me/defaults", "main", map[string]string{
+		"audiences/bank.md":       "---\nname: Bank\ntesting: full\n---\nCareful.\n",
+		"audiences/production.md": "Our own words.\n",
+	})
+	e.svc.TestNotes = func(context.Context, string) string { return "NOTES" }
+	for id, full := range map[string]bool{"": false, "agents": false, "developers": false, "prototype": false, "library": false, "production": true, "bank": true} {
+		p, err := e.svc.Create(ctx, core.CreateProject{Name: "p-" + id, Audience: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := e.svc.Instructions(ctx, p.ID, core.AgentClaude)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.svc.TestsInFull(ctx, p.ID) != full || strings.Contains(text, "This project is in production.") != full || strings.Contains(text, "not in production") == full || !strings.Contains(text, "NOTES") {
+			t.Errorf("%q: full %v is not what the rules say", id, full)
 		}
 	}
 }

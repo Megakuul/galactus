@@ -131,8 +131,10 @@ yourself (the credential stays with the control plane); this is how you see
 what was merged since the session started. It changes neither your branch
 nor your files. Afterwards:
   git merge origin/main      (or: git rebase origin/main)
-Do it before "galactus ship" on a long-running branch, resolve conflicts, and
-run the tests again.
+Do it before "galactus ship" on a long-running branch and resolve conflicts.
+Then test again only what the merged changes can affect: where they touch what
+you built on, and files both sides changed. Nothing if they have nothing to do
+with your work.
 `
 
 func (a *app) cmdSync(args []string) int {

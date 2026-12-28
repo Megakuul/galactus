@@ -37,6 +37,9 @@ func (s *Service) WorkSize(ctx context.Context, projectID, sessionID, since stri
 	if u.Head, err = s.collect(ctx, p, dir, branch); err != nil || u.Head == "" {
 		return u, err
 	}
+	if u.Tree, err = s.git(ctx, s.repoDir(p), "rev-parse", "--verify", "--quiet", u.Head+"^{tree}"); err != nil {
+		return u, err
+	}
 	now, side, files, err := s.ownLines(ctx, p, u.Head)
 	if err != nil {
 		return u, err

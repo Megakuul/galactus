@@ -43,6 +43,10 @@ var audiencesFS embed.FS
 // DefaultAudience is the profile of a project that names none.
 const DefaultAudience = "balanced"
 
+// fullTests is the value of "testing" in a profile's front matter that makes its
+// projects test thoroughly (core.AudienceProfile.FullTests).
+const fullTests = "full"
+
 // builtinAudienceIDs is the display order.
 var builtinAudienceIDs = []string{DefaultAudience, "agents", "developers", "prototype", "production", "library"}
 
@@ -69,17 +73,18 @@ type audience struct {
 	skills []SkillFile
 }
 
-// parseAudienceDoc splits optional front matter (name, description) from
+// parseAudienceDoc splits optional front matter (name, description, and
+// testing: "full" for projects in production) from
 // the markdown body.
-func parseAudienceDoc(text string) (name, description, body string) {
+func parseAudienceDoc(text string) (name, description, testing, body string) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	rest, ok := strings.CutPrefix(text, "---\n")
 	if !ok {
-		return "", "", strings.TrimSpace(text)
+		return "", "", "", strings.TrimSpace(text)
 	}
 	head, body, ok := strings.Cut(rest, "\n---\n")
 	if !ok {
-		return "", "", strings.TrimSpace(text)
+		return "", "", "", strings.TrimSpace(text)
 	}
 	for _, line := range strings.Split(head, "\n") {
 		k, v, ok := strings.Cut(line, ":")
@@ -92,9 +97,11 @@ func parseAudienceDoc(text string) (name, description, body string) {
 			name = v
 		case "description":
 			description = v
+		case "testing":
+			testing = strings.ToLower(v)
 		}
 	}
-	return name, description, strings.TrimSpace(body)
+	return name, description, testing, strings.TrimSpace(body)
 }
 
 var builtinAudiences = sync.OnceValue(func() []audience {
@@ -104,9 +111,9 @@ var builtinAudiences = sync.OnceValue(func() []audience {
 		if err != nil {
 			panic(err) // embedded at build time; TestBuiltinAudiences
 		}
-		name, desc, body := parseAudienceDoc(string(raw))
+		name, desc, testing, body := parseAudienceDoc(string(raw))
 		a := audience{
-			AudienceProfile: core.AudienceProfile{ID: id, Name: name, Description: desc},
+			AudienceProfile: core.AudienceProfile{ID: id, Name: name, Description: desc, FullTests: testing == fullTests},
 			doc:             body,
 			inject:          id != DefaultAudience,
 		}
@@ -142,7 +149,7 @@ func (s *Service) audiences(ctx context.Context) []audience {
 	}
 	sort.Strings(extra)
 	for _, id := range extra {
-		name, desc, body := parseAudienceDoc(g.audiences[id])
+		name, desc, testing, body := parseAudienceDoc(g.audiences[id])
 		if body == "" {
 			continue
 		}
@@ -154,7 +161,7 @@ func (s *Service) audiences(ctx context.Context) []audience {
 			if name == "" {
 				name = id
 			}
-			out = append(out, audience{AudienceProfile: core.AudienceProfile{ID: id, Name: name, Description: desc}, doc: body, inject: true})
+			out = append(out, audience{AudienceProfile: core.AudienceProfile{ID: id, Name: name, Description: desc, FullTests: testing == fullTests}, doc: body, inject: true})
 			continue
 		}
 		if name != "" {
@@ -162,6 +169,9 @@ func (s *Service) audiences(ctx context.Context) []audience {
 		}
 		if desc != "" {
 			out[i].Description = desc
+		}
+		if testing != "" {
+			out[i].FullTests = testing == fullTests
 		}
 		out[i].doc, out[i].inject = body, true
 	}
@@ -229,6 +239,13 @@ func (s *Service) AudienceByID(ctx context.Context, id string) (core.AudiencePro
 		}
 	}
 	return core.AudienceProfile{}, "", fmt.Errorf("%w: audience profile %q", core.ErrNotFound, id)
+}
+
+// TestsInFull reports whether a project tests thoroughly, because its profile
+// is one for production.
+func (s *Service) TestsInFull(ctx context.Context, projectID string) bool {
+	p, err := s.store.GetProject(ctx, projectID)
+	return err == nil && s.audienceFor(ctx, p.Audience).FullTests
 }
 
 // checkAudience validates a profile ID given by the user; "" is the default.

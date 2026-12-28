@@ -27,9 +27,9 @@ without reading the source. The public API is a promise.
   written for users and updated in the same commit as the change.
 - **Tests guard the contract.** Test through the public API, including
   error values callers may match on. Every fixed bug gets a regression
-  test. Run the suite on each supported platform before a pull request,
-  e.g. `galactus matrix --os linux,windows -- <test command>`, and on the
-  oldest supported language version.
+  test. For a change run the tests it could break; before a release the suite
+  on each supported platform, e.g. `galactus matrix --os linux,windows --
+  <test command>`, and on the oldest supported language version.
 - **Few dependencies.** Each one is a cost for every user: justify a new
   one in the pull request, and never add one for a few lines of code.
 - **Errors and behaviour are part of the API.** Do not panic or exit on bad
@@ -38,5 +38,5 @@ without reading the source. The public API is a promise.
 - **Commits and pull requests** say what changes for callers; a breaking
   change is marked in the subject line with `!` and explained.
 
-Done means: checks pass on all supported platforms, public items have
+Done means: the tests of what changed pass, public items have
 documentation and tested examples, and the changelog has the entry.

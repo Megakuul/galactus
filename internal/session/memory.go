@@ -85,7 +85,7 @@ They let anybody, person or model, take the project over without a conversation 
 1. Read what there is: README, everything under docs, comments that explain why, configuration, build files, tests, issues lists and the git history. Then the code itself, at least every part's entry point. For a large repository give parts to sub-agents that only read.
 2. Write only what you found. Where the code and a document disagree, the code counts: say so in the status. A reason nobody wrote down is "not recorded", not one you made up; mark what you conclude yourself as such. Never copy a secret you come across.
 3. Do not repeat a document that says it already, wherever it is and whatever it is called: write one or two sentences and link to it.
-4. Try to build it and run its tests, and write into the status what happened. Do not repair anything.
+4. Try to build it and run its short check, or its tests if they take no more than some minutes, and write into the status what happened. Do not repair anything.
 5. Create these files and nothing else. Every other file stays as it is, also the memory files that exist; a delivery that changes anything else is refused. What you would change goes into the status or your answer.
 6. Write in the language of the existing documents, short and as the state of today, no diary.
 7. Commit, have it checked and deliver it with ` + "`galactus ship`" + `.

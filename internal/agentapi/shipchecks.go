@@ -268,7 +268,13 @@ func (ss *session) runShipChecks(ctx context.Context, run *shipRun, checks []cor
 			} else if exit.Reason != "" {
 				why += ", " + exit.Reason
 			}
-			run.failed = append(run.failed, fmt.Sprintf("--- %s: %s\n$ %s\n%s", done, why, c.Run, strings.TrimSpace(tail)))
+			text := fmt.Sprintf("--- %s: %s\n$ %s\n%s", done, why, c.Run, strings.TrimSpace(tail))
+			if ss.srv.deps.Tests != nil {
+				if known := ss.srv.deps.Tests.Known(ctx, ss.s.ProjectID, ss.nodeID(node), tail); known != "" {
+					text += "\n\ngalactus: " + known
+				}
+			}
+			run.failed = append(run.failed, text)
 		}
 		stop := run.err != nil
 		run.mu.Unlock()

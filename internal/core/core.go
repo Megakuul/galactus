@@ -1500,7 +1500,7 @@ func (v WorkVerdict) Advice() string {
 	case v.Passed:
 		return v.Text + "\n\nPassed. Deliver it. Begin your final message with one or two sentences on how you understood the request, and name every deviation: what is off by default, works only in some cases, was not tried, or is left to the user."
 	}
-	return v.Text + "\n\nFix what is right about this, commit, and run `galactus check` again. Deal with the cause, not only with the case that is named."
+	return v.Text + "\n\nFix what is right about this, commit, and run `galactus check` again. Deal with the cause, not only with the case that is named, and test only what the fix can affect."
 }
 
 // WorkSize is what a session has committed and not delivered, in changed
@@ -1509,6 +1509,8 @@ func (v WorkVerdict) Advice() string {
 type WorkSize struct {
 	// Head is the commit the session's branch is on.
 	Head string
+	// Tree is git's name for the content of Head.
+	Tree string
 	// Files is how many files differ, of any kind.
 	Files int
 	Lines int
@@ -1535,6 +1537,9 @@ type AudienceProfile struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"` // one or two sentences for the UI
+	// FullTests: projects with it test thoroughly, because they are in
+	// production. All others run a short check and what a change could break.
+	FullTests bool `json:"full_tests,omitempty"`
 }
 
 // UpdateProject changes settings of a project. Nil fields are left alone.

@@ -238,6 +238,21 @@ project.
 - **Note:** Edits before that are held back in Claude Code only; the others are
   stopped at the end of the turn and at delivery.
 
+### R1.16 Only the tests a change needs
+
+- **Wants:** "agents must run only the tests a change needs, in all projects, and above all in
+  projects that are not in production".
+- **Behaves:** The project's profile decides. Outside production: a short check and the tests of
+  what the change could break; more when you ask. Nothing runs twice on the same content, also not
+  in the independent check, and after a merge only what the merged changes can affect. A suite
+  that takes too long is shortened by one session, and unreliable tests are remembered per machine
+  (D189). `galactus tests` shows it all.
+- **Proof:** A small change in a prototype is live soon after it is built, and its check starts no
+  test suite.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no: no session of a real project had it yet.
+- **Note:** What an agent runs without `galactus run` is not seen. A repeated run is pointed out,
+  not blocked. Whether a model keeps to the rule shows only in use.
+
 ## R2 Model accounts
 
 ### R2.1 Your subscriptions, not API keys

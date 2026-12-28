@@ -2058,3 +2058,15 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - The console in headless Chromium against the demo server, wide and phone-sized: choosing, editing and
   removing what comes first, the question before an early start, an order given to Ask.
 - **Not tried:** a real model in Ask, a pull request merged on the real GitHub, Discord.
+
+## Only the tests a change needs (D189)
+
+- `cmd/galactus/tests_test.go`, the real CLI against the real agent API with a stand-in for the
+  machine: tests that ran before the commit count for the commit; content that changed while the job
+  waited is not credited; a known unreliable test is named when it fails, also in `galactus logs`.
+- `internal/testlog`: a suite that is slow on one machine only is not too long; one session is asked to
+  shorten; a failure on another machine than the noted one is not excused.
+- `internal/session/work_test.go`: what the checker is told. `internal/project`: what each profile makes
+  of the rules; every command they name exists.
+- **Not tried:** a real model following the rules, a real check that uses recorded runs, the
+  90 days.

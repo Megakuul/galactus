@@ -35,6 +35,10 @@ and why something is as it is to `DECISIONS.md`.
 - **Ideas can wait for other ideas** of their project, and Ask changes, starts and removes
   ideas when told to (D188). Tested with a fake agent; not yet with a real model, nor with a
   pull request merged on the real GitHub.
+- **The profile decides how much is tested** (D189): only Production tests thoroughly. Galactus
+  remembers what tests ran on which content, the check does not repeat them, one session is asked to
+  shorten a suite that takes too long, and unreliable tests are known per machine
+  (`galactus tests`). Tested with stand-ins; no real session has worked with it yet.
 - **Rules for all projects** are written in the console (Settings > Rules, D184), where a
   repository with more of them can be chosen too. Not yet used by a real session.
 - **Programs are operated live on Linux only**, by the owner's choice (D186). On macOS and
@@ -120,6 +124,11 @@ Still true, and accepted:
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
 | NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `failover` (servers that take over from each other while Galactus is away): see "Failover between servers (D163)". `vm-backup`: see "Backups in the console: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
 | Web UI | JavaScript library tests with `node:test`; Go tests of the UI server (content types, caching, CSP compliance of every file) and of the demo server. No browser test is committed | `nix shell nixpkgs#nodejs -c node --test internal/web/test/*.test.mjs`; `nix develop -c go test ./internal/web/...` |
+
+Run the tests of the packages a change touches, not all of them. On a machine set `TMPDIR=/tmp
+CGO_ENABLED=0`: the job's own temporary directory is too long for unix sockets. On the Mac four
+tests of `internal/project` fail (seen 2026-12-28; its paths contain a space). `internal/session`
+takes about ten minutes; split it with `-run '^Test[A-H]'` and so on.
 
 Tests that need bubblewrap fail in the containers of the machines ("Can't set
 hostname"): about 20 in `internal/sandbox`, `internal/session` and `internal/e2e`.

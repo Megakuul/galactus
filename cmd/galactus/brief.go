@@ -180,7 +180,9 @@ const checkUsage = `usage: galactus check [--wait 9m]
 Has your committed work checked by a fresh agent that did not build it. It
 gets the user's own words, the examples of your brief and the commit; nothing
 you say about it. It tries the examples and looks for where the wording was
-met and the purpose was not.
+met and the purpose was not. It also gets the results of the tests that ran
+through "galactus run" and does not repeat what passed on this content: let
+them end, and commit, before you check.
 
 It takes some minutes and works in THIS tree: change nothing meanwhile. If
 your shell ends the command, or --wait is over (exit 3), the check goes on:

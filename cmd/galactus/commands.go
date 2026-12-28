@@ -240,6 +240,11 @@ func (a *app) cmdLogs(args []string) int {
 			a.stdout.Write(p)
 		case wire.FrameStderr:
 			a.stderr.Write(p)
+		case wire.FrameState:
+			var st proto.JobStateUpdate
+			if json.Unmarshal(p, &st) == nil && st.Notice {
+				fmt.Fprintf(a.stderr, "galactus: %s\n", st.Detail)
+			}
 		case wire.FrameExit:
 			var e proto.JobExit
 			_ = json.Unmarshal(p, &e)
@@ -641,7 +646,8 @@ The only way work leaves the sandbox. What it does is the project's setting
                 run "galactus sync", rebase or merge onto origin/BRANCH, and
                 ship again. The default branch is never force-pushed or
                 rewritten. What you ship is live for everyone on the project
-                at once: ship work that builds and passes its tests.
+                at once: ship work that builds and passes the tests it
+                needs (galactus tests).
                 Wherever the project is deployed, every update of the default
                 branch is deployed by itself; ship prints the addresses.
   pull_request  pushes the session branch and opens its pull request, or

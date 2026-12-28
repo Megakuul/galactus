@@ -66,6 +66,8 @@ type Deps struct {
 	// MayDrive, when set, says whether agents may work for the user without
 	// a request of theirs; asked before a session continues after a restart.
 	MayDrive func(ctx context.Context, userID string) error
+	// Tests, when set, knows what tests ran; a check goes by their results.
+	Tests core.TestLog
 	// Guard, when set, has what users write judged before an agent sees it
 	// (screen.go). Nil: nothing is checked.
 	Guard core.Guard
@@ -1385,6 +1387,15 @@ func resolveBin(name string) (string, error) {
 		return "", err
 	}
 	return filepath.Abs(p)
+}
+
+// DelegateParent returns the session that a delegate works for, "" for others.
+func (m *Manager) DelegateParent(ctx context.Context, sessionID string) string {
+	meta, err := m.loadMeta(ctx, sessionID)
+	if err != nil {
+		return ""
+	}
+	return meta.DelegateOf
 }
 
 // StartDelegate starts a session that does one isolated task for the session

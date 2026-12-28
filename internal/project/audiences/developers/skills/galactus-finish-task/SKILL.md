@@ -4,7 +4,8 @@ description: Checklist to run before calling a task done or opening a pull reque
 ---
 # Finish a task (project written for developers)
 
-1. Run the project's formatter, linter and tests; all pass.
+1. Formatter, linter and the tests of what you changed pass. What passed on
+   this content already is not run again.
 2. Read the diff top to bottom as a reviewer would:
    - Remove comments that restate the code; keep or add those that explain
      a why that is not visible.

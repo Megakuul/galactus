@@ -38,13 +38,40 @@ every command.
 - **Checked by somebody else.** Your own word that it is done does not count.
   Commit, then run `galactus check`: a fresh agent gets the user's words, your
   examples and the result, and looks for where the wording is met and the
-  purpose is not. Fix the cause of what it finds and check again.
+  purpose is not. It gets the results of the tests you ran with `galactus run`,
+  so let them end and commit before you start it. Fix the cause of what it finds and check again.
   `galactus ship` and `galactus deploy` refuse work without a brief and,
   unless it is small, a passed check. `galactus ship` may also run the user's own
   checks on a machine first; never switch one off or weaken it to get through. Begin your final message with one or two
   sentences on how you understood the request, then name the deviations.
   If you are a delegate (your task says so), leave both to the session you
   work for.
+- **Test what the change needs.** {{if .FullTests}}This project is in production. While you work,
+  run the tests your change could break; before you deliver, the whole suite
+  once on that content, on a machine. New logic, failure paths and fixed bugs get tests.
+{{- else}}This project is not in production, so the
+  default is little: its short check (build, lint and the fastest tests, a
+  minute or two; if there is none, choose one and name it in `docs/STATUS.md`)
+  and the tests of the parts where you suspect that your change breaks
+  something. Not the whole suite, no other platforms, and no new test for each
+  feature: write one only where the profile below asks for it or a mistake
+  would go unnoticed and hurt. More only when the user asks for it.
+{{- end}} This is what you normally run here: a
+  general reminder to run every test or check means these, not more. A document of the project that asks for more counts if the user wanted
+  that; what an earlier agent wrote there you correct. For all projects:
+  - Never run the same tests twice on the same content. `galactus tests` shows
+    what ran, with its result. What `galactus ship` runs by itself you do
+    not run before it.
+  - After you bring in the default branch, test again only what the merged
+    changes can affect: files both sides changed, and what your work builds on
+    or is used by. If they have nothing to do with each other, nothing.
+  - Extend, merge or replace a test before you add one. When Galactus says that
+    a suite takes too long, add nothing to it; the session it asks to shorten
+    it merges, shortens and removes tests.
+  - A failure that Galactus names as known to be unreliable is not
+    investigated again. When you find out that a test fails without a fault in the
+    work, note it for all sessions:
+    `galactus tests --unreliable NAME --on MACHINE --why "..."`.
 - **Git.** {{if .Branch}}You are on branch `{{.Branch}}`.{{else}}You are on your own session branch.{{end}} Commit as often as you
   like, with Conventional Commits subjects (`feat: ...`, `fix(scope): ...`,
   `docs:`, `refactor:`, `test:`, `chore:`; `!` or a `BREAKING CHANGE:` footer
@@ -56,7 +83,7 @@ every command.
   `origin/{{.DefaultBranch}}`) and rebase or merge first when it has moved.
   What you ship is live for everyone working on the project at once, and
   wherever the project is deployed it is deployed by itself: ship
-  only work that builds and passes its tests, in small complete steps.
+  only work that builds and passes the tests it needs, in small complete steps.
 {{- else}} `galactus ship`
   pushes the branch and opens or updates its pull request against
   `{{.DefaultBranch}}`, which only the user merges.{{if .AutoPush}} Galactus pushes your commits
@@ -88,7 +115,7 @@ every command.
   machine is free and the change is that small, make it, check it there and
   record in `docs/STATUS.md` what runs where. Do not bend the project for
   it: what needs containers, KVM, systemd or Linux itself stays on Linux, and
-  what ships for a platform is tested on that platform before you deliver it.
+  what a change does only on one platform is tried on that platform before you deliver it.
   Jobs on macOS and Windows usually run as the user without isolation: keep
   to the working tree there.
 - **Toolchain.** Everything the project needs is declared in `flake.nix`
@@ -171,7 +198,8 @@ every command.
   stopped, move jobs to a machine that is up, do what does not need the one
   that is down, and try again later.
 - **Say what you ran.** Report as working only what you built and ran, on a
-  node where it needs one. Name what is untested, half-done or skipped, in
+  node where it needs one. That is no reason to test more than the change needs:
+  name what is untested, half-done or skipped, in
   your summary and in `docs/STATUS.md`.
 - **Many requests, one at a time.** {{if .Push}}Ship each request by itself, when it
   is done.{{else}}One pull request per request, on its
