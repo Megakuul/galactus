@@ -487,14 +487,18 @@ project.
 - **Proof:** GitHub shows your commit as "Verified".
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes.
 
-### R4.7 Galactus as helper, if you want
+### R4.7 Galactus as contributor
 
-- **Wants:** Say that Galactus helped, without giving away authorship.
-- **Behaves:** The switch **Assisted by Galactus** adds a line to commits,
-  except in projects that hide traces of AI, which is where projects begin.
-  Beside the switch stands which projects these are, with a way to change them
-  (D65, D138).
-- **Proof:** Switch it on: the next commit ends with `Assisted-by: Galactus`.
+- **Wants:** "Galactus should be the visible contributor", not the agent that did
+  the work, without giving away authorship.
+- **Behaves:** Where AI traces are visible, each commit ends with exactly one
+  `Co-Authored-By: Galactus <address>`, whichever agent worked, and none of the
+  agent's own. The address of Galactus's GitHub account is set in Settings >
+  Integrations; until then the line is `Assisted-by: Galactus`, and the settings
+  say that GitHub shows no contributor for it. Projects that hide traces of AI,
+  which is where projects begin, name nobody (D138, D187).
+- **Proof:** Enter the address: the next commit of a visible project shows the
+  person who asked and Galactus on GitHub.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ### R4.8 Project icons

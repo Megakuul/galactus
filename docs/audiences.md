@@ -195,11 +195,18 @@ Limits, stated plainly:
   earlier attributed commits, tracked agent files and open pull requests
   as they are, and a running session keeps its `galactus/` branch.
 
-When visible: the CLI's own attribution stays on, the rules ask for one
-`Co-Authored-By` trailer per commit where the CLI adds none (the address
-used for Google's CLIs, `noreply@google.com`, is our choice; they define
-none), `galactus ship` ends the pull request body with "Written by <agent>
-with Galactus.", and agent tool files may be committed.
+When visible: every commit names Galactus and no agent (D187). Claude Code's own
+attribution is off here too. git in a session runs a hook on each message
+(`project.CommitHook`), named in the session's git configuration, so it runs
+beside the project's own hooks, also with `core.hooksPath` (husky). It takes
+out co-author lines with an agent's name or no-reply address and ends the
+message with `Co-Authored-By: Galactus <address>`, or with
+`Assisted-by: Galactus` while no address is set under Settings > Integrations.
+Human co-authors stay. The rules tell the agent to add no line of its own. The
+hook needs git 2.54 or later, which sessions have; an older git from a project's
+own toolchain skips it, and so do commands that write commits without hooks
+(`git commit-tree`, `git am`). Pull request bodies end with a line that names
+the agent and Galactus. Agent folders may be committed.
 
 ## Sources
 

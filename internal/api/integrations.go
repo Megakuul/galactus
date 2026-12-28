@@ -37,10 +37,10 @@ type Integrations struct {
 	// so that the configuration file's value applies again.
 	SetOwner       func(owner string) error
 	SetGitIdentity func(name, email string) error
-	// AssistedBy says whether commits made in sessions name Galactus as
-	// their helper; SetAssistedBy changes it.
-	AssistedBy    func() bool
-	SetAssistedBy func(on bool) error
+	// GalactusEmail is the address commits name Galactus with as co-author,
+	// "" for none; SetGalactusEmail changes it.
+	GalactusEmail    func() string
+	SetGalactusEmail func(email string) error
 
 	// Accounts are further GitHub tokens and apps, Apps what is done with the
 	// apps among them (*project.Service has it), Users the commit identity of each
@@ -157,8 +157,8 @@ type githubAccount struct {
 type gitIdentity struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
-	// AssistedBy is optional in a request: absent leaves it alone.
-	AssistedBy *bool `json:"assisted_by"`
+	// GalactusEmail is optional in a request: absent leaves it alone.
+	GalactusEmail *string `json:"galactus_email"`
 }
 
 type integrationsBody struct {
@@ -234,10 +234,10 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 		return integrationsBody{}, err
 	}
 	owner, name, email := in.Identity()
-	assisted := in.AssistedBy()
+	galactus := in.GalactusEmail()
 	out := integrationsBody{
 		GitHub: githubIntegration{TokenSet: src != "none", TokenSource: src, Owner: owner},
-		Git:    gitIdentity{Name: name, Email: email, AssistedBy: &assisted},
+		Git:    gitIdentity{Name: name, Email: email, GalactusEmail: &galactus},
 	}
 	out.GitHub.Accounts = []githubAccount{}
 	if in.Accounts != nil {
@@ -586,12 +586,18 @@ func (s *Server) putGitIdentity(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, msg)
 		return
 	}
+	if g := body.GalactusEmail; g != nil {
+		if *g = strings.TrimSpace(*g); *g != "" && identityProblem("Galactus", *g) != "" {
+			httpError(w, http.StatusBadRequest, "the address of Galactus's GitHub account must be one like name@example.org, or empty")
+			return
+		}
+	}
 	if err := in.SetGitIdentity(name, email); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	if body.AssistedBy != nil {
-		if err := in.SetAssistedBy(*body.AssistedBy); err != nil {
+	if body.GalactusEmail != nil {
+		if err := in.SetGalactusEmail(*body.GalactusEmail); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}

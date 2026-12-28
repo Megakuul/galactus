@@ -43,9 +43,9 @@ type Values struct {
 	GitHubOwner string `json:"github_owner"`
 	GitName     string `json:"git_name"`
 	GitEmail    string `json:"git_email"`
-	// GitAssisted: commits made in sessions end with an Assisted-by line
-	// naming Galactus.
-	GitAssisted bool `json:"git_assisted,omitempty"`
+	// GalactusEmail is an address of Galactus's GitHub account, for the line
+	// that names it as co-author.
+	GalactusEmail string `json:"galactus_email,omitempty"`
 	// Model3DLimit is how many credits of the service 3D models may cost a
 	// month, 0 for the default.
 	Model3DLimit int `json:"model3d_limit,omitempty"`
@@ -190,6 +190,7 @@ func (s *Store) Update(change func(*Values)) error {
 	v.GitHubOwner = strings.TrimSpace(v.GitHubOwner)
 	v.GitName = strings.TrimSpace(v.GitName)
 	v.GitEmail = strings.TrimSpace(v.GitEmail)
+	v.GalactusEmail = strings.TrimSpace(v.GalactusEmail)
 	if err := writeJSON(filepath.Join(s.dir, valuesFile), v); err != nil {
 		return err
 	}

@@ -22,7 +22,7 @@ type fakeInteg struct {
 	config      string // token of the configuration file
 	owner       string
 	name, email string
-	assisted    bool
+	galactus    string
 	checks      []string
 	checkErr    error
 }
@@ -87,15 +87,15 @@ func (f *fakeInteg) deps() *Integrations {
 			f.name, f.email = n, e
 			return nil
 		},
-		AssistedBy: func() bool {
+		GalactusEmail: func() string {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			return f.assisted
+			return f.galactus
 		},
-		SetAssistedBy: func(on bool) error {
+		SetGalactusEmail: func(email string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			f.assisted = on
+			f.galactus = email
 			return nil
 		},
 	}
@@ -311,6 +311,7 @@ func TestGitIdentity(t *testing.T) {
 		`{"name":"Ada\nCo-Authored-By: x","email":"ada@example.org"}`, `{"name":"Ada <x>","email":"ada@example.org"}`,
 		`{"name":"Ada","email":"<ada@example.org>"}`, `{"name":"Ada","email":"ada@example.org\n"}`, `{"name":"Ada\u0000","email":"ada@example.org"}`,
 		`{"name":"` + strings.Repeat("a", 101) + `","email":"ada@example.org"}`, `{"email":"ada@example.org"}`,
+		`{"name":"Ada","email":"ada@example.org","galactus_email":"bot"}`, `{"name":"Ada","email":"ada@example.org","galactus_email":"b@example.org\nX: y"}`,
 	} {
 		if body := wantStatus(t, e.do("PUT", integPath+"/git", bad), 400); !strings.Contains(body, `"error":"`) {
 			t.Errorf("%s: no message: %s", bad, body)
@@ -320,21 +321,20 @@ func TestGitIdentity(t *testing.T) {
 		t.Fatalf("a refused identity was stored: %s", got)
 	}
 	v := decodeInteg(t, wantStatus(t, e.do("PUT", integPath+"/git", `{"name":" Ada Lovelace ","email":" ada@example.org "}`), 200))
-	if v.Git.Name != "Ada Lovelace" || v.Git.Email != "ada@example.org" || *v.Git.AssistedBy || !strings.HasSuffix(f.state(), `git="Ada Lovelace" <ada@example.org>`) {
+	if v.Git.Name != "Ada Lovelace" || v.Git.Email != "ada@example.org" || *v.Git.GalactusEmail != "" || !strings.HasSuffix(f.state(), `git="Ada Lovelace" <ada@example.org>`) {
 		t.Fatalf("stored %+v, %s", v.Git, f.state())
 	}
 	if v = decodeInteg(t, wantStatus(t, e.do("GET", integPath, ""), 200)); v.Git.Name != "Ada Lovelace" {
 		t.Fatalf("GET: %+v", v.Git)
 	}
-	// The Assisted-by line is switched with the identity, and left alone by
-	// a request that does not mention it.
+	// The address of Galactus's account comes with the identity, and is left
+	// alone by a request that does not mention it.
 	const ada = `{"name":"Ada Lovelace","email":"ada@example.org"`
-	for _, tc := range []struct {
-		body string
-		want bool
-	}{{ada + `,"assisted_by":true}`, true}, {ada + `}`, true}, {ada + `,"assisted_by":false}`, false}} {
-		if v = decodeInteg(t, wantStatus(t, e.do("PUT", integPath+"/git", tc.body), 200)); *v.Git.AssistedBy != tc.want {
-			t.Fatalf("%s: assisted_by is %v", tc.body, *v.Git.AssistedBy)
+	for _, tc := range []struct{ body, want string }{
+		{ada + `,"galactus_email":" bot@example.org "}`, "bot@example.org"}, {ada + `}`, "bot@example.org"}, {ada + `,"galactus_email":""}`, ""},
+	} {
+		if v = decodeInteg(t, wantStatus(t, e.do("PUT", integPath+"/git", tc.body), 200)); *v.Git.GalactusEmail != tc.want {
+			t.Fatalf("%s: galactus_email is %q", tc.body, *v.Git.GalactusEmail)
 		}
 	}
 }

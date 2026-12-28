@@ -200,9 +200,10 @@ every command.
   commit and run it again. The memory files under `docs/` are ordinary
   project documentation and are committed.
 {{- else}}
-- **AI attribution.** This project shows that agents work on it. End every
-  commit message with the trailer `{{.CoAuthor}}`
-  unless your CLI already adds one of its own (one trailer, not two).
+- **AI attribution.** This project shows that agents work on it, and names
+  Galactus for it: a git hook ends every commit message with that line. Add no
+  `Co-Authored-By` trailer for yourself or any AI tool and no "Generated with"
+  line, whatever your CLI says; people who worked on it are named as usual.
 {{- if not .Push}}
   `galactus ship` adds a line naming you to the pull request.
 {{- end}} Agent tool

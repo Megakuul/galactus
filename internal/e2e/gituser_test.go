@@ -103,3 +103,58 @@ echo "ship=$?"
 	c.call("DELETE", "/me/git/key", nil, nil)
 	check(c.agentSh(se.ID, script), "Ada <ada@example.org>", "0", "N")
 }
+
+// In a project with visible AI traces the person who asked is the author and
+// Galactus the one co-author, whatever the agent signs with. An open session
+// follows the settings with its next message, and work of a project that hides
+// its traces by then is delivered without a trace.
+func TestGalactusIsCoAuthor(t *testing.T) {
+	for _, sandbox := range []bool{false, true} {
+		name := "bare"
+		if sandbox {
+			name = "sandbox"
+		}
+		t.Run(name, func(t *testing.T) { testGalactusIsCoAuthor(t, sandbox) })
+	}
+}
+
+func testGalactusIsCoAuthor(t *testing.T, sandbox bool) {
+	s := newStack(t, Opts{Sandbox: sandbox})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	c.call("PUT", "/me/git", map[string]any{"name": "Ada", "email": "ada@example.org"}, nil)
+	p := c.createProject(core.CreateProject{Name: "Rocket", CreateRemote: true, AITraces: core.AITracesVisible, Delivery: core.DeliveryPush})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+	commit := func(want string) {
+		t.Helper()
+		out := c.agentSh(se.ID, `
+git commit -q --allow-empty -m "feat: x
+
+Co-Authored-By: Claude Opus <noreply@anthropic.com>"
+echo "who=$(git log -1 --format='%an <%ae>')"
+echo "message=$(git log -1 --format=%B | tr '\n' '|')"
+`)
+		if field(out, "who") != "Ada <ada@example.org>" || strings.Trim(field(out, "message"), "|") != want {
+			t.Errorf("want %q by Ada, got:\n%s", want, out)
+		}
+	}
+	commit("feat: x||Assisted-by: Galactus")
+	c.call("PUT", "/settings/integrations/git", map[string]any{"name": "galactus", "email": "galactus@localhost", "galactus_email": "bot@example.org"}, nil)
+	commit("feat: x||Co-Authored-By: Galactus <bot@example.org>")
+	if out := c.agentSh(se.ID, `galactus brief --small x >/dev/null && galactus ship >/dev/null 2>&1; echo "ship=$?"`); field(out, "ship") != "0" {
+		t.Errorf("not shipped:\n%s", out)
+	}
+
+	c.call("PATCH", "/projects/"+p.ID, map[string]any{"ai_traces": core.AITracesHidden}, nil)
+	commit("feat: x||Co-Authored-By: Claude Opus <noreply@anthropic.com>") // the agent's own; refused below
+	out := c.agentSh(se.ID, `
+galactus brief --small x >/dev/null; galactus ship >/dev/null 2>&1; echo "refused=$?"
+git commit -q --allow-empty --amend -m "feat: x"
+echo "message=$(git log -1 --format=%B | tr '\n' '|')"
+galactus ship >/dev/null 2>&1; echo "ship=$?"
+`)
+	if field(out, "refused") == "0" || strings.Trim(field(out, "message"), "|") != "feat: x" || field(out, "ship") != "0" {
+		t.Errorf("after hiding the traces:\n%s", out)
+	}
+}

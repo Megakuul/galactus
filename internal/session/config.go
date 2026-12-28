@@ -211,9 +211,6 @@ func (r *run) applyPolicy(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("project settings for the agent: %w", err)
 	}
-	r.mu.Lock()
-	r.noAttribution = !pol.Attribution
-	r.mu.Unlock()
 	// A skill that cannot be written does not keep the session from
 	// working; the profile's instructions reach the agent either way.
 	if err := r.writeSkills(pol.Skills); err != nil {

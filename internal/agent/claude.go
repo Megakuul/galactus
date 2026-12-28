@@ -182,13 +182,13 @@ func (Claude) Install(s Session) error {
 		// Pre-accepts the one-time "running in Bypass Permissions mode"
 		// dialog of the interactive UI (Attach).
 		"skipDangerousModePermissionPrompt": true,
-	}
-	if s.NoAttribution {
+		// Claude Code never signs commits and pull requests: a project hides
+		// AI traces, or Galactus is named (project.CommitHook).
 		// [RUN] the settings schema text of Claude Code 2.1.347 documents
 		// "attribution" with the fields commit, pr and sessionUrl; empty
 		// strings and false hide all of it. The object form is the one older
 		// versions accept too.
-		settings["attribution"] = map[string]any{"commit": "", "pr": "", "sessionUrl": false}
+		"attribution": map[string]any{"commit": "", "pr": "", "sessionUrl": false},
 	}
 	b, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {

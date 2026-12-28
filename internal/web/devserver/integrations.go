@@ -21,7 +21,7 @@ type integrations struct {
 	checkedAt time.Time
 	name      string
 	email     string
-	assisted  bool
+	galactus  string
 	// 3D models: the page of the service is skipped, and a login works. Log
 	// out and in again to see one that has ended, and in once more for one that
 	// lacks a permission.
@@ -76,7 +76,7 @@ func (s *server) integrationsView() obj {
 	return obj{
 		"models3d": models,
 		"github":   obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
-		"git":      obj{"name": g.name, "email": g.email, "assisted_by": g.assisted},
+		"git":      obj{"name": g.name, "email": g.email, "galactus_email": g.galactus},
 	}
 }
 
@@ -178,9 +178,9 @@ func (s *server) integrationRoutes(api apiFunc) {
 	})
 	api("PUT /settings/integrations/git", func(r *http.Request) (any, error) {
 		var in struct {
-			Name       string `json:"name"`
-			Email      string `json:"email"`
-			AssistedBy *bool  `json:"assisted_by"`
+			Name     string  `json:"name"`
+			Email    string  `json:"email"`
+			Galactus *string `json:"galactus_email"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -196,10 +196,13 @@ func (s *server) integrationRoutes(api apiFunc) {
 		case len(email) > 254 || !emailRe.MatchString(email):
 			return nil, invalid("email must be an address like name@example.org")
 		}
-		s.integ.name, s.integ.email = name, email
-		if in.AssistedBy != nil {
-			s.integ.assisted = *in.AssistedBy
+		if g := in.Galactus; g != nil {
+			if *g = strings.TrimSpace(*g); *g != "" && (badIdentityText(*g) || len(*g) > 254 || !emailRe.MatchString(*g)) {
+				return nil, invalid("the address of Galactus's GitHub account must be one like name@example.org, or empty")
+			}
+			s.integ.galactus = *g
 		}
+		s.integ.name, s.integ.email = name, email
 		return s.integrationsView(), nil
 	})
 }

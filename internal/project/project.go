@@ -88,10 +88,10 @@ type Service struct {
 	// configuration's github_owner, git_name and git_email. Asked at every
 	// operation; an empty name or e-mail falls back to the configuration's.
 	Identity func() (owner, name, email string)
-	// AssistedBy, when set, says whether commits made in sessions end with
-	// AssistedByTrailer. Like the identity it is that of the moment a
-	// checkout is made; projects that hide AI traces never get the line.
-	AssistedBy func() bool
+	// CoAuthorEmail, when set, returns the address of Galactus's GitHub
+	// account, "" for none: with it commits of projects with visible AI
+	// traces name Galactus as co-author (CommitHook).
+	CoAuthorEmail func() string
 	// ConsoleChecks, when set, are the checks for all projects written in the
 	// console (checks.go).
 	ConsoleChecks func() []core.DeliveryCheck

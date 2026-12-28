@@ -78,6 +78,10 @@ type Deps struct {
 	// git_name and git_email. An empty value falls back to those. It is
 	// asked at every turn and by RefreshIdentity.
 	Identity func(userID string) core.GitIdentity
+	// CommitHook, when set, returns the script git runs on the message of
+	// each commit of a project's sessions, "" for none
+	// (*project.Service.CommitHook). It is asked when Identity is.
+	CommitHook func(ctx context.Context, projectID string) (string, error)
 	// Deployments, when set, returns the project's latest deployments for
 	// the project chat, with the cluster's name as ClusterID, or nothing if
 	// userID may not see them.
@@ -94,9 +98,6 @@ type Deps struct {
 
 // AgentPolicy is what a project decides about its sessions' CLIs.
 type AgentPolicy struct {
-	// Attribution false: the CLI's own commit and pull request attribution
-	// is switched off where the CLI has a switch.
-	Attribution bool
 	// Skills are written into the CLI's user-level skills directory of the
 	// session (agent.SkillsDir), never into the working tree.
 	Skills []SkillFile

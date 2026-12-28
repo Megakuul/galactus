@@ -126,19 +126,17 @@ type run struct {
 	// left are the accounts it tried to leave, and when; under mu.
 	left map[string]time.Time
 	// repo is what the agent was told of the repository's check; under mu.
-	repo repoWatch
-	// noAttribution: see agent.Session.NoAttribution.
-	noAttribution bool
-	socket        string
-	closeSocket   func() error
-	extraRO       []string
-	egress        *egress
-	nix           *nixStore // the way to the project's store; nil without one
-	deltas        *coalescer
-	wake          chan struct{}
-	trim          chan struct{} // end the process if it is at rest (capacity.go)
-	stopped       chan struct{}
-	loopDone      chan struct{}
+	repo        repoWatch
+	socket      string
+	closeSocket func() error
+	extraRO     []string
+	egress      *egress
+	nix         *nixStore // the way to the project's store; nil without one
+	deltas      *coalescer
+	wake        chan struct{}
+	trim        chan struct{} // end the process if it is at rest (capacity.go)
+	stopped     chan struct{}
+	loopDone    chan struct{}
 
 	mu sync.Mutex
 	// account changes when it loses its login (login.go); see acct.
@@ -226,19 +224,18 @@ func (r *run) agentSession() agent.Session {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return agent.Session{
-		Bin:           r.bin,
-		WorkDir:       r.dir,
-		ConfigDir:     r.configDir,
-		Home:          filepath.Join(r.base, "home"),
-		InstallDir:    filepath.Join(r.base, "ro"),
-		StateDir:      filepath.Join(r.base, "state"),
-		Ref:           r.s.AgentRef,
-		RefAssigned:   r.s.AgentRef != "" && !r.meta.RefCreated,
-		Model:         r.s.Model,
-		Effort:        r.s.Effort,
-		Instructions:  r.instructions,
-		NoAttribution: r.noAttribution,
-		Sandboxed:     !r.m.cfg.Sandbox.Disabled,
+		Bin:          r.bin,
+		WorkDir:      r.dir,
+		ConfigDir:    r.configDir,
+		Home:         filepath.Join(r.base, "home"),
+		InstallDir:   filepath.Join(r.base, "ro"),
+		StateDir:     filepath.Join(r.base, "state"),
+		Ref:          r.s.AgentRef,
+		RefAssigned:  r.s.AgentRef != "" && !r.meta.RefCreated,
+		Model:        r.s.Model,
+		Effort:       r.s.Effort,
+		Instructions: r.instructions,
+		Sandboxed:    !r.m.cfg.Sandbox.Disabled,
 	}
 }
 

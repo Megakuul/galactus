@@ -23,8 +23,8 @@ import { projectChecks } from './checks.js';
 import { accountPicker } from './session/handoff.js';
 
 const TRACES = {
-  hidden: { title: 'Hidden', text: 'Nothing in the repository or on GitHub shows that agents did the work: no agent co-author lines, no agent folders or instruction files committed.' },
-  visible: { title: 'Visible', text: 'Commits name the agent as co-author, pull requests say so, and folders such as .claude or .codex may be committed.' },
+  hidden: { title: 'Hidden', text: 'Nothing in the repository or on GitHub shows that agents did the work: no co-author lines for agents or Galactus, no agent folders or instruction files committed.' },
+  visible: { title: 'Visible', text: 'Commits name Galactus as co-author, whichever agent worked, pull requests say so, and folders such as .claude or .codex may be committed.' },
 };
 
 /** How finished work reaches the repository; `branch` is the project's default branch. */

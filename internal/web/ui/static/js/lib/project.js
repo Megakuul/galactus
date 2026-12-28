@@ -83,17 +83,17 @@ export function audienceOf(id, profiles) {
 export const tracesOf = (value) => value || DEFAULT_TRACES;
 
 /**
- * What to say beside the switch for the Assisted-by line about the projects
- * that leave it out because they hide AI traces: {text, hiding}, or null when
+ * What to say beside the address of Galactus's GitHub account about the
+ * projects that never name it because they hide AI traces: {text, hiding}, or null when
  * none does.
  */
-export function assistedNote(projects) {
+export function hiddenTracesNote(projects) {
   const all = (projects || []).filter((p) => !p.archived);
   const hiding = all.filter((p) => tracesOf(p.ai_traces) !== 'visible');
   if (!hiding.length) return null;
   const where = hiding.length < all.length ? `${hiding.length} of your ${all.length} projects`
     : all.length === 1 ? 'your only project' : `all ${all.length} of your projects`;
-  return { hiding, text: `No effect in ${where}, because AI traces are hidden there. That is the default for every project. To get the line, set AI traces to Visible in the project's settings; agents are then named as co-authors too.` };
+  return { hiding, text: `Galactus is not named in ${where}, because AI traces are hidden there. That is the default for every project. To have it named, set AI traces to Visible in the project's settings.` };
 }
 
 /** `delivery` with the empty value read as the default: finished work is pushed to the default branch. */

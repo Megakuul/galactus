@@ -5,8 +5,9 @@ package project
 //
 // Hidden is enforced in three places, because agents forget instructions:
 //
-//  1. the CLI's own attribution switch, where it has one. The session
-//     package applies it; AgentPolicy says what the project wants.
+//  1. the CLI's own attribution switch, where it has one. The adapter sets
+//     it for every project: with visible traces Galactus is named instead of
+//     the agent (CommitHook).
 //  2. the instruction text (templates/rules.md.tmpl).
 //  3. checkTraces, at push time: the commits about to reach GitHub are
 //     scanned and the push is refused with a message that names commit and
@@ -22,9 +23,7 @@ package project
 import (
 	"context"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -130,13 +129,21 @@ func traceExcludes(tracked []string) []string {
 var (
 	// agentName matches the name part of a Co-Authored-By trailer. It is
 	// anchored so that a person called Claude Dupont is not an agent.
-	agentName = regexp.MustCompile(`(?i)^(claude( code)?( (opus|sonnet|haiku|fable|\d)[^<]*)?|(openai )?codex( cli)?|chatgpt|gpt-[\w.-]+|gemini( cli)?( [\d.]+[^<]*)?|antigravity( cli)?|(github )?copilot|cursor( agent)?|aider[^<]*|devin( ai)?|jules|google-labs-jules\[bot\]|windsurf|galactus)$`)
+	agentName = regexp.MustCompile(`(?i)^` + agentNames + `$`)
 	// agentEmail matches addresses agent tools sign with.
-	agentEmail = regexp.MustCompile(`(?i)@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|devin\.ai)>?$|^<?(copilot|cursoragent|google-labs-jules\[bot\])@`)
+	agentEmail = regexp.MustCompile(`(?i)@` + agentHosts + `>?$|^<?(copilot|cursoragent|google-labs-jules\[bot\])@`)
+	assistedBy = regexp.MustCompile(`(?im)^[ \t]*assisted-by:[ \t]*galactus[ \t]*$`)
 	coAuthor   = regexp.MustCompile(`(?im)^[ \t]*co-authored-by:[ \t]*(.*?)[ \t]*$`)
 	// generatedLine matches "Generated with [Claude Code](...)" and its
 	// relatives, and the links those lines carry.
 	generatedLine = regexp.MustCompile(`(?im)^.*(\bgenerated (with|by) |🤖)[^\n]*\b(claude|codex|chatgpt|openai|gemini|antigravity|copilot|cursor|aider|devin|galactus)\b.*$|^.*(claude\.com/claude-code|claude\.ai/code|openai\.com/codex|chatgpt\.com/codex)\b.*$`)
+)
+
+// agentNames and agentHosts are also part of a shell script (CommitHook), so
+// they use only what Go's and grep's extended expressions share.
+const (
+	agentNames = `(claude( code)?( (opus|sonnet|haiku|fable|[0-9])[^<]*)?|(openai )?codex( cli)?|chatgpt|gpt-[[:alnum:]_.-]+|gemini( cli)?( [0-9.]+[^<]*)?|antigravity( cli)?|(github )?copilot|cursor( agent)?|aider[^<]*|devin( ai)?|jules|google-labs-jules\[bot\]|windsurf|galactus)`
+	agentHosts = `(anthropic\.com|openai\.com|cursor\.com|aider\.chat|devin\.ai)`
 )
 
 // attributionIn returns the first line of text that attributes the work to
@@ -147,6 +154,9 @@ func attributionIn(text string) string {
 		if agentName.MatchString(strings.TrimSpace(name)) || agentEmail.MatchString("<"+strings.TrimSpace(email)) {
 			return strings.TrimSpace(m[0])
 		}
+	}
+	if m := assistedBy.FindString(text); m != "" {
+		return strings.TrimSpace(m)
 	}
 	if m := generatedLine.FindString(text); m != "" {
 		return strings.TrimSpace(m)
@@ -282,40 +292,57 @@ func agentDisplayName(agent core.AgentKind) string {
 	return "an AI agent"
 }
 
-// AssistedByTrailer names Galactus as the helper on commits whose author is
-// the owner. It is not a co-author: GitHub would look for an account.
+// AssistedByTrailer names Galactus while no address is set for it: GitHub
+// attributes a co-author by the address, and one without is not a trailer.
 const AssistedByTrailer = "Assisted-by: Galactus"
 
-// writeAssistedByHook makes every commit in the clone at dir end with
-// AssistedByTrailer, once. The line is a courtesy, so the hook never stops a
-// commit; a project that sets core.hooksPath runs its own hooks instead.
-func writeAssistedByHook(dir string) error {
-	hooks := filepath.Join(dir, ".git", "hooks")
-	if err := os.MkdirAll(hooks, 0o755); err != nil {
-		return err
+// commitTrailer is the line that names Galactus on the commits of p, "" when
+// p hides AI traces.
+func (s *Service) commitTrailer(p core.Project) string {
+	if tracesHidden(p) {
+		return ""
 	}
-	script := "#!/bin/sh\n# Galactus: Settings > Integrations > Commit identity.\n" +
-		"git interpret-trailers --in-place --if-exists addIfDifferent --trailer '" + AssistedByTrailer + "' \"$1\" || true\n"
-	return os.WriteFile(filepath.Join(hooks, "prepare-commit-msg"), []byte(script), 0o755)
+	if s.CoAuthorEmail != nil {
+		if email := s.CoAuthorEmail(); email != "" {
+			return "Co-Authored-By: Galactus <" + email + ">"
+		}
+	}
+	return AssistedByTrailer
 }
 
-// CoAuthorTrailer is the commit trailer for an agent in a project with
-// visible traces. Claude Code and Codex write these themselves; the address
-// for Google's CLIs is Galactus's choice, as they define none
-// (docs/audiences.md).
-func CoAuthorTrailer(agent core.AgentKind) string {
-	switch agent {
-	case core.AgentClaude:
-		return "Co-Authored-By: Claude <noreply@anthropic.com>"
-	case core.AgentCodex:
-		return "Co-authored-by: Codex <noreply@openai.com>"
-	case core.AgentGemini:
-		return "Co-Authored-By: Gemini <noreply@google.com>"
-	case core.AgentAntigravity:
-		return "Co-Authored-By: Antigravity <noreply@google.com>"
+// CommitHook returns the script that git runs on the message of every commit
+// a session makes, "" when the project's commits name nobody. Its arguments
+// are the name of the hook (prepare-commit-msg or commit-msg) and what git
+// hands that hook. It takes out the lines in which agents name themselves
+// and ends the message with the one line that names Galactus.
+func (s *Service) CommitHook(ctx context.Context, projectID string) (string, error) {
+	p, err := s.store.GetProject(ctx, projectID)
+	if err != nil {
+		return "", err
 	}
-	return ""
+	trailer := s.commitTrailer(p)
+	if trailer == "" {
+		return "", nil
+	}
+	return fmt.Sprintf(commitHook, agentNames, agentHosts, strings.ReplaceAll(trailer, "'", `'\''`)), nil
 }
+
+// The line is a courtesy: whatever goes wrong, the commit is made. A message
+// that is still to be written in an editor is left alone, or git would take
+// the line for the message; commit-msg sees it when it is written. By address
+// only no-reply ones are taken out, as people work at those companies too.
+const commitHook = `#!/bin/sh
+# Written by Galactus: AI traces are visible in this project.
+case "$1:$3" in
+prepare-commit-msg: | prepare-commit-msg:template) exit 0 ;;
+commit-msg:*) grep -aqivE '^(#.*|signed-off-by:.*|[[:space:]]*)$' "$2" || exit 0 ;;
+esac
+b='[[:blank:]]*'
+kept=$(LC_ALL=C grep -aivE "^$b(co-authored-by:$b("'%s'"$b(<.*)?|.*<no-?reply@"'%s'">)|assisted-by:${b}galactus)[[:space:]]*\$" "$2") &&
+	printf '%%s\n' "$kept" >"$2"
+git interpret-trailers --in-place --no-divider --where end --if-exists add --if-missing add --trailer '%s' "$2"
+exit 0
+`
 
 // prBody applies the project's setting to a pull request text: hidden
 // refuses attribution in it, visible ends the body with one line naming the
@@ -342,10 +369,6 @@ func prBody(p core.Project, agent core.AgentKind, title, body string) (string, e
 type AgentPolicy struct {
 	// AITraces is core.AITracesHidden or core.AITracesVisible.
 	AITraces string `json:"ai_traces"`
-	// Attribution says whether the CLI's own commit and pull request
-	// attribution stays on. False: switch it off where the CLI has a switch
-	// (Claude Code: settings {"attribution": {"commit": "", "pr": ""}}).
-	Attribution bool `json:"attribution"`
 	// BranchPrefix is the prefix of new session branches of the project.
 	BranchPrefix string `json:"branch_prefix"`
 	// Audience is the project's profile.
@@ -365,7 +388,6 @@ func (s *Service) AgentPolicy(ctx context.Context, projectID string) (AgentPolic
 	a := s.audienceFor(ctx, p.Audience)
 	pol := AgentPolicy{
 		AITraces:     effectiveTraces(p.AITraces),
-		Attribution:  !tracesHidden(p),
 		BranchPrefix: branchPrefix(p),
 		Audience:     a.AudienceProfile,
 		Skills:       append([]SkillFile{}, a.skills...),

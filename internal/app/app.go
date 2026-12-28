@@ -214,7 +214,7 @@ func (a *App) build() error {
 		v := a.Settings.Get()
 		return v.Rules, v.RulesRepo
 	}
-	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
+	a.Projects.CoAuthorEmail = func() string { return a.Settings.Get().GalactusEmail }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
@@ -321,13 +321,14 @@ func (a *App) build() error {
 		Logger:      log,
 		AgentPolicy: func(ctx context.Context, projectID string) (session.AgentPolicy, error) {
 			p, err := a.Projects.AgentPolicy(ctx, projectID)
-			out := session.AgentPolicy{Attribution: p.Attribution}
+			var out session.AgentPolicy
 			for _, f := range p.Skills {
 				out.Skills = append(out.Skills, session.SkillFile{RelPath: f.RelPath, Content: f.Content})
 			}
 			return out, err
 		},
 		Identity:    a.Settings.IdentityFor,
+		CommitHook:  a.Projects.CommitHook,
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
 		DiskFull:    a.Disk.Refuse,
@@ -495,9 +496,10 @@ func (a *App) build() error {
 			Users:           a.Settings,
 			Models3D:        a.models3D,
 			IdentityChanged: a.Sessions.RefreshIdentity,
-			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },
-			SetAssistedBy: func(on bool) error {
-				return a.Settings.Update(func(v *settings.Values) { v.GitAssisted = on })
+			GalactusEmail:   func() string { return a.Settings.Get().GalactusEmail },
+			SetGalactusEmail: func(email string) error {
+				defer a.Sessions.RefreshIdentity()
+				return a.Settings.Update(func(v *settings.Values) { v.GalactusEmail = email })
 			},
 		},
 		ProjectIcon: func(ctx context.Context, projectID string) (api.ProjectIcon, error) {

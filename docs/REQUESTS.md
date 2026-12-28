@@ -948,3 +948,11 @@ pages. [ ] Not seen on the real server yet.
 are good; completing cut parts is not and is left out. [b] The command `galactus edit3d`, named in the
 steps of `imagine --help` and `make3d --help`. `galactus shrink3d` (D175) simplifies without
 credits and is named first.
+
+### Written down as an idea, started 2026-12-28 (Galactus as co-author)
+"In projects whose AI traces are "Visible", commits should name Galactus as co-author, not the agent that did the work." Exactly one line whichever agent; the address of Galactus's GitHub account in Settings > Integrations, "Say clearly what happens while no address is set"; the author stays the person who asked; hidden projects show nothing; existing commits stay; "Settle how this fits with the existing "Assisted by Galactus" switch".
+
+**Audit:** [b] A git hook in every session of a visible project (D187). [b] The address
+in the settings, with what to do on GitHub. [b] The switch is gone; its line stands in while no
+address is set. Tested on the whole stack with a fake agent and GitHub. [ ] Not seen: a
+commit on the real GitHub, which needs the address entered.

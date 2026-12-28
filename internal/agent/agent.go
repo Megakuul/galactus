@@ -55,11 +55,6 @@ type Session struct {
 	// per-session, user-level location of its CLI (see UserInstructions).
 	// Empty when the instructions were written into the working tree.
 	Instructions string
-	// NoAttribution: the project forbids traces of the agent in commits and
-	// pull requests, so the CLI's own attribution (Co-Authored-By trailers,
-	// "Generated with" lines) is switched off where the CLI has a switch.
-	// Only Claude Code has one; the project's push check covers the rest.
-	NoAttribution bool
 	// NoTools: Look answers from the prompt alone, without any tool, where
 	// the CLI has a switch for that.
 	NoTools bool

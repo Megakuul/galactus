@@ -19,6 +19,7 @@ func TestAttributionIn(t *testing.T) {
 		"Fix x\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
 		"Fix x\n\nco-authored-by: Claude Opus 4.5 <noreply@anthropic.com>\n",
 		"Fix\n\nCo-authored-by: Codex <noreply@openai.com>",
+		"Fix\n\n" + AssistedByTrailer,
 		"Fix\n\nCo-Authored-By: Antigravity <noreply@google.com>",
 		"Fix\n\nCo-authored-by: someone <bot@openai.com>",
 		"Fix\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
@@ -163,7 +164,7 @@ func testHiddenTraces(t *testing.T) {
 		t.Error("visible project excludes agent files")
 	}
 	text, err := e.svc.Instructions(ctx, p.ID, core.AgentCodex)
-	if err != nil || !strings.Contains(text, "Co-authored-by: Codex <noreply@openai.com>") || strings.Contains(text, "No AI traces") {
+	if err != nil || !strings.Contains(text, "names\n  Galactus for it") || strings.Contains(text, "No AI traces") {
 		t.Errorf("visible rules: %v\n%s", err, text)
 	}
 	// A released session keeps its branch name when it is resumed.
@@ -281,7 +282,7 @@ func TestAudiencesFromGlobalConfig(t *testing.T) {
 		t.Errorf("%+v %q %v", prof, text, err)
 	}
 	pol, err := e.svc.AgentPolicy(ctx, p.ID)
-	if err != nil || pol.Attribution || pol.AITraces != core.AITracesHidden || pol.BranchPrefix != "work/" || pol.Audience.ID != "prototype" || len(pol.Skills) != 2 || pol.Skills[0].RelPath != "galactus-finish-task/SKILL.md" {
+	if err != nil || pol.AITraces != core.AITracesHidden || pol.BranchPrefix != "work/" || pol.Audience.ID != "prototype" || len(pol.Skills) != 2 || pol.Skills[0].RelPath != "galactus-finish-task/SKILL.md" {
 		t.Errorf("%+v %v", pol, err)
 	}
 	// A profile the owner removed: the project works as balanced.

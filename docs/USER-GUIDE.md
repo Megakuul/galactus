@@ -1814,15 +1814,27 @@ asked for it. What Discord sends counts as the person the session works for.
 the public key to your GitHub account as a *Signing Key*, and GitHub marks the
 commits as verified, if the address is one of your account's. The key never
 enters a session: agents can only have commits signed that name you, while they
-work for you. **Assisted by Galactus** (Integrations) adds a line to each commit
-that names Galactus as the helper, except in projects that hide AI traces. That is
-how projects begin; the switch lists them and leads to their settings.
+work for you.
 
-To have Galactus as the author, with its icon on GitHub: make a GitHub account
-for it, add and verify the address that stands under Settings > Integrations >
-Default commit identity, and upload the icon linked there as its picture. Then
-switch signing off and empty name and address under **Profile > Your commits**,
-or your commits keep your own name.
+**Galactus as contributor.** In projects whose AI traces are *Visible*, every
+commit ends with one line that names Galactus as co-author, whichever agent
+worked; you stay the author. GitHub lists a co-author only when the address
+belongs to an account, so:
+
+1. Create a GitHub account for Galactus, and add and verify an address there (its
+   no-reply address works too).
+2. Give it the icon linked under Settings > Integrations > Default commit identity
+   as its picture.
+3. Enter the address there, in **Address of Galactus's GitHub account**.
+
+While no address is set, these commits end with `Assisted-by: Galactus` instead,
+and GitHub shows no contributor for it. Commits that exist are not changed.
+Projects that hide AI traces, which is how projects begin, name neither the agent
+nor Galactus; the settings list them.
+
+To have Galactus as the author instead: enter that account's address as the email of
+the default commit identity, switch signing off and empty name and address under
+**Profile > Your commits**, or your commits keep your own name.
 
 ### Several GitHub accounts
 

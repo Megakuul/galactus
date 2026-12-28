@@ -3,6 +3,9 @@ package project
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -94,40 +97,106 @@ func TestRuntimeTokenAndIdentity(t *testing.T) {
 	}
 }
 
-// With the line switched on, commits of a new checkout name Galactus once,
-// also after an amend, and the check for AI traces accepts what they carry;
-// a project that hides AI traces never gets the line.
-func TestAssistedBy(t *testing.T) {
+// Commits of a project with visible AI traces end with one line that names
+// Galactus and none that names an agent, however they are made; those of a
+// project that hides them name nobody.
+func TestCommitHook(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
-	on := false
-	e.svc.AssistedBy = func() bool { return on }
-	message := func(traces, session string) string {
-		p, err := e.svc.Create(ctx, core.CreateProject{Name: "P " + session, AITraces: traces})
+	const address = "bot'$(x)@example.org"
+	const galactus = "Co-Authored-By: Galactus <" + address + ">"
+	email := ""
+	e.svc.CoAuthorEmail = func() string { return email }
+	visible, err := e.svc.Create(ctx, core.CreateProject{Name: "Visible", AITraces: core.AITracesVisible})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden, err := e.svc.Create(ctx, core.CreateProject{Name: "Hidden"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := e.svc.Checkout(ctx, visible.ID, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "hook.sh")
+	place := func() {
+		t.Helper()
+		text, err := e.svc.CommitHook(ctx, visible.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		dir, _, err := e.svc.Checkout(ctx, p.ID, session)
-		if err != nil {
+		if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		gitT(t, dir, "commit", "-q", "--allow-empty", "-m", "feat: add b")
-		gitT(t, dir, "commit", "-q", "--allow-empty", "--amend", "--no-edit")
-		return strings.TrimSpace(gitT(t, dir, "log", "-1", "--format=%B"))
 	}
-	if got := message(core.AITracesVisible, "off"); got != "feat: add b" {
-		t.Errorf("switched off: %q", got)
+	for _, event := range []string{"prepare-commit-msg", "commit-msg"} {
+		gitT(t, dir, "config", "hook.test-"+event+".event", event)
+		gitT(t, dir, "config", "hook.test-"+event+".command", script+" "+event)
 	}
-	on = true
-	got := message(core.AITracesVisible, "on")
-	if got != "feat: add b\n\n"+AssistedByTrailer {
-		t.Errorf("switched on: %q", got)
+	last := func() string { return strings.TrimSpace(gitT(t, dir, "log", "-1", "--format=%B")) }
+	commit := func(msg string, args ...string) string {
+		t.Helper()
+		gitT(t, dir, append([]string{"commit", "-q", "--allow-empty", "-m", msg}, args...)...)
+		return last()
 	}
-	if line := attributionIn(got); line != "" {
-		t.Errorf("the line counts as an AI trace: %q", line)
+
+	place()
+	if got, want := commit("feat: a\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), "feat: a\n\n"+AssistedByTrailer; got != want {
+		t.Errorf("without an address: %q, want %q", got, want)
 	}
-	if got := message(core.AITracesHidden, "hidden"); got != "feat: add b" {
-		t.Errorf("hidden traces: %q", got)
+	email = address
+	place()
+	gitT(t, dir, "commit", "-q", "--allow-empty", "--amend", "--no-edit")
+	if got, want := last(), "feat: a\n\n"+galactus; got != want {
+		t.Errorf("amended after the address was set: %q, want %q", got, want)
+	}
+	const ada = "Co-Authored-By: Ada <ada@example.org>"
+	for msg, want := range map[string]string{
+		"x":                  "x\n\n" + galactus,
+		"#12 fix":            "#12 fix\n\n" + galactus,
+		"x\n\na\n\n---\n\nb": "x\n\na\n\n---\n\nb\n\n" + galactus,
+		"x\n\n" + ada + "\nCo-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>": "x\n\n" + ada + "\n" + galactus,
+		"x\n\nCo-authored-by: Codex <noreply@openai.com>\n" + ada:                                "x\n\n" + ada + "\n" + galactus,
+		"x\n\nco-authored-by: Gemini <noreply@google.com>":                                       "x\n\n" + galactus,
+		"x\n\nCo-Authored-By: Antigravity <noreply@google.com>\n":                                "x\n\n" + galactus,
+		"x\n\nCo-Authored-By: New Name <noreply@anthropic.com>":                                  "x\n\n" + galactus,
+		"x\n\nCo-Authored-By: Galactus <old@example.org>\n" + AssistedByTrailer:                  "x\n\n" + galactus,
+		"x\n\nCo-Authored-By: Claude Dupont <claude@dupont.example>":                             "x\n\nCo-Authored-By: Claude Dupont <claude@dupont.example>\n" + galactus,
+		"größer 🚀\n\nCo-Authored-By: Jörg <j@example.org>":                                       "größer 🚀\n\nCo-Authored-By: Jörg <j@example.org>\n" + galactus,
+	} {
+		for _, args := range [][]string{nil, {"--no-verify"}} {
+			if got := commit(msg, args...); got != want {
+				t.Errorf("%q %v: %q, want %q", msg, args, got, want)
+			}
+		}
+	}
+
+	// A merge gets the line, a message that stays empty makes no commit, and
+	// one written in an editor is treated when it is written.
+	gitT(t, dir, "checkout", "-q", "-b", "side", "HEAD~1")
+	commit("side")
+	gitT(t, dir, "checkout", "-q", "-")
+	gitT(t, dir, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	if got, want := last(), "merge side\n\n"+galactus; got != want {
+		t.Errorf("merge: %q, want %q", got, want)
+	}
+	before := gitT(t, dir, "rev-parse", "HEAD")
+	cmd := exec.Command("git", "-C", dir, "-c", "core.editor=true", "commit", "-q", "--allow-empty", "-s")
+	if out, err := cmd.CombinedOutput(); err == nil || gitT(t, dir, "rev-parse", "HEAD") != before {
+		t.Errorf("a commit without a message was made: %s", out)
+	}
+	editor := filepath.Join(t.TempDir(), "editor.sh")
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'typed\\n\\nCo-Authored-By: Claude <noreply@anthropic.com>\\n' >\"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "-c", "core.editor="+editor, "commit", "-q", "--allow-empty")
+	if got, want := last(), "typed\n\n"+galactus; got != want {
+		t.Errorf("written in an editor: %q, want %q", got, want)
+	}
+
+	if text, err := e.svc.CommitHook(ctx, hidden.ID); err != nil || text != "" {
+		t.Errorf("hidden traces: %q, %v", text, err)
 	}
 }
 

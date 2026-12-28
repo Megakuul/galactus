@@ -9,9 +9,9 @@ import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can } from '../core/me.js';
-import { confirm, busy, button, iconButton, pill, field, sheet, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
+import { confirm, busy, button, iconButton, pill, field, sheet, skeleton, errorBox, note, section, toast, timeEl } from '../ui/kit.js';
 import { newAppURL, ownerList } from '../lib/owners.js';
-import { assistedNote } from '../lib/project.js';
+import { hiddenTracesNote } from '../lib/project.js';
 
 const SECTION = '/settings#integrations';
 
@@ -288,14 +288,14 @@ function identity(v, paint) {
   const git = v.git || {};
   const name = h('input', { class: 'input', type: 'text', value: git.name || '', maxlength: 100, autocomplete: 'off', placeholder: 'Ada Lovelace' });
   const email = h('input', { class: 'input', type: 'email', value: git.email || '', maxlength: 254, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'ada@example.org' });
-  let assisted = !!git.assisted_by;
-  // Most projects hide AI traces, and then the switch alone changes nothing.
+  const galactus = h('input', { class: 'input', type: 'email', value: git.galactus_email || '', maxlength: 254, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Not set' });
+  // Most projects hide AI traces, and then the address alone changes nothing.
   const ignored = h('div');
   const paintIgnored = () => {
-    const n = assistedNote(data.projects.value);
+    const n = hiddenTracesNote(data.projects.value);
     const some = n ? n.hiding.slice(0, 5) : [];
     fill(ignored, n ? note([n.text, ' It concerns ', some.map((p, i) => [i ? ', ' : '', h('a', { href: `/projects/${p.id}?tab=settings` }, p.name)]),
-      n.hiding.length > some.length ? [' and ', h('a', { href: '/projects' }, `${n.hiding.length - some.length} more`)] : null, '.'], assisted ? { tone: 'warning', icon: 'alert' } : { icon: 'eye' }) : null);
+      n.hiding.length > some.length ? [' and ', h('a', { href: '/projects' }, `${n.hiding.length - some.length} more`)] : null, '.'], { icon: 'eye' }) : null);
   };
   data.need('projects').then(paintIgnored).catch(() => {});
   paintIgnored();
@@ -303,21 +303,21 @@ function identity(v, paint) {
   const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
   const submit = () => busy(save, async () => {
     if (!name.value.trim()) throw new Error('Enter the name commits should carry.');
-    const res = await api.integrations.setGit({ name: name.value.trim(), email: email.value.trim(), assisted_by: assisted });
+    const res = await api.integrations.setGit({ name: name.value.trim(), email: email.value.trim(), galactus_email: galactus.value.trim() });
     toast('Commit identity saved', { tone: 'ok' });
     paint(res);
   }, err);
   save.addEventListener('click', submit);
-  for (const el of [name, email]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  for (const el of [name, email, galactus]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
 
   return card('Default commit identity', 'user', null,
     h('p', { class: 'card-sub' }, ['The author of commits asked for by somebody who set no name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ', or by nobody in particular. It applies to commits made from now on; existing commits are not changed.']),
     h('div', { class: 'field-row' }, field('Name', name), field('Email', email)),
-    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions.'],
-      toggle(assisted, (on) => { assisted = on; paintIgnored(); }, 'Assisted by Galactus')),
-    ignored,
     note('Projects with hidden AI traces should use your own name and address here: the author is what GitHub shows, and an address GitHub knows links the commits to your account.', { icon: 'eye' }),
-    note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture. Whoever has a name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ' stays the author of what they ask for; leave it empty there to use this one.'], { icon: 'user' }),
+    field('Address of Galactus\'s GitHub account', galactus, ['In projects with visible AI traces every commit ends with ', h('code', null, 'Co-Authored-By: Galactus <address>'), ' in place of the agent\'s own line. The person who asked stays the author. Applies from the next message on.']),
+    git.galactus_email ? null : note(['No address is set: commits there end with ', h('code', null, 'Assisted-by: Galactus'), ' instead, and GitHub lists only the author as a contributor.'], { tone: 'warning', icon: 'alert' }),
+    ignored,
+    note(['GitHub lists a co-author only when the address belongs to an account. Create a GitHub account for Galactus yourself, add and verify the address there (its no-reply address works too), and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture.'], { icon: 'user' }),
     err,
     h('div', { class: 'st-card-foot' }, save));
 }

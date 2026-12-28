@@ -108,3 +108,72 @@ func TestGitConfigText(t *testing.T) {
 		t.Error("an identity without a key signs")
 	}
 }
+
+// The hook runs for commits of the session's checkout and its worktrees, also
+// beside a hooks directory of the project, and not in other repositories. A
+// project that begins to hide AI traces loses it with the next turn.
+func TestCommitHookConfig(t *testing.T) {
+	requireGit(t)
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Agent: core.AgentClaude, Prompt: "say:hi"})
+	h.waitState(s.ID, core.SessionIdle)
+	r := h.m.lookup(s.ID)
+	r.dir = filepath.Join(t.TempDir(), "check out")
+	script := "#!/bin/sh\necho \"$1\" >>\"$2\"\n"
+	h.m.deps.CommitHook = func(context.Context, string) (string, error) { return script, nil }
+	place := func() {
+		t.Helper()
+		if err := r.placeGitConfig(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		cmd.Env = append(cmd.Env, gitConfigEnv(filepath.Join(r.base, "ro"))...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(dir string) string {
+		t.Helper()
+		git(dir, "commit", "-q", "--allow-empty", "-m", "x")
+		return git(dir, "log", "-1", "--format=%B")
+	}
+	other, tree := filepath.Join(r.dir, "tmp"), filepath.Join(t.TempDir(), "tree")
+	for _, dir := range []string{r.dir, other} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(dir, "init", "-q")
+	}
+	hooks := filepath.Join(r.dir, "husky")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\necho project >>\"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(r.dir, "config", "core.hooksPath", hooks)
+	const want = "x\nprepare-commit-msg\ncommit-msg\nproject"
+	if got := commit(r.dir); got != want {
+		t.Errorf("checkout: %q, want %q", got, want)
+	}
+	git(r.dir, "worktree", "add", "-q", tree)
+	if got := commit(tree); got != want {
+		t.Errorf("worktree: %q, want %q", got, want)
+	}
+	if got := commit(other); got != "x" {
+		t.Errorf("another repository: %q", got)
+	}
+	script = ""
+	place()
+	if got := commit(r.dir); got != "x\nproject" {
+		t.Errorf("without a hook: %q", got)
+	}
+}

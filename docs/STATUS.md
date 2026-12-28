@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-26. Keep this file short: what was tried
+What is true now; last updated 2026-12-28. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -28,6 +28,9 @@ and why something is as it is to `DECISIONS.md`.
   Claude, Gemini apart from the Claude and GPT models on Antigravity, a model with its own
   limit on Codex. Automatic ideas start fewer sessions at once on a small plan. Not yet
   seen with a model of a real account at 100 %.
+- **Commits of projects with visible AI traces name Galactus** as co-author, not the agent
+  (D187), once the address of its GitHub account is entered in Settings > Integrations. Not
+  yet seen on GitHub, nor run in the real sandbox: no machine at hand could make one.
 - **Rules for all projects** are written in the console (Settings > Rules, D184), where a
   repository with more of them can be chosen too. Not yet used by a real session.
 - **Programs are operated live on Linux only**, by the owner's choice (D186). On macOS and

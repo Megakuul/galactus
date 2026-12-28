@@ -96,7 +96,7 @@ type Project struct {
 	// AITraces says whether the repository may show that agents worked on
 	// it: "hidden" (default: no agent attribution in commits or pull
 	// requests, agent tool folders and instruction files stay out of git) or
-	// "visible" (commits carry the agent as co-author, pull requests say so,
+	// "visible" (commits name Galactus as co-author, pull requests say so,
 	// and folders such as .claude or .codex may be committed).
 	AITraces string `json:"ai_traces"`
 	// Audience is the ID of the audience profile the code is written for

@@ -1359,15 +1359,14 @@ func TestEventDataIsBounded(t *testing.T) {
 	}
 }
 
-// A project that forbids agent attribution: Claude Code's own attribution
-// is switched off in the session's settings layer, and the skills of the
+// Claude Code's own attribution is switched off in the session's settings layer, and the skills of the
 // project's profile land in the session's private config directory, not in
 // the working tree and not through a link the agent planted.
 func TestAgentPolicyAttributionAndSkills(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.shutdown(h.m)
 	h.agentPolicy = func(context.Context, string) (AgentPolicy, error) {
-		return AgentPolicy{Attribution: false, Skills: []SkillFile{
+		return AgentPolicy{Skills: []SkillFile{
 			{RelPath: "release/SKILL.md", Content: "---\nname: release\n---\n"},
 			{RelPath: "../escape/SKILL.md", Content: "x"},
 		}}, nil

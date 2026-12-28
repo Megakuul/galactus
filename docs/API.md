@@ -784,8 +784,10 @@ Whether the repository and GitHub may show that agents did the work.
   being pushed carries attribution or adds such a path. Nothing is stripped
   silently; the session's agent has to amend. The UI should show that
   message as it is.
-- `visible`: commits carry a `Co-Authored-By` trailer for the agent that made
-  them, pull request bodies end with one line naming the agent and Galactus,
+- `visible`: commits end with one line that names Galactus, whichever agent
+  made them: `Co-Authored-By: Galactus <address>` with the `galactus_email` of
+  `/settings/integrations`, `Assisted-by: Galactus` while none is set. The
+  agents' own co-author lines are taken out. Pull request bodies end with one line naming the agent and Galactus,
   session branches are named `galactus/<short id>`, and agent folders and
   files may be committed.
 - The memory files under `docs/` are project documentation in both modes.
@@ -866,7 +868,7 @@ next operation, without a restart.
 {"github": {"token_set": bool, "token_source": "console"|"config"|"none",
             "login": "...", "owner": "...",
             "checked_at": RFC3339|null, "error": "..."|null},
- "git": {"name": "...", "email": "...", "assisted_by": bool}}
+ "git": {"name": "...", "email": "...", "galactus_email": "..."}}
 ```
 
 - `token_source` says where the token in force comes from; `token_set` is
@@ -893,7 +895,7 @@ next operation, without a restart.
 | PUT | `/settings/checks` | `{"checks": [DeliveryCheck]}` replaces those of the console -> as GET. Right to manage settings, like GET |
 | GET | `/settings/integrations` | -> `Integrations` |
 | PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |
-| PUT | `/settings/integrations/git` | `{"name": "...", "email": "...", "assisted_by": bool}` -> `Integrations` |
+| PUT | `/settings/integrations/git` | `{"name": "...", "email": "...", "galactus_email": "..."}` -> `Integrations` |
 | GET | `/meta` | additionally `"github_configured": bool`: whether a token is in force, and `"github_owners": [string]`: where new repositories can be created (the default first; empty for users who may not create projects) |
 
 - `PUT /settings/integrations/github`: both fields are optional, at least
@@ -922,9 +924,10 @@ next operation, without a restart.
   their own (below) and applies at once; commits that exist are not rewritten. A project
   with hidden AI traces should use the owner's own name and address here,
   since this is what GitHub shows as the author.
-  `assisted_by` (optional; absent leaves it alone, off by default) makes
-  commits of sessions started from then on end with `Assisted-by: Galactus`.
-  Projects that hide AI traces never carry the line.
+  `galactus_email` (optional; absent leaves it alone, `""` removes it) is an
+  address of Galactus's GitHub account, in the same form as `email`. Commits
+  of projects with visible AI traces name Galactus as co-author with it, see
+  "AI traces"; open sessions use a changed one at once.
 - On a server where the settings are not wired the three routes answer 501
   and `github_configured` tells whether the configuration names a token
   file.

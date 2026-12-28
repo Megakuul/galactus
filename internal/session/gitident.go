@@ -19,6 +19,9 @@ import (
 // which is rewritten at the start of each turn.
 const (
 	gitConfigFile = "gitconfig"
+	// The hook on commit messages and the configuration that names it.
+	commitHookFile   = "commit-hook.sh"
+	commitConfigFile = "gitconfig-commit"
 	// GitSignProgram is the name under which git calls the galactus CLI for
 	// a signature (cmd/galactus/sign.go).
 	GitSignProgram = "galactus-git-sign"
@@ -58,16 +61,34 @@ func (m *Manager) identity(userID string) core.GitIdentity {
 
 // gitConfigText is the session's gitconfig.
 func gitConfigText(id core.GitIdentity, signProgram string) string {
-	quote := func(v string) string {
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ").Replace(v) + `"`
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Written by Galactus: who asked for the current turn.\n[user]\n\tname = %s\n\temail = %s\n", quote(id.Name), quote(id.Email))
+	fmt.Fprintf(&b, "# Written by Galactus: who asked for the current turn.\n[user]\n\tname = %s\n\temail = %s\n", gitQuote(id.Name), gitQuote(id.Email))
 	if id.SigningKey != "" {
 		fmt.Fprintf(&b, "\tsigningkey = %s\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = %s\n[commit]\n\tgpgsign = true\n",
-			quote("key::"+id.SigningKey), quote(signProgram))
+			gitQuote("key::"+id.SigningKey), gitQuote(signProgram))
 	}
 	return b.String()
+}
+
+// commitHookConfig is the end of the session's gitconfig when commits get a
+// hook. Hooks in the configuration run besides those of the project, wherever
+// core.hooksPath points (git 2.54 and later). They are for the session's
+// checkout alone, not for repositories its tests make.
+func commitHookConfig(ro, dir string) (include, hooks string) {
+	for _, gitdir := range []string{dir + "/.git", dir + "/.git/worktrees/"} {
+		include += fmt.Sprintf("[includeIf %s]\n\tpath = %s\n", gitQuote("gitdir:"+gitdir), gitQuote(filepath.Join(ro, commitConfigFile)))
+	}
+	hooks = "# Written by Galactus: this project's commits name it.\n"
+	script := "'" + strings.ReplaceAll(filepath.Join(ro, commitHookFile), "'", `'\''`) + "'"
+	for _, event := range []string{"prepare-commit-msg", "commit-msg"} {
+		hooks += fmt.Sprintf("[hook \"galactus-%s\"]\n\tevent = %s\n\tcommand = %s\n", event, event, gitQuote(script+" "+event))
+	}
+	return include, hooks
+}
+
+// gitQuote is a value or subsection of a git configuration file.
+func gitQuote(v string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ").Replace(v) + `"`
 }
 
 // placeGitConfig writes the identity of the user the session works for now,
@@ -105,9 +126,30 @@ func (r *run) placeGitConfig() error {
 			return err
 		}
 	}
-	// Renamed into place: a git that runs right now reads one or the other.
-	path := filepath.Join(ro, gitConfigFile)
-	if err := os.WriteFile(path+".new", []byte(gitConfigText(r.m.identity(user), program)), 0o644); err != nil {
+	text := gitConfigText(r.m.identity(user), program)
+	if r.m.deps.CommitHook != nil {
+		script, err := r.m.deps.CommitHook(context.Background(), r.s.ProjectID)
+		if err != nil {
+			return fmt.Errorf("the line that names Galactus: %w", err)
+		}
+		if script != "" {
+			include, hooks := commitHookConfig(ro, r.dir)
+			text += include
+			if err := replaceFile(filepath.Join(ro, commitHookFile), script, 0o755); err != nil {
+				return err
+			}
+			if err := replaceFile(filepath.Join(ro, commitConfigFile), hooks, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	return replaceFile(filepath.Join(ro, gitConfigFile), text, 0o644)
+}
+
+// replaceFile renames the new file into place: a git that runs right now
+// reads one or the other.
+func replaceFile(path, text string, mode os.FileMode) error {
+	if err := os.WriteFile(path+".new", []byte(text), mode); err != nil {
 		return err
 	}
 	return os.Rename(path+".new", path)
