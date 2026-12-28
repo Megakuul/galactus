@@ -29,8 +29,9 @@ and why something is as it is to `DECISIONS.md`.
   limit on Codex. Automatic ideas start fewer sessions at once on a small plan. Not yet
   seen with a model of a real account at 100 %.
 - **Commits of projects with visible AI traces name Galactus** as co-author, not the agent
-  (D187), once the address of its GitHub account is entered in Settings > Integrations. Not
-  yet seen on GitHub, nor run in the real sandbox: no machine at hand could make one.
+  (D187). The owner entered the address of its GitHub account on 2026-12-28, and the server
+  runs this version; the hook's script works in the real sandbox. Not yet seen: a session of
+  a visible project there, and its commit on GitHub.
 - **Rules for all projects** are written in the console (Settings > Rules, D184), where a
   repository with more of them can be chosen too. Not yet used by a real session.
 - **Programs are operated live on Linux only**, by the owner's choice (D186). On macOS and

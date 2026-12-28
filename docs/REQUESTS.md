@@ -954,5 +954,5 @@ credits and is named first.
 
 **Audit:** [b] A git hook in every session of a visible project (D187). [b] The address
 in the settings, with what to do on GitHub. [b] The switch is gone; its line stands in while no
-address is set. Tested on the whole stack with a fake agent and GitHub. [ ] Not seen: a
-commit on the real GitHub, which needs the address entered.
+address is set. Tested on the whole stack with a fake agent and GitHub. The owner entered
+the address on 2026-12-28. [ ] Not seen: a commit of a visible project on the real GitHub.
