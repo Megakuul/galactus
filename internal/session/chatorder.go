@@ -97,8 +97,7 @@ func parseOrder(attrs, text string) ideaOrder {
 // ideaKeeper is what *inbox.Inbox has beyond core.Inbox.
 type ideaKeeper interface {
 	EditIdea(ctx context.Context, ideaID, userID, text string, files []core.Attachment) (core.Idea, error)
-	RemoveIdea(ctx context.Context, ideaID string) error
-	OrderIdeas(ctx context.Context, after map[string][]string) map[string]error
+	ArrangeIdeas(ctx context.Context, after map[string][]string, remove []string) map[string]error
 	FinishIdea(ctx context.Context, ideaID string, done bool) error
 	Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error)
 }
@@ -189,8 +188,26 @@ func (m *Manager) fileIdeas(ctx context.Context, projectID, user string, orders 
 		}
 	}
 	do(false, f.add)
-	f.order(ctx, orders)
+	f.arrange(ctx, orders)
 	do(true, f.change)
+	// Last: whether an idea may start depends on all the rest.
+	for _, o := range orders {
+		if o.Start == "" || f.arranged[o.ID] != nil || o.Remove {
+			continue
+		}
+		i, err := m.deps.Inbox.GetIdea(ctx, o.ID)
+		if f.have[o.ID].ID == "" || err != nil || !f.start(ctx, i, o.Start == "anyway") {
+			continue // said by start, or by what came before
+		}
+		k := slices.IndexFunc(did, func(d core.ChatIdea) bool { return d.ID == o.ID })
+		if k < 0 {
+			did, k = append(did, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority, Change: o.Change}), len(did)
+		}
+		if did[k].Note != "" {
+			did[k].Note += ", "
+		}
+		did[k].Note += "session started"
+	}
 	if len(f.problems) > 0 {
 		m.log.Warn("session: a project chat could not do everything with the ideas", "project", projectID, "problems", f.problems)
 	}
@@ -201,21 +218,27 @@ type ideaFiler struct {
 	m               *Manager
 	projectID, user string
 	have            map[string]core.Idea // by ID
-	unordered       map[string]error     // why an idea does not wait for what it should
+	arranged        map[string]error     // why one was not removed or put in order
 	problems        []string
 }
 
-// order sets what the ideas that exist wait for, all at once: the answer
-// describes the order it wants, not the way there.
-func (f *ideaFiler) order(ctx context.Context, orders []ideaOrder) {
+// arrange sets what the ideas that exist wait for and removes others, all at
+// once: the answer describes what it wants, not the way there.
+func (f *ideaFiler) arrange(ctx context.Context, orders []ideaOrder) {
 	after := map[string][]string{}
+	var remove []string
 	for _, o := range orders {
-		if _, ok := f.have[o.ID]; ok && o.Change && o.Ordered && !o.Remove {
+		if _, ok := f.have[o.ID]; !ok || !o.Change {
+			continue
+		}
+		if o.Remove {
+			remove = append(remove, o.ID)
+		} else if o.Ordered {
 			after[o.ID] = o.After
 		}
 	}
-	if keeper, ok := f.m.deps.Inbox.(ideaKeeper); ok && len(after) > 0 {
-		f.unordered = keeper.OrderIdeas(ctx, after)
+	if keeper, ok := f.m.deps.Inbox.(ideaKeeper); ok && len(after)+len(remove) > 0 {
+		f.arranged = keeper.ArrangeIdeas(ctx, after, remove)
 	}
 }
 
@@ -264,9 +287,6 @@ func (f *ideaFiler) add(ctx context.Context, o ideaOrder) (core.ChatIdea, bool) 
 	}
 	if i.Hold {
 		notes = append(notes, "kept for later")
-	}
-	if o.Start != "" && f.start(ctx, i, o.Start == "anyway") {
-		notes = append(notes, "session started")
 	}
 	return core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority, Note: strings.Join(notes, ", ")}, true
 }
@@ -318,8 +338,7 @@ func (f *ideaFiler) change(ctx context.Context, o ideaOrder) (core.ChatIdea, boo
 		return core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority, Change: true, Note: strings.Join(notes, ", ")}, len(notes) > 0
 	}
 	if o.Remove {
-		if try("it could not be removed", "removed", keeper.RemoveIdea(ctx, i.ID)) {
-			delete(f.have, i.ID)
+		if try("it could not be removed", "removed", f.arranged[i.ID]) {
 			if f.m.deps.IdeaFiles != nil {
 				if err := f.m.deps.IdeaFiles.DropIdea(i.ID); err != nil {
 					f.m.log.Warn("session: the files of a removed idea could not be deleted", "idea", i.ID, "err", err)
@@ -339,11 +358,10 @@ func (f *ideaFiler) change(ctx context.Context, o ideaOrder) (core.ChatIdea, boo
 		}
 		try("its priority could not be set", name+" priority", f.m.deps.Inbox.PrioritizeIdea(ctx, i.ID, p))
 	}
-	if o.Ordered && !try("what it waits for stays as it was", f.waits(o.After), f.unordered[i.ID]) {
+	if o.Ordered && !try("what it waits for stays as it was", f.waits(o.After), f.arranged[i.ID]) {
 		// It must not start before what it was to wait for.
 		if o.Keep != nil && !*o.Keep || o.Start != "" {
 			f.problem(i, "so it was not started or let go either")
-			o.Start = ""
 			if o.Keep != nil && !*o.Keep {
 				o.Keep = nil
 			}
@@ -369,11 +387,6 @@ func (f *ideaFiler) change(ctx context.Context, o ideaOrder) (core.ChatIdea, boo
 			err = f.m.deps.Inbox.MoveIdea(ctx, i.ID, to.ID)
 		}
 		try("it could not be moved", "moved to "+to.Name, err)
-	}
-	if o.Start != "" {
-		if now, err := f.m.deps.Inbox.GetIdea(ctx, i.ID); try("it could not be started", "", err) && f.start(ctx, now, o.Start == "anyway") {
-			notes = append(notes, "session started")
-		}
 	}
 	return result()
 }

@@ -223,22 +223,29 @@ func reach(id string, next func(string) []string) map[string]bool {
 // OrderIdea sets which ideas have to be done before this one, which must not
 // have been started.
 func (b *Inbox) OrderIdea(ctx context.Context, ideaID string, after []string) (core.Idea, error) {
-	if err := b.OrderIdeas(ctx, map[string][]string{ideaID: after})[ideaID]; err != nil {
+	if err := b.ArrangeIdeas(ctx, map[string][]string{ideaID: after}, nil)[ideaID]; err != nil {
 		return core.Idea{}, err
 	}
 	return b.store.GetIdea(ctx, ideaID)
 }
 
-// OrderIdeas sets for several ideas at once which have to be done before
-// them, and returns why it did not, by ID. Only the result counts, so two
-// ideas can change places. Those that wait for each other, before or after,
-// are changed together or not at all: half of a new order would let ideas
-// start that waited until then.
-func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[string]error {
+// ArrangeIdeas sets for several ideas at once which have to be done before
+// them, and removes others, none of which must have been started. It returns
+// why it did not, by ID. Only the result counts, so two ideas can change
+// places. Those that wait for each other, before or after, are changed
+// together or not at all: half of a new order would let ideas start that
+// waited until then.
+func (b *Inbox) ArrangeIdeas(ctx context.Context, after map[string][]string, remove []string) map[string]error {
 	b.ideaMu.Lock()
 	defer b.ideaMu.Unlock()
 	refused := map[string]error{}
 	ids := slices.Sorted(maps.Keys(after))
+	for _, id := range remove {
+		if _, ok := after[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	gone := func(id string) bool { return slices.Contains(remove, id) }
 	all, err := b.store.ListIdeas(ctx, "", false)
 	if err != nil {
 		for _, id := range ids {
@@ -252,6 +259,13 @@ func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[s
 	}
 	want := map[string][]string{} // what changes
 	for _, id := range ids {
+		if gone(id) {
+			want[id] = nil
+			if _, err := b.waiting(ctx, id); err != nil {
+				refused[id] = err
+			}
+			continue
+		}
 		if i, ok := was[id]; ok && slices.Equal(i.After, after[id]) {
 			continue
 		}
@@ -261,7 +275,7 @@ func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[s
 		if err == nil {
 			var checked []string
 			if checked, err = b.checkAfter(ctx, idea, after[id]); err == nil {
-				want[id] = checked
+				want[id] = slices.DeleteFunc(checked, gone)
 			}
 		}
 		if err != nil {
@@ -272,7 +286,7 @@ func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[s
 		if a, ok := want[id]; ok {
 			return a
 		}
-		return was[id].After
+		return slices.DeleteFunc(slices.Clone(was[id].After), gone)
 	}
 	for _, id := range ids {
 		if refused[id] != nil {
@@ -305,9 +319,24 @@ func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[s
 		}
 	}
 	// Those that wait come first: in between, nothing may look free to start.
-	slices.SortStableFunc(ids, func(x, y string) int { return min(len(want[y]), 1) - min(len(want[x]), 1) })
+	last := func(id string) int {
+		switch {
+		case gone(id):
+			return 2
+		case len(want[id]) == 0:
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(ids, func(x, y string) int { return last(x) - last(y) })
 	for _, id := range ids {
 		if _, ok := want[id]; !ok || refused[id] != nil {
+			continue
+		}
+		if gone(id) {
+			if err := b.remove(ctx, id); err != nil {
+				refused[id] = err
+			}
 			continue
 		}
 		idea := was[id]

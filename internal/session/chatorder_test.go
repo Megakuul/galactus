@@ -182,6 +182,20 @@ func TestChatReorders(t *testing.T) {
 	// What cannot be put in order is not let go either.
 	did, problem = h.orders(ctx, "<idea id=\"a\" after=\"nope\">\n</idea>\n<idea id=\"b\" after=\"\" hold=\"no\" start=\"yes\">\n</idea>")
 	check(did, 0, problem, "not started or let go", nil, []string{"a"})
+	// One between them goes in the same answer.
+	_ = db.PutIdea(ctx, core.Idea{ID: "c", ProjectID: "p1", Text: "C", After: []string{"b"}})
+	did, problem = h.orders(ctx, "<idea id=\"a\" after=\"c\">\n</idea>\n<idea id=\"b\" remove=\"yes\">\n</idea>")
+	a, _ := db.GetIdea(ctx, "a")
+	c, _ := db.GetIdea(ctx, "c")
+	if _, err := db.GetIdea(ctx, "b"); err == nil || len(did) != 2 || problem != "" || !slices.Equal(a.After, []string{"c"}) || len(c.After) != 0 {
+		t.Errorf("%+v %q %+v %+v", did, problem, a, c)
+	}
+	// Started with what the rest of the answer makes possible.
+	_ = db.PutIdea(ctx, core.Idea{ID: "c", ProjectID: "p1", Text: "C", SessionID: "s"})
+	did, problem = h.orders(ctx, "<idea id=\"a\" start=\"yes\">\n</idea>\n<idea id=\"c\" done=\"yes\">\n</idea>")
+	if len(did) != 2 || problem != "" || did[1].Note != "session started" {
+		t.Errorf("%+v %q", did, problem)
+	}
 }
 
 // The agent is told every idea with its ID, and can read all of its text.

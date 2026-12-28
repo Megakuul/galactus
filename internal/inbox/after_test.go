@@ -118,7 +118,7 @@ func TestIdeasThatWait(t *testing.T) {
 }
 
 // Only the result of a new order counts, and half of one is none.
-func TestOrderIdeas(t *testing.T) {
+func TestArrangeIdeas(t *testing.T) {
 	ctx := context.Background()
 	// Before: c waits for b, b for a; y for x.
 	before := map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}, "x": nil, "y": {"x"}, "run": nil}
@@ -126,14 +126,18 @@ func TestOrderIdeas(t *testing.T) {
 		order   map[string][]string
 		want    map[string][]string // what differs from before
 		refused []string
+		remove  []string
 	}{
-		"swapped":                     {map[string][]string{"a": {"b"}, "b": nil}, map[string][]string{"a": {"b"}, "b": nil}, nil},
-		"reversed":                    {map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, nil},
-		"a circle, and one let go":    {map[string][]string{"a": {"c"}, "b": {"a"}, "c": {"b"}, "y": nil}, map[string][]string{"y": nil}, []string{"a"}},
-		"a circle over one not named": {map[string][]string{"a": {"c"}, "c": {"b", "x"}}, nil, []string{"a", "c"}},
-		"half is wrong":               {map[string][]string{"a": {"b", "nope"}, "b": nil}, nil, []string{"a", "b"}},
-		"half was started":            {map[string][]string{"run": {"b"}, "b": nil, "y": {"a"}}, map[string][]string{"y": {"a"}}, []string{"b", "run"}},
-		"as it is":                    {map[string][]string{"b": {"a"}, "run": nil}, nil, nil},
+		"swapped":                     {map[string][]string{"a": {"b"}, "b": nil}, map[string][]string{"a": {"b"}, "b": nil}, nil, nil},
+		"reversed":                    {map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, nil, nil},
+		"a circle, and one let go":    {map[string][]string{"a": {"c"}, "b": {"a"}, "c": {"b"}, "y": nil}, map[string][]string{"y": nil}, []string{"a"}, nil},
+		"a circle over one not named": {map[string][]string{"a": {"c"}, "c": {"b", "x"}}, nil, []string{"a", "c"}, nil},
+		"half is wrong":               {map[string][]string{"a": {"b", "nope"}, "b": nil}, nil, []string{"a", "b"}, nil},
+		"half was started":            {map[string][]string{"run": {"b"}, "b": nil, "y": {"a"}}, map[string][]string{"y": {"a"}}, []string{"b", "run"}, nil},
+		"as it is":                    {map[string][]string{"b": {"a"}, "run": nil}, nil, nil, nil},
+		"one between is removed":      {map[string][]string{"a": {"c"}}, map[string][]string{"a": {"c"}, "c": nil}, nil, []string{"b"}},
+		"removed with a wrong order":  {map[string][]string{"a": {"nope"}}, nil, []string{"a", "b"}, []string{"b"}},
+		"one that was started stays":  {map[string][]string{"x": {"a"}}, map[string][]string{"x": {"a"}}, []string{"run"}, []string{"run"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ib, st, _ := newInbox()
@@ -146,7 +150,7 @@ func TestOrderIdeas(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			refused := ib.OrderIdeas(ctx, tc.order)
+			refused := ib.ArrangeIdeas(ctx, tc.order, tc.remove)
 			if got := slices.Sorted(maps.Keys(refused)); !slices.Equal(got, tc.refused) {
 				t.Errorf("refused %v", refused)
 			}
@@ -154,7 +158,10 @@ func TestOrderIdeas(t *testing.T) {
 				if w, ok := tc.want[id]; ok {
 					want = w
 				}
-				if i, _ := ib.GetIdea(ctx, id); !slices.Equal(i.After, want) {
+				i, err := ib.GetIdea(ctx, id)
+				if removed := slices.Contains(tc.remove, id) && !slices.Contains(tc.refused, id); removed != errors.Is(err, core.ErrNotFound) {
+					t.Errorf("%s: removed %v, %v", id, removed, err)
+				} else if !removed && !slices.Equal(i.After, want) {
 					t.Errorf("%s waits for %v, want %v", id, i.After, want)
 				}
 			}

@@ -397,6 +397,11 @@ func (b *Inbox) RemoveIdea(ctx context.Context, ideaID string) error {
 	if _, err := b.waiting(ctx, ideaID); err != nil {
 		return err
 	}
+	return b.remove(ctx, ideaID)
+}
+
+// remove deletes an idea for good. Call it with ideaMu held.
+func (b *Inbox) remove(ctx context.Context, ideaID string) error {
 	if err := b.store.DeleteIdea(ctx, ideaID); err != nil {
 		return err
 	}
