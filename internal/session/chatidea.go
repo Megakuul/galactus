@@ -56,7 +56,7 @@ To change an idea that exists, name its ID from the state, and give only what ch
 
 These go into the opening tag, for new and existing ideas alike:
 - priority="high", "normal" or "low": when the user says that it is urgent or can wait.
-- after="ID, ID": the ideas that have to be done first. It starts by itself only when all of them are delivered or marked as done. The list replaces the one it had; after="" removes it. When several new ideas build on each other, give the earlier one a name with ref="a" and write after="a" in the later one. Set this when the user says that something comes first or needs something else; when you only suspect it, say so and offer it.
+- after="ID, ID": the ideas that have to be done first. It starts by itself only when all of them are delivered or marked as done. The list replaces the one it had; after="" removes it. To rearrange several ideas, write one block for each whose list changes: together they describe the new order, and they take effect together. When several new ideas build on each other, give the earlier one a name with ref="a" and write after="a" in the later one. Set this when the user says that something comes first or needs something else; when you only suspect it, say so and offer it.
 - file="NAME": a file the user attached in this chat that belongs to the work, such as a 3D model or a sketch to build in, one for each, with the name at the end of its path. The session has only the files that are named.
 - hold="yes" keeps it for later, so that it does not start by itself; hold="no" lets it.
 - start="yes" starts a session for it now. It is refused while ideas it waits for are not done; start="anyway" only if the user wants it all the same.

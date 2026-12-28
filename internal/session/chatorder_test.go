@@ -164,6 +164,26 @@ func TestChatStartsIdeas(t *testing.T) {
 	}
 }
 
+// An answer says what order it wants, whichever idea it names first.
+func TestChatReorders(t *testing.T) {
+	h, db := orderHarness(t, core.Idea{ID: "a", ProjectID: "p1", Text: "A"}, core.Idea{ID: "b", ProjectID: "p1", Text: "B", After: []string{"a"}, Hold: true})
+	check := func(did []core.ChatIdea, n int, problem, want string, a, b []string) {
+		t.Helper()
+		x, _ := db.GetIdea(ctx, "a")
+		y, _ := db.GetIdea(ctx, "b")
+		if len(did) != n || !strings.Contains(problem, want) || want == "" && problem != "" || !slices.Equal(x.After, a) || !slices.Equal(y.After, b) || !y.Hold {
+			t.Errorf("%+v %q %v %v", did, problem, x.After, y)
+		}
+	}
+	did, problem := h.orders(ctx, "<idea id=\"a\" after=\"b\">\n</idea>\n<idea id=\"b\" after=\"\">\n</idea>")
+	check(did, 2, problem, "", []string{"b"}, nil)
+	did, problem = h.orders(ctx, "<idea id=\"b\" after=\"a\">\n</idea>\n<idea id=\"a\" after=\"\">\n</idea>")
+	check(did, 2, problem, "", nil, []string{"a"})
+	// What cannot be put in order is not let go either.
+	did, problem = h.orders(ctx, "<idea id=\"a\" after=\"nope\">\n</idea>\n<idea id=\"b\" after=\"\" hold=\"no\" start=\"yes\">\n</idea>")
+	check(did, 0, problem, "not started or let go", nil, []string{"a"})
+}
+
 // The agent is told every idea with its ID, and can read all of its text.
 func TestChatKnowsIdeas(t *testing.T) {
 	long := strings.Repeat("word ", 200) + "end"

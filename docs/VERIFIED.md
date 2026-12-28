@@ -2048,7 +2048,7 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 
 ## Ideas that wait for others, and Ask managing ideas (D188)
 
-- `internal/inbox/after_test.go`: circles, unknown ideas and those of other projects are refused;
+- `internal/inbox/after_test.go`: a new order of several ideas is set whole or not at all; circles, unknown ideas and those of other projects are refused;
   what counts as done, through handoffs, stopped sessions, waiting messages and merged pull requests.
 - `internal/autoidea`: the order of starts, the priority taken over from ideas that wait, a
   prerequisite that is taken back while a start is prepared.

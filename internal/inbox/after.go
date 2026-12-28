@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -174,9 +175,9 @@ func (b *Inbox) Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error) 
 	return out, nil
 }
 
-// checkAfter returns ids without repetitions if idea may wait for them: each
-// is an idea of the same project, or one it waits for already, and none waits
-// for idea itself. Call it with ideaMu held.
+// checkAfter returns ids without repetitions if each is an idea of the same
+// project as idea, or one it waits for already. Circles are for circle to
+// find. Call it with ideaMu held.
 func (b *Inbox) checkAfter(ctx context.Context, idea core.Idea, ids []string) ([]string, error) {
 	var out []string
 	for _, id := range ids {
@@ -201,48 +202,123 @@ func (b *Inbox) checkAfter(ctx context.Context, idea core.Idea, ids []string) ([
 		if first.ProjectID != idea.ProjectID && !slices.Contains(idea.After, id) {
 			return nil, fmt.Errorf("%w: an idea can only wait for others of its project", core.ErrInvalid)
 		}
-		// All that first waits for, however far away.
-		for line, k := []core.Idea{first}, 0; k < len(line); k++ {
-			for _, next := range line[k].After {
-				if next == idea.ID {
-					return nil, fmt.Errorf("%w: “%s” waits for this idea already, so neither would ever start", core.ErrInvalid, first.Title())
-				}
-				if slices.ContainsFunc(line, func(i core.Idea) bool { return i.ID == next }) {
-					continue
-				}
-				if i, err := b.store.GetIdea(ctx, next); err == nil {
-					line = append(line, i)
-				} else if !errors.Is(err, core.ErrNotFound) {
-					return nil, err
-				}
+	}
+	return out, nil
+}
+
+// reach returns all that id leads to by next, however far away.
+func reach(id string, next func(string) []string) map[string]bool {
+	seen := map[string]bool{}
+	for line := []string{id}; len(line) > 0; line = line[1:] {
+		for _, n := range next(line[0]) {
+			if !seen[n] {
+				seen[n] = true
+				line = append(line, n)
 			}
 		}
 	}
-	return out, nil
+	return seen
 }
 
 // OrderIdea sets which ideas have to be done before this one, which must not
 // have been started.
 func (b *Inbox) OrderIdea(ctx context.Context, ideaID string, after []string) (core.Idea, error) {
+	if err := b.OrderIdeas(ctx, map[string][]string{ideaID: after})[ideaID]; err != nil {
+		return core.Idea{}, err
+	}
+	return b.store.GetIdea(ctx, ideaID)
+}
+
+// OrderIdeas sets for several ideas at once which have to be done before
+// them, and returns why it did not, by ID. Only the result counts, so two
+// ideas can change places. Those that wait for each other, before or after,
+// are changed together or not at all: half of a new order would let ideas
+// start that waited until then.
+func (b *Inbox) OrderIdeas(ctx context.Context, after map[string][]string) map[string]error {
 	b.ideaMu.Lock()
 	defer b.ideaMu.Unlock()
-	idea, err := b.waiting(ctx, ideaID)
+	refused := map[string]error{}
+	ids := slices.Sorted(maps.Keys(after))
+	all, err := b.store.ListIdeas(ctx, "", false)
 	if err != nil {
-		return core.Idea{}, err
+		for _, id := range ids {
+			refused[id] = err
+		}
+		return refused
 	}
-	ids, err := b.checkAfter(ctx, idea, after)
-	if err != nil {
-		return core.Idea{}, err
+	was := map[string]core.Idea{}
+	for _, i := range all {
+		was[i.ID] = i
 	}
-	if slices.Equal(ids, idea.After) {
-		return idea, nil
+	want := map[string][]string{} // what changes
+	for _, id := range ids {
+		if i, ok := was[id]; ok && slices.Equal(i.After, after[id]) {
+			continue
+		}
+		// Refused or not: what was asked for tells what belongs together.
+		want[id] = after[id]
+		idea, err := b.waiting(ctx, id)
+		if err == nil {
+			var checked []string
+			if checked, err = b.checkAfter(ctx, idea, after[id]); err == nil {
+				want[id] = checked
+			}
+		}
+		if err != nil {
+			refused[id] = err
+		}
 	}
-	idea.After = ids
-	if err := b.store.PutIdea(ctx, idea); err != nil {
-		return core.Idea{}, fmt.Errorf("store idea: %w", err)
+	now := func(id string) []string {
+		if a, ok := want[id]; ok {
+			return a
+		}
+		return was[id].After
 	}
-	b.bus.Publish(core.TopicIdea, idea)
-	return idea, nil
+	for _, id := range ids {
+		if refused[id] != nil {
+			continue
+		}
+		for _, first := range want[id] {
+			if reach(first, now)[id] {
+				refused[id] = fmt.Errorf("%w: “%s” waits for this idea already, so neither would ever start", core.ErrInvalid, was[first].Title())
+				break
+			}
+		}
+	}
+	near := map[string]map[string]bool{}
+	for id := range want {
+		near[id] = reach(id, func(x string) []string { return slices.Concat(was[x].After, now(x)) })
+	}
+	for more := true; more; {
+		more = false
+		for _, id := range ids {
+			if _, ok := want[id]; !ok || refused[id] != nil {
+				continue
+			}
+			for _, other := range ids {
+				if refused[other] != nil && (near[id][other] || near[other][id]) {
+					refused[id] = fmt.Errorf("%w: it belongs to the new order of “%s”, which could not be set", core.ErrInvalid, was[other].Title())
+					more = true
+					break
+				}
+			}
+		}
+	}
+	// Those that wait come first: in between, nothing may look free to start.
+	slices.SortStableFunc(ids, func(x, y string) int { return min(len(want[y]), 1) - min(len(want[x]), 1) })
+	for _, id := range ids {
+		if _, ok := want[id]; !ok || refused[id] != nil {
+			continue
+		}
+		idea := was[id]
+		idea.After = want[id]
+		if err := b.store.PutIdea(ctx, idea); err != nil {
+			refused[id] = fmt.Errorf("store idea: %w", err)
+			continue
+		}
+		b.bus.Publish(core.TopicIdea, idea)
+	}
+	return refused
 }
 
 // forget takes a removed idea out of what others wait for. Call it with

@@ -3,6 +3,7 @@ package inbox
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -113,6 +114,51 @@ func TestIdeasThatWait(t *testing.T) {
 	}
 	if i, _ := ib.GetIdea(ctx, c.ID); len(i.After) != 0 {
 		t.Errorf("waits for a removed idea: %v", i.After)
+	}
+}
+
+// Only the result of a new order counts, and half of one is none.
+func TestOrderIdeas(t *testing.T) {
+	ctx := context.Background()
+	// Before: c waits for b, b for a; y for x.
+	before := map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}, "x": nil, "y": {"x"}, "run": nil}
+	for name, tc := range map[string]struct {
+		order   map[string][]string
+		want    map[string][]string // what differs from before
+		refused []string
+	}{
+		"swapped":                     {map[string][]string{"a": {"b"}, "b": nil}, map[string][]string{"a": {"b"}, "b": nil}, nil},
+		"reversed":                    {map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, map[string][]string{"a": {"b"}, "b": {"c"}, "c": nil}, nil},
+		"a circle, and one let go":    {map[string][]string{"a": {"c"}, "b": {"a"}, "c": {"b"}, "y": nil}, map[string][]string{"y": nil}, []string{"a"}},
+		"a circle over one not named": {map[string][]string{"a": {"c"}, "c": {"b", "x"}}, nil, []string{"a", "c"}},
+		"half is wrong":               {map[string][]string{"a": {"b", "nope"}, "b": nil}, nil, []string{"a", "b"}},
+		"half was started":            {map[string][]string{"run": {"b"}, "b": nil, "y": {"a"}}, map[string][]string{"y": {"a"}}, []string{"b", "run"}},
+		"as it is":                    {map[string][]string{"b": {"a"}, "run": nil}, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ib, st, _ := newInbox()
+			for id, after := range before {
+				i := core.Idea{ID: id, ProjectID: "p1", Text: id, After: after}
+				if id == "run" {
+					i.SessionID = "s"
+				}
+				if err := st.PutIdea(ctx, i); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refused := ib.OrderIdeas(ctx, tc.order)
+			if got := slices.Sorted(maps.Keys(refused)); !slices.Equal(got, tc.refused) {
+				t.Errorf("refused %v", refused)
+			}
+			for id, want := range before {
+				if w, ok := tc.want[id]; ok {
+					want = w
+				}
+				if i, _ := ib.GetIdea(ctx, id); !slices.Equal(i.After, want) {
+					t.Errorf("%s waits for %v, want %v", id, i.After, want)
+				}
+			}
+		})
 	}
 }
 

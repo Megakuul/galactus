@@ -548,7 +548,8 @@ What it does when you tell it to is look after the project's ideas:
   two, and the second waits for the first.
 - "Make the export wait for the import, set it to high and attach this sketch"
   changes one that is there: its text, its files, its priority, what it waits for,
-  and whether it is kept for later.
+  and whether it is kept for later. "Swap those two" works too: a new order is set as a
+  whole, or left as it was if a part of it is not possible.
 - It can also mark an idea as done, move it to another project, start it or
   remove it.
 

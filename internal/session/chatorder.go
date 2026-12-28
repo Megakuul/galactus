@@ -98,7 +98,7 @@ func parseOrder(attrs, text string) ideaOrder {
 type ideaKeeper interface {
 	EditIdea(ctx context.Context, ideaID, userID, text string, files []core.Attachment) (core.Idea, error)
 	RemoveIdea(ctx context.Context, ideaID string) error
-	OrderIdea(ctx context.Context, ideaID string, after []string) (core.Idea, error)
+	OrderIdeas(ctx context.Context, after map[string][]string) map[string]error
 	FinishIdea(ctx context.Context, ideaID string, done bool) error
 	Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error)
 }
@@ -151,7 +151,9 @@ func (c *chatRun) planIdeas(ctx context.Context) (orders []ideaOrder, problem st
 			fresh[k].After = slices.DeleteFunc(fresh[k].After, func(id string) bool {
 				return slices.ContainsFunc(fresh, func(f ideaOrder) bool { return f.ID == id })
 			})
-			problems = append(problems, fmt.Sprintf("The new ideas wait for each other, so none would ever start. “%s” was written down without that.", fresh[k].Title()))
+			problems = append(problems, fmt.Sprintf("The new ideas wait for each other, so none would ever start. “%s” was written down without that and is kept for later.", fresh[k].Title()))
+			keep := true
+			fresh[k].Keep = &keep
 		}
 		orders = append(orders, fresh[k])
 		fresh = slices.Delete(fresh, k, k+1)
@@ -176,15 +178,19 @@ func (m *Manager) fileIdeas(ctx context.Context, projectID, user string, orders 
 	for _, i := range there {
 		f.have[i.ID] = i
 	}
-	for _, o := range orders {
-		do := f.add
-		if o.Change {
-			do = f.change
-		}
-		if idea, ok := do(ctx, o); ok {
-			did = append(did, idea)
+	do := func(change bool, what func(context.Context, ideaOrder) (core.ChatIdea, bool)) {
+		for _, o := range orders {
+			if o.Change != change {
+				continue
+			}
+			if idea, ok := what(ctx, o); ok {
+				did = append(did, idea)
+			}
 		}
 	}
+	do(false, f.add)
+	f.order(ctx, orders)
+	do(true, f.change)
 	if len(f.problems) > 0 {
 		m.log.Warn("session: a project chat could not do everything with the ideas", "project", projectID, "problems", f.problems)
 	}
@@ -195,7 +201,22 @@ type ideaFiler struct {
 	m               *Manager
 	projectID, user string
 	have            map[string]core.Idea // by ID
+	unordered       map[string]error     // why an idea does not wait for what it should
 	problems        []string
+}
+
+// order sets what the ideas that exist wait for, all at once: the answer
+// describes the order it wants, not the way there.
+func (f *ideaFiler) order(ctx context.Context, orders []ideaOrder) {
+	after := map[string][]string{}
+	for _, o := range orders {
+		if _, ok := f.have[o.ID]; ok && o.Change && o.Ordered && !o.Remove {
+			after[o.ID] = o.After
+		}
+	}
+	if keeper, ok := f.m.deps.Inbox.(ideaKeeper); ok && len(after) > 0 {
+		f.unordered = keeper.OrderIdeas(ctx, after)
+	}
 }
 
 func (f *ideaFiler) problem(i core.Idea, format string, args ...any) {
@@ -318,9 +339,15 @@ func (f *ideaFiler) change(ctx context.Context, o ideaOrder) (core.ChatIdea, boo
 		}
 		try("its priority could not be set", name+" priority", f.m.deps.Inbox.PrioritizeIdea(ctx, i.ID, p))
 	}
-	if o.Ordered {
-		_, err := keeper.OrderIdea(ctx, i.ID, o.After)
-		try("what it waits for could not be set", f.waits(o.After), err)
+	if o.Ordered && !try("what it waits for stays as it was", f.waits(o.After), f.unordered[i.ID]) {
+		// It must not start before what it was to wait for.
+		if o.Keep != nil && !*o.Keep || o.Start != "" {
+			f.problem(i, "so it was not started or let go either")
+			o.Start = ""
+			if o.Keep != nil && !*o.Keep {
+				o.Keep = nil
+			}
+		}
 	}
 	if o.Keep != nil {
 		note := "may start by itself"
