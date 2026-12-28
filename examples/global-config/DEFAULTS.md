@@ -21,7 +21,7 @@ The language guides below give the exact commands per language.
 
 ## Before opening or updating a PR
 
-1. Format, lint, test with the language guide's commands, then `nix flake check -L` and `nix build`. Run anything slow on a node: `galactus run -- nix flake check -L`.
+1. Format, lint and run the tests the project's profile asks for (the Galactus rules say how much), then `nix build`. In a project in production also `galactus run -- nix flake check -L`, once on what you deliver.
 2. If the project targets several OSes (it has a `scoopfile.json` or says so): `galactus matrix --os linux,darwin,windows -- <test command>`. Name every OS that had no machine in the PR; do not drop it silently.
 3. Every behaviour change has a test. A bug fix starts with a test that fails without it.
 4. Anything CI runs must also run in `nix flake check`; CI only calls the flake.
