@@ -1448,6 +1448,7 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 		ProjectID string   `json:"project_id"`
 		Text      string   `json:"text"`
 		Files     []string `json:"files"`
+		After     []string `json:"after"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
@@ -1474,7 +1475,7 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	idea := core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID}
+	idea := core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID, After: in.After}
 	var err error
 	if len(files) > 0 {
 		// Before the idea is there: it may be started the moment it is.
@@ -1513,6 +1514,8 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		// down; absent means the idea's own text and files.
 		Prompt *string   `json:"prompt"`
 		Files  *[]string `json:"files"`
+		// Early starts it although ideas it waits for are not done.
+		Early bool `json:"early"`
 	}
 	if !readJSON(w, r, &in, true) {
 		return
@@ -1572,6 +1575,16 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	if o, ok := s.deps.Inbox.(ideaOrderer); ok && !in.Early && idea.SessionID == "" && len(idea.After) > 0 {
+		ahead, err := o.Ahead(r.Context())
+		if err == nil && len(ahead[idea.ID]) > 0 {
+			err = fmt.Errorf("%w: %s", core.ErrConflict, core.AheadReason(idea.ProjectID, ahead[idea.ID]))
+		}
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
 	prompt := idea.Text
 	if in.Prompt != nil && strings.TrimSpace(*in.Prompt) != "" {
 		prompt = *in.Prompt

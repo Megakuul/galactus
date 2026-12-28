@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,6 +20,12 @@ type ideaEditor interface {
 	EditingIdea(ctx context.Context, ideaID string, editing bool) error
 }
 
+// ideaOrderer likewise: ideas that wait for others.
+type ideaOrderer interface {
+	OrderIdea(ctx context.Context, ideaID string, after []string) (core.Idea, error)
+	Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error)
+}
+
 func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
 	ed, ok := s.deps.Inbox.(ideaEditor)
 	if !ok {
@@ -29,6 +36,8 @@ func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 		// All files the idea has from now on; absent leaves them alone.
 		Files *[]string `json:"files"`
+		// The ideas that have to be done first; absent leaves them alone.
+		After *[]string `json:"after"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
@@ -84,7 +93,17 @@ func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
 			files = append(files, added...)
 		}
 	}
-	idea, err = ed.EditIdea(r.Context(), id, currentUser(r).ID, in.Text, files)
+	if in.After != nil {
+		// First: it is what may be refused, and then nothing has changed.
+		if o, ok := s.deps.Inbox.(ideaOrderer); ok {
+			_, err = o.OrderIdea(r.Context(), id, *in.After)
+		} else {
+			err = fmt.Errorf("%w: ideas cannot wait for others here", core.ErrInvalid)
+		}
+	}
+	if err == nil {
+		idea, err = ed.EditIdea(r.Context(), id, currentUser(r).ID, in.Text, files)
+	}
 	if err != nil {
 		dropped = added
 	}

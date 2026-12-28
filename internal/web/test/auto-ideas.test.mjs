@@ -10,7 +10,7 @@ test('every state of an idea has a line', () => {
   const now = Date.parse('2026-12-22T12:00:00Z');
   const at = '2026-12-22T12:30:00Z';
   assert.equal(autoText(null), '');
-  for (const state of ['held', 'editing', 'unsorted', 'resting', 'capacity', 'queued', 'next', 'blocked']) {
+  for (const state of ['held', 'editing', 'after', 'unsorted', 'resting', 'capacity', 'queued', 'next', 'blocked']) {
     const text = autoText({ state, reason: 'a reason', at }, now);
     assert.ok(text && !/undefined|null/.test(text), `${state}: ${text}`);
   }
@@ -43,6 +43,8 @@ test('an editor knows whether anything was changed', () => {
   assert.equal(ideaChanged(idea, 'a', []), true);
   assert.equal(ideaChanged(idea, 'a', ['up1']), true);
   assert.equal(ideaChanged({ id: 'i2', text: 'a' }, 'a', []), false);
+  assert.equal(ideaChanged({ id: 'i2', text: 'a', after: ['x'] }, 'a', [], ['x']), false);
+  assert.equal(ideaChanged({ id: 'i2', text: 'a', after: ['x'] }, 'a', [], []), true);
 });
 
 test('a failed edit says what became of the idea', () => {

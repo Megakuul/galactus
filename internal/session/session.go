@@ -89,8 +89,13 @@ type Deps struct {
 	// DiskFull, when set, returns why nothing new may start for want of disk
 	// space, nil if it may.
 	DiskFull func(ctx context.Context) error
-	// IdeaFiles, when set, copies files to an idea that is about to be added.
-	IdeaFiles func(ideaID string, files []core.InFile) ([]core.Attachment, error)
+	// IdeaFiles, when set, keeps the files of ideas (*attach.Store).
+	IdeaFiles interface {
+		AddToIdea(ideaID string, files []core.InFile) ([]core.Attachment, error)
+		DropIdeaFiles(ideaID string, files []core.Attachment) error
+		DropIdea(ideaID string) error
+		ForIdea(idea core.Idea) (files []core.InFile, missing []string)
+	}
 	// Deploying, when set, reports whether a deployment one of the sessions
 	// started is under way.
 	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)

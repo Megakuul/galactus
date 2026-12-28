@@ -541,16 +541,27 @@ yet. Of changes that are not committed it sees the file names, and the edits as
 far as the session's transcript shows them. Everything is as it was when you
 asked. It changes nothing in the project, and no session notices.
 
-One thing it does when you tell it to: "write that down as an idea" adds an
-idea to the project, in words a session can work from, also several at once and
-with a priority if you name one. Each appears in a box under the answer that
-leads to the list, where it is marked "Ask" and is like any other idea: it can
-start by itself if that is switched on, and **Keep for later** holds it back. Ask adds
-none unasked, and cannot change or remove the ones that exist.
+What it does when you tell it to is look after the project's ideas:
+
+- "Write that down as an idea" adds one, in words a session can work from, also
+  several at once: "the login page, and then the profile page that needs it" makes
+  two, and the second waits for the first.
+- "Make the export wait for the import, set it to high and attach this sketch"
+  changes one that is there: its text, its files, its priority, what it waits for,
+  and whether it is kept for later.
+- It can also mark an idea as done, move it to another project, start it or
+  remove it.
+
+Each appears in a box under the answer that says what was done and leads to the
+list. What could not be done is said there too, with the reason; the rest is done all the
+same. A new idea is marked "Ask" and is like any other: it can start by itself if that is
+switched on. Ask does none of this unasked. It reaches only the ideas of the chat's
+project, and the text and files of an idea are fixed once a session was started from it,
+as for you.
 
 Paste or drop a screenshot or another file into the box, or use the paper
 clip, and the agent looks at it for the answer. The files stay with the chat
-until you forget it. An idea Ask writes down gets copies of those that belong to it,
+until you forget it. An idea Ask writes down or changes gets copies of those that belong to it,
 for example a 3D model that is to be built in.
 
 The chat is yours alone, one per project, and stays until you forget it with
@@ -1020,12 +1031,32 @@ first and is final. An idea from Discord is changed and removed in the console a
 well; a file sent with it goes along as long as its link stays in the text. Once an
 idea has a session, write to the session instead.
 
+### Ideas that wait for others
+
+An idea can wait for other ideas of its project: **Do first…** in the box for a new
+idea and in the editor lists them, or tell Ask. It then starts by itself only after all
+of those are done, which means that their work is on the default branch and their sessions
+are at rest, or that you pressed **Done**. Its session so finds everything it
+builds on. In a project with pull requests, that is when the pull request was merged;
+Galactus looks once a minute, and the idea is then marked **Shipped**.
+
+The list says what an idea waits for and how far that is. If a session ended without
+delivering, the ideas behind it keep waiting until you press **Start again** or
+**Done** there. An idea that others wait for goes as early as the most important
+of them. Two ideas cannot wait for each other, also not in a roundabout way; Galactus
+refuses it and says why. If you remove an idea, the others stop waiting for it.
+
+You can start a waiting idea by hand anyway: the console asks first. On Discord it
+is refused with the reason.
+
 An idea that is done leaves the project's **Ideas** tab; **Show fixed ideas** below
 the list brings it back until you leave the tab. It is done when its work is on
 the default branch and its session is at rest, with no question or message open,
-or when you press **Done**. If its sessions ended without delivering, it stays in
-the list as **Stopped, not finished**, with **Start again**. A pull request alone
-does not count, since Galactus does not see whether it was merged. The sessions of
+or when you press **Done**, or when its pull request was merged and another idea
+waits for it. If its sessions ended without delivering, it stays in
+the list as **Stopped, not finished**, with **Start again**. An open pull request
+does not count, and Galactus looks whether one was merged only when another idea waits for
+it. The sessions of
 a done idea are hidden too: they are under **Agents > Finished** and behind **Show
 finished sessions** in the project.
 
@@ -1038,6 +1069,7 @@ switch it on; ideas already written down are included then.
 Once a minute Galactus looks at the ideas that are in a project, oldest
 first within a priority, and starts one if
 
+- the ideas it waits for are done, and
 - it has rested long enough since you wrote it down (**Wait first**, one hour
   at first), and
 - an account of the project's agent has more left than **Keep free for you**
@@ -1061,8 +1093,8 @@ While such sessions work, more start beside them, one a minute, as long as
 Among ideas of the same priority, those go first in whose project none is
 being worked on. A session that joins others in its project is told which
 they are, to stay clear of their work and to take in what they shipped before
-it ships. Galactus does not judge whether two ideas depend on each other: use
-**Keep for later** for one that has to wait, or choose **One**.
+it ships. Galactus does not guess whether two ideas depend on each other: say so with
+**Do first…**, use **Keep for later** for one that has to wait for something else, or choose **One**.
 
 The session gets the idea with the instruction to check first that it still
 makes sense, then to build it and open a pull request, and to put decisions

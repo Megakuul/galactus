@@ -387,6 +387,8 @@ type fakeInbox struct {
 
 	mu    sync.Mutex
 	moved map[string]string
+	after []string // of i1
+	ahead map[string][]core.IdeaAhead
 }
 
 func (f *fakeInbox) Answer(_ context.Context, id, answer string) error {
@@ -401,7 +403,7 @@ func (f *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error
 }
 func (f *fakeInbox) Ideas(_ context.Context, projectID string, unassigned bool) ([]core.Idea, error) {
 	return []core.Idea{
-		{ID: "i1", ProjectID: "p1", Text: "build a thing\nwith details"},
+		{ID: "i1", ProjectID: "p1", Text: "build a thing\nwith details", After: f.after},
 		{ID: "i-taken", ProjectID: "p1", Text: "old", SessionID: "s0"},
 		{ID: "i-unsorted", Text: "loose"},
 	}, f.rec.call("Inbox.Ideas %s %v", projectID, unassigned)
@@ -417,6 +419,11 @@ func (f *fakeInbox) EditIdea(ctx context.Context, id, user, text string, files [
 	i.Text, i.Files, i.UserID = text, files, user
 	return i, errors.Join(err, f.rec.call("Inbox.EditIdea %s %q %v", id, text, files))
 }
+func (f *fakeInbox) OrderIdea(ctx context.Context, id string, after []string) (core.Idea, error) {
+	i, err := f.GetIdea(ctx, id)
+	return i, errors.Join(err, f.rec.call("Inbox.OrderIdea %s %v", id, after))
+}
+func (f *fakeInbox) Ahead(context.Context) (map[string][]core.IdeaAhead, error) { return f.ahead, nil }
 func (f *fakeInbox) RemoveIdea(_ context.Context, id string) error {
 	return f.rec.call("Inbox.RemoveIdea %s", id)
 }
@@ -534,6 +541,7 @@ type env struct {
 	store    *fakeStore
 	rec      *recorder
 	sessions *fakeSessions
+	inbox    *fakeInbox
 	deploys  *fakeDeployments
 	previews *fakePreviews
 	nodes    *fakeNodes
@@ -567,6 +575,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	e.deploys = newFakeDeployments(e.rec)
 	e.previews = &fakePreviews{rec: e.rec}
 	e.nodes = &fakeNodes{rec: e.rec}
+	e.inbox = &fakeInbox{rec: e.rec}
 
 	e.ts = httptest.NewUnstartedServer(nil)
 	_, port, _ := net.SplitHostPort(e.ts.Listener.Addr().String())
@@ -581,7 +590,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		Sessions:    &fakeSessionsPlus{e.sessions},
 		Accounts:    &fakeAccounts{rec: e.rec},
 		Nodes:       e.nodes,
-		Inbox:       &fakeInbox{rec: e.rec},
+		Inbox:       e.inbox,
 		Deployments: e.deploys,
 		Machines:    fakeMachines{rec: e.rec},
 		Clusters:    fakeClusters{rec: e.rec},

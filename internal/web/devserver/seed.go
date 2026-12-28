@@ -223,6 +223,7 @@ func (s *server) seed() {
 		{ID: "idea-cost", Text: "Show what each session cost (tokens and node hours) on the project page.", Source: "web", CreatedAt: ago(5 * h)},
 		{ID: "idea-rss", Text: "Tiny RSS reader that mails me a digest on Sunday morning.\n\nNo web UI at all, just a config file with feeds. Should run on titan.", Source: "web", CreatedAt: ago(2 * day)},
 		{ID: "idea-share", ProjectID: "orbit-notes", Text: "Share a single note read-only via a link that expires.", Source: "web", CreatedAt: ago(26 * h)},
+		{ID: "idea-comments", ProjectID: "orbit-notes", Text: "Comments on a shared note, without an account.", Source: "web", CreatedAt: ago(25 * h), After: []string{"idea-share", "idea-import"}},
 		{ID: "idea-restir", ProjectID: "pathtracer", Text: "try ReSTIR DI for the many-lights scene, the bistro render is still noisy after 4k spp", Source: "discord", CreatedAt: ago(3 * day)},
 		{ID: "idea-wol", ProjectID: "galactus", Text: "Wake-on-LAN for offline nodes: if a job only fits callisto, wake it instead of waiting.", Source: "web", CreatedAt: ago(4 * day)},
 		{ID: "idea-scaffold", ProjectID: "orbit-notes", Text: "A notes app I actually control. Go backend, plain TypeScript frontend, SQLite. Start with the scaffold and a CI build.", Source: "web", CreatedAt: ago(33*day + h), SessionID: "closed", Done: core.IdeaDonePast},

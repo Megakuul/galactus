@@ -956,3 +956,13 @@ credits and is named first.
 in the settings, with what to do on GitHub. [b] The switch is gone; its line stands in while no
 address is set. Tested on the whole stack with a fake agent and GitHub. The owner entered
 the address on 2026-12-28. [ ] Not seen: a commit of a visible project on the real GitHub.
+
+### Written down as an idea, started 2026-12-28 (ideas that depend on others)
+"Update the ideas so that A) the ask agents can do anything with them (change them, attach them / update dependencies etc). AND for ideas allow to create dependencies.. e.g. create ideas that are dependent on others so that others for sure get first"
+
+**Audit:** [b] Dependencies (D188): "Do first…" in the box and the editor, the list says what an
+idea waits for, automatic starts keep the order. [b] Ask adds, changes, attaches files, sets
+dependencies and priority, holds back, marks done, moves, starts and removes ideas. Tested on the
+whole stack with a fake agent, the console in a browser against the demo server. [ ] Not seen: a real
+model giving these orders, a merged pull request on the real GitHub letting the next idea go.
+[ ] Not possible: ideas of different projects waiting for each other, setting it on Discord.

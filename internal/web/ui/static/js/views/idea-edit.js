@@ -6,6 +6,8 @@ import * as data from '../core/data.js';
 import { button, iconButton, busy, toast, sheet, confirm, autoGrow, submitOnCtrlEnter } from '../ui/kit.js';
 import { attachments, dropZone, ideaFiles, settleFiles } from '../ui/attach.js';
 import { editFailed, ideaChanged } from '../lib/auto-ideas.js';
+import { waitingOn } from '../lib/after.js';
+import { afterPicker, waitsSig } from './idea-after.js';
 
 /** The server keeps an idea from starting by itself for 10 minutes after it last heard of the editor. */
 const STILL_OPEN_MS = 2 * 60_000;
@@ -18,13 +20,14 @@ export function ideaButtons(idea) {
 }
 
 /** What of an idea its row shows besides its place, for the keys of a list. */
-export const ideaSig = (idea) => JSON.stringify([idea.text, (idea.files || []).map((f) => f.name)]);
+export const ideaSig = (idea) => JSON.stringify([idea.text, (idea.files || []).map((f) => f.name), idea.after || [], waitsSig(idea)]);
 
 async function removeIdea(idea) {
   const files = (idea.files || []).length;
+  const behind = waitingOn(idea.id, data.ideas.value).length;
   const ok = await confirm({
     title: 'Remove this idea?', message: h('span', { class: 'idea-row-text clamp-3' }, idea.text),
-    detail: `It is deleted for good${files ? ', with what is attached to it' : ''}. No agent has started on it.`, confirmLabel: 'Remove', danger: true,
+    detail: `It is deleted for good${files ? ', with what is attached to it' : ''}. No agent has started on it.${behind ? ` ${behind === 1 ? 'One idea waits' : `${behind} ideas wait`} for it and will not any more.` : ''}`, confirmLabel: 'Remove', danger: true,
   });
   if (!ok) return;
   try {
@@ -67,7 +70,8 @@ function editor(idea, draft, onLeft) {
   const err = h('div');
   const save = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Save');
   const files = attachments({ small: true, onchange: () => ready() });
-  const changed = () => ideaChanged(idea, text.value, files.refs());
+  const after = afterPicker({ projectID: idea.project_id, ideaID: idea.id, ids: draft ? draft.after : idea.after, onchange: () => ready() });
+  const changed = () => ideaChanged(idea, text.value, files.refs(), after.ids());
   const ready = () => { save.disabled = !text.value.trim() || files.pending() || !changed(); };
   files.pasteFrom(text);
   files.put(draft ? draft.files : ideaFiles(idea));
@@ -89,18 +93,18 @@ function editor(idea, draft, onLeft) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', still);
       if (done) files.clear();
-      else onLeft(changed() ? { text: text.value, files: files.take() } : null);
+      else onLeft(changed() ? { text: text.value, files: files.take(), after: after.ids() } : null);
     },
   }, (close) => {
-    const form = h('form', { class: 'idea-form' }, text, files.el,
-      h('div', { class: 'idea-bar' }, files.button, files.input, h('span', { class: 'grow' }), button('Cancel', { kind: 'ghost', onclick: () => close() }), save), err);
+    const form = h('form', { class: 'idea-form' }, text, files.el, after.el,
+      h('div', { class: 'idea-bar' }, files.button, files.input, after.button, h('span', { class: 'grow' }), button('Cancel', { kind: 'ghost', onclick: () => close() }), save), err);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       if (save.disabled) return;
       busy(save, async () => {
         err.replaceChildren();
         try {
-          data.ideas.upsert(await api.ideas.edit(idea.id, text.value.trim(), files.refs()));
+          data.ideas.upsert(await api.ideas.edit(idea.id, text.value.trim(), files.refs(), after.ids()));
         } catch (e2) {
           if (e2.status === 409) await data.refresh('ideas').catch(() => {});
           failed(e2);

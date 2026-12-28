@@ -10,6 +10,7 @@
 //
 //	say:TEXT     reply with TEXT (underscores become spaces)
 //	idea:TEXT    write the idea TEXT down the way the project chat is told to
+//	order:ID;NAME=VALUE;...   change the idea ID that way
 //	write:PATH   create or change the file PATH in the working tree
 //	think        emit a reasoning item
 //	env          reply with GALACTUS_SOCKET, GALACTUS_SESSION and where
@@ -439,6 +440,18 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 				continue
 			}
 			s.text("On the list.\n\n" + tag + "\n" + strings.ReplaceAll(arg, "_", " ") + "\n</idea>\n")
+			said = true
+		case "order":
+			tag, attrs := ideaTag.FindString(prompt), strings.Split(arg, ";")
+			if tag == "" {
+				continue
+			}
+			tag = strings.TrimSuffix(tag, ">") + ` id="` + attrs[0] + `"`
+			for _, a := range attrs[1:] {
+				name, value, _ := strings.Cut(a, "=")
+				tag += " " + name + `="` + strings.ReplaceAll(value, "_", " ") + `"`
+			}
+			s.text("Changed.\n\n" + tag + ">\n</idea>\n")
 			said = true
 		case "think":
 			s.thinking("considering the request")

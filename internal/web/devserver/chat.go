@@ -120,9 +120,13 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 		a := &demoAnswer{stop: make(chan struct{}, 1)}
 		c.answer = a
 		text := s.chatAnswerL(p, len(c.messages)/2+1)
-		// Told to write an idea down, the demo writes down always the same.
+		// Told to write an idea down, the demo writes down always the same, and
+		// told that one waits, it puts one of that project behind another.
 		idea := strings.Contains(strings.ToLower(in.Text), "idea")
-		if idea {
+		wait := idea && strings.Contains(strings.ToLower(in.Text), "wait")
+		if wait {
+			text = "I put it behind the other one."
+		} else if idea {
 			text = "I wrote it down. It waits with the other ideas until a session is started from it."
 		}
 		s.mu.Unlock()
@@ -152,7 +156,26 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			var ideas []core.ChatIdea
-			if problem == "" && idea {
+			if problem == "" && wait {
+				for _, i := range sorted(s.ideas, func(a, b *core.Idea) bool { return a.ID < b.ID }) {
+					if i.ProjectID != p.ID || i.SessionID != "" {
+						continue
+					}
+					note := "waits for no other"
+					if first := sorted(s.ideas, func(a, b *core.Idea) bool { return a.ID < b.ID }); len(first) > 0 {
+						for _, f := range first {
+							if f.ProjectID == p.ID && f.Done == "" && s.checkAfterL(i, []string{f.ID}) == nil {
+								i.After, note = []string{f.ID}, "waits for “"+f.Title()+"”"
+								break
+							}
+						}
+					}
+					s.publish(core.TopicIdea, i)
+					ideas = append(ideas, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority, Change: true, Note: note})
+					a.events = append(a.events, core.AsideEvent{Text: said}, core.AsideEvent{Idea: &ideas[0]})
+					break
+				}
+			} else if problem == "" && idea {
 				i := &core.Idea{ID: core.NewID(), ProjectID: p.ID, Text: "Export the notes as Markdown files, one per note, from the menu of a notebook.", Source: "chat", CreatedAt: time.Now().UTC()}
 				s.ideas[i.ID] = i
 				s.publish(core.TopicIdea, i)

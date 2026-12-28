@@ -4,7 +4,7 @@
 //
 // Once a minute it looks at the ideas without a session, by priority and then
 // oldest first, and starts at most one. An idea starts when it has a project, has rested long
-// enough, is not kept for later, and an account of the project's agent has
+// enough, is not kept for later, all ideas it waits for are done, and an account of the project's agent has
 // allowance to spare (see spare).
 //
 // While other such sessions work, one more starts beside them only if the
@@ -69,6 +69,11 @@ type Deps struct {
 		ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error)
 		AssignIdeaAuto(ctx context.Context, ideaID, sessionID string) error
 		IdeaInEdit(ideaID string) bool
+		// Ahead returns what ideas without a session still wait for.
+		Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error)
+		// NoteMerged marks ideas others wait for as done once their pull
+		// request was merged.
+		NoteMerged(ctx context.Context) error
 	}
 	Projects interface {
 		List(ctx context.Context) ([]core.Project, error)
@@ -200,10 +205,44 @@ func (s *Service) Run(ctx context.Context) {
 		case <-tick.C:
 		case <-s.wake:
 		}
+		// Also while nothing starts by itself: a start by hand asks as well.
+		if err := s.noteMerged(ctx); err != nil && ctx.Err() == nil {
+			s.deps.Log.Warn("autoidea: asking about merged pull requests", "err", err)
+		}
 		if err := s.step(ctx); err != nil && ctx.Err() == nil {
 			s.deps.Log.Warn("autoidea: looking for ideas to start", "err", err)
 		}
 	}
+}
+
+func (s *Service) noteMerged(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	return s.deps.Ideas.NoteMerged(ctx)
+}
+
+// lifted returns the rank of each idea that can start: its own, or that of
+// the most urgent idea that waits for it, which cannot start earlier.
+func lifted(ideas []core.Idea, ahead map[string][]core.IdeaAhead) map[string]int {
+	rank := map[string]int{}
+	for _, i := range ideas {
+		rank[i.ID] = i.Priority.Rank()
+	}
+	var lift func(id string, to int)
+	lift = func(id string, to int) {
+		for _, a := range ahead[id] {
+			if rank[a.Idea.ID] < to { // ends, also in a circle
+				rank[a.Idea.ID] = to
+				lift(a.Idea.ID, to)
+			}
+		}
+	}
+	for _, i := range ideas {
+		if !i.Hold {
+			lift(i.ID, rank[i.ID])
+		}
+	}
+	return rank
 }
 
 // Status implements core.AutoIdeas.
@@ -300,6 +339,12 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		return p, err
 	}
 
+	ahead, err := s.deps.Ideas.Ahead(ctx)
+	if err != nil {
+		return p, err
+	}
+	rank := lifted(ideas, ahead)
+
 	noSpace := s.deps.DiskFull != nil && s.deps.DiskFull(ctx) != nil
 
 	limit, perProject := set.MaxParallel, set.MaxParallel
@@ -311,7 +356,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	ideas = slices.Clone(ideas)
 	slices.Reverse(ideas) // the list is newest first
 	slices.SortStableFunc(ideas, func(a, b core.Idea) int {
-		return cmp.Or(b.Priority.Rank()-a.Priority.Rank(), joins(a)-joins(b))
+		return cmp.Or(rank[b.ID]-rank[a.ID], joins(a)-joins(b))
 	})
 	for _, i := range ideas {
 		s.mu.Lock()
@@ -333,6 +378,8 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			mark(core.AutoIdeaBlocked, "its project is archived", time.Time{})
 		case s.deps.Ideas.IdeaInEdit(i.ID):
 			mark(core.AutoIdeaEditing, "", time.Time{})
+		case len(ahead[i.ID]) > 0:
+			mark(core.AutoIdeaAfter, core.AheadReason(i.ProjectID, ahead[i.ID]), time.Time{})
 		case fail.until.After(now):
 			mark(core.AutoIdeaBlocked, "the last start failed: "+fail.reason, fail.until)
 		default:
@@ -526,6 +573,9 @@ func (s *Service) start(ctx context.Context, it item) error {
 	defer release()
 	if idea.Hold || idea.ProjectID != it.idea.ProjectID || s.deps.Ideas.IdeaInEdit(idea.ID) {
 		return nil // changed since the plan; the next look sees it
+	}
+	if ahead, err := s.deps.Ideas.Ahead(ctx); err != nil || len(ahead[idea.ID]) > 0 {
+		return err
 	}
 
 	text := idea.Text + Note + besideNote(it.beside)

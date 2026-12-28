@@ -32,6 +32,9 @@ and why something is as it is to `DECISIONS.md`.
   (D187). The owner entered the address of its GitHub account on 2026-12-28, and the server
   runs this version; the hook's script works in the real sandbox. Not yet seen: a session of
   a visible project there, and its commit on GitHub.
+- **Ideas can wait for other ideas** of their project, and Ask changes, starts and removes
+  ideas when told to (D188). Tested with a fake agent; not yet with a real model, nor with a
+  pull request merged on the real GitHub.
 - **Rules for all projects** are written in the console (Settings > Rules, D184), where a
   repository with more of them can be chosen too. Not yet used by a real session.
 - **Programs are operated live on Linux only**, by the owner's choice (D186). On macOS and

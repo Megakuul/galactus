@@ -16,7 +16,8 @@ import (
 // only in the same write that stores the answer, so a galactusd that finds
 // one writes the answer. Ideas are filed after that write, under IDs it
 // contains: an answer that is written again has filed nothing before, and a
-// filing that is repeated adds only what is missing.
+// filing that is repeated adds only what is missing. Changes of ideas are such
+// that doing them again does no harm.
 
 // chatPending is the question at the end of a chat that has no answer yet.
 type chatPending struct {
@@ -71,7 +72,7 @@ func (c *chatRun) finish(ctx context.Context, end func()) {
 		close(a.cut)
 		return
 	}
-	var ideas []core.Idea
+	var ideas []ideaOrder
 	switch {
 	case len(c.ideas) == 0:
 	case run.Err() == nil:
@@ -80,11 +81,13 @@ func (c *chatRun) finish(ctx context.Context, end func()) {
 		ideas, left = c.planIdeas(ctx)
 		problem = strings.TrimSpace(problem + "\n" + left)
 	default:
-		problem += " No idea was written down."
+		problem += " Nothing was done with the ideas."
 	}
 	msg := core.ChatMessage{Role: "assistant", Text: a.said(), Time: time.Now(), Error: problem, Agent: c.agent, Commit: c.commit}
 	for _, i := range ideas {
-		msg.Ideas = append(msg.Ideas, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority})
+		if !i.Change {
+			msg.Ideas = append(msg.Ideas, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority})
+		}
 	}
 	c.rec.Messages = append(c.rec.Messages, msg)
 	c.rec.Pending, c.rec.Filing = nil, ideas
@@ -108,8 +111,8 @@ func (c *chatRun) finish(ctx context.Context, end func()) {
 	}
 }
 
-// fileChatIdeas files the ideas of the chat's last answer and records which
-// are there. It returns the answer's problem.
+// fileChatIdeas does with the ideas what the chat's last answer says and
+// records what was done. It returns the answer's problem.
 func (m *Manager) fileChatIdeas(ctx context.Context, projectID, user string, rec chatRecord) string {
 	last := &rec.Messages[len(rec.Messages)-1]
 	var failed string

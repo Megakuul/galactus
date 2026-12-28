@@ -11,11 +11,14 @@ export const answerProblem = (text) => h('div', { class: 'aside-err' }, icon('al
 /** A question as the user wrote it; files is an element with what was attached. */
 export const questionBubble = (text, files = null) => h('div', { class: 'aside-q' }, text, files);
 
-/** An idea the answer added to the project's ideas. */
-const ideaNote = (idea, projectID) => h('a', { class: 'chat-idea', href: `/projects/${encodeURIComponent(projectID)}?tab=ideas` }, icon('bulb'),
-  h('span', { class: 'grow' }, h('span', { class: 'chat-idea-head' }, 'Added to the ideas', idea.priority ? ` · ${idea.priority} priority` : ''), h('span', { class: 'chat-idea-text clamp-3' }, idea.text)));
+/** What an answer did with an idea: "Added to the ideas · high priority", "Changed · waits for “a”". */
+export const ideaDid = (idea) => [idea.change ? 'Changed' : 'Added to the ideas', !idea.change && idea.priority ? `${idea.priority} priority` : '', idea.note || ''].filter(Boolean).join(' · ');
 
-/** A finished answer; ideas are what it added to the project's ideas. */
+/** An idea the answer added to the project's ideas or changed there. */
+const ideaNote = (idea, projectID) => h('a', { class: 'chat-idea', href: `/projects/${encodeURIComponent(projectID)}?tab=ideas` }, icon('bulb'),
+  h('span', { class: 'grow' }, h('span', { class: 'chat-idea-head' }, ideaDid(idea)), h('span', { class: 'chat-idea-text clamp-3' }, idea.text)));
+
+/** A finished answer; ideas are those it added or changed. */
 export function answerDone(text, problem, ideas = [], projectID = '') {
   return h('div', { class: 'aside-a' }, text ? markdown(text, { cls: 'md' }) : null, ideas.map((i) => ideaNote(i, projectID)), problem ? answerProblem(problem) : null);
 }
@@ -23,7 +26,7 @@ export function answerDone(text, problem, ideas = [], projectID = '') {
 /**
  * @param {string} waiting what to say until the first event
  * @param {() => void} onpaint after every change of the text
- * @param {string} projectID whose ideas the answer may add to
+ * @param {string} projectID whose ideas the answer may change
  */
 export function answerView(waiting, onpaint, projectID = '') {
   const step = h('div', { class: 'aside-step' }, h('span', { class: 'orbit is-live' }), h('span', null, waiting));
@@ -32,7 +35,7 @@ export function answerView(waiting, onpaint, projectID = '') {
   let done = '';     // finished pieces of the answer
   let live = '';     // the piece being written
   let failed = '';
-  let noted = false; // an idea was added
+  let noted = false; // something was done with an idea
   const paint = () => { setMarkdown(box, done + (done && live ? '\n\n' : '') + live); onpaint(); };
   return {
     el,

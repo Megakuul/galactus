@@ -36,6 +36,7 @@ test('the user can say that an idea is done, delivered or not', () => {
   assert.deepEqual(run([s('a', 'closed')], { ideas }), ['done', 'a']);
   assert.deepEqual(run([s('a', 'idle')], { ideas }), ['done', 'a'], 'it only wanted an answer');
   assert.deepEqual(run([s('a', 'running')], { ideas }), ['done', '']);
+  assert.deepEqual(run([s('a', 'closed')], { ideas: [{ ...idea, done: 'merged' }], prs: ['a'] }), ['shipped', 'a']);
   assert.deepEqual(run([s('a', 'closed')], { ideas: [{ ...idea, done: 'past' }] }), ['closed', 'a']);
   assert.deepEqual(run([s('a', 'closed')], { ideas: [{ ...idea, done: 'past' }], shipped: ['a'] }), ['shipped', 'a']);
 });

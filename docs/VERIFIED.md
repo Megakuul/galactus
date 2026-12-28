@@ -2045,3 +2045,16 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - Export, import and the project after it in headless Chromium against the demo server, wide and
   phone-sized.
 - **Not tried:** two real servers, a file of several gigabytes, a file through a proxy.
+
+## Ideas that wait for others, and Ask managing ideas (D188)
+
+- `internal/inbox/after_test.go`: circles, unknown ideas and those of other projects are refused;
+  what counts as done, through handoffs, stopped sessions, waiting messages and merged pull requests.
+- `internal/autoidea`: the order of starts, the priority taken over from ideas that wait, a
+  prerequisite that is taken back while a start is prepared.
+- `internal/session/chatorder_test.go`: every order Ask can give, with a stand-in for the agent; what
+  is refused leaves the rest done. `chat_test.go`: a restart in the middle adds no idea twice.
+- `TestIdeasThatWaitForOthers` end to end: the second idea starts only after the first was delivered.
+- The console in headless Chromium against the demo server, wide and phone-sized: choosing, editing and
+  removing what comes first, the question before an early start, an order given to Ask.
+- **Not tried:** a real model in Ask, a pull request merged on the real GitHub, Discord.

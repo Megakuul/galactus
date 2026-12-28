@@ -911,7 +911,7 @@ type ChatMessage struct {
 	Time time.Time `json:"time"`
 	// Files are what the user attached to a question.
 	Files []Attachment `json:"files,omitempty"`
-	// Ideas are what the answer added to the project's ideas.
+	// Ideas are what the answer added to the project's ideas or changed there.
 	Ideas []ChatIdea `json:"ideas,omitempty"`
 	// Error is why an answer is missing or incomplete.
 	Error string `json:"error,omitempty"`
@@ -921,11 +921,16 @@ type ChatMessage struct {
 	Commit string    `json:"commit,omitempty"`
 }
 
-// ChatIdea is an idea a project chat wrote down for its user, as it was then.
+// ChatIdea is an idea a project chat wrote down or changed for its user, as it
+// was then.
 type ChatIdea struct {
 	ID       string   `json:"id"`
 	Text     string   `json:"text"`
 	Priority Priority `json:"priority"`
+	// Change: the idea was there before. Note says what was done with it, or
+	// with a new one besides writing it down.
+	Change bool   `json:"change,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // Chat is a user's chat about a project: questions about its state, answered
@@ -1065,6 +1070,9 @@ type Idea struct {
 	// Files are what was attached in the console (internal/attach). A session
 	// started from the idea gets copies.
 	Files []Attachment `json:"files,omitempty"`
+	// After are the IDs of the ideas that have to be done first. Until they
+	// are, this one does not start by itself, and by hand only on purpose.
+	After []string `json:"after,omitempty"`
 	// Done says that nothing is left to do for an idea that was started,
 	// whatever its sessions delivered.
 	Done IdeaDone `json:"done"`
@@ -1078,7 +1086,62 @@ const (
 	// IdeaDonePast: its sessions had all ended before Galactus told ideas
 	// that were delivered from those that only stopped.
 	IdeaDonePast IdeaDone = "past"
+	// IdeaDoneMerged: GitHub said that its pull request was merged. Only
+	// ideas that others wait for are looked up there.
+	IdeaDoneMerged IdeaDone = "merged"
 )
+
+// IdeaStage is how far the work on an idea is.
+type IdeaStage string
+
+const (
+	IdeaNotStarted  IdeaStage = "not-started"
+	IdeaWorking     IdeaStage = "working"      // a session has something left to do for it
+	IdeaPullRequest IdeaStage = "pull-request" // its sessions ended; whether it was merged is not known
+	IdeaStopped     IdeaStage = "stopped"      // its sessions ended without delivering
+	IdeaFinished    IdeaStage = "finished"     // on the default branch with its sessions at rest, or marked as done
+)
+
+// IdeaAhead is an idea another one waits for.
+type IdeaAhead struct {
+	Idea  Idea
+	Stage IdeaStage // never IdeaFinished
+}
+
+// AheadReason says for a reader in projectID what an idea waits for, as in
+// "“the login page” comes first and is being worked on".
+func AheadReason(projectID string, ahead []IdeaAhead) string {
+	var out []string
+	for _, a := range ahead {
+		name := "an idea of another project"
+		if a.Idea.ProjectID == projectID {
+			name = "“" + a.Idea.Title() + "”"
+		}
+		how := "has not been started"
+		switch {
+		case a.Stage == IdeaWorking:
+			how = "is being worked on"
+		case a.Stage == IdeaPullRequest:
+			how = "has a pull request that is not known to be merged"
+		case a.Stage == IdeaStopped:
+			how = "stopped without being finished: start it again or mark it as done"
+		case a.Idea.Hold:
+			how = "is kept for later"
+		}
+		out = append(out, name+" comes first and "+how)
+	}
+	return strings.Join(out, "; ")
+}
+
+// Title is the first line of the idea, shortened.
+func (i Idea) Title() string {
+	line, _, _ := strings.Cut(strings.TrimSpace(i.Text), "\n")
+	r := []rune(strings.TrimSpace(line))
+	if len(r) > 60 {
+		return strings.TrimSpace(string(r[:59])) + "…"
+	}
+	return string(r)
+}
 
 type Inbox interface {
 	// Ask files a question and returns immediately.

@@ -86,7 +86,7 @@ function build() {
   function intro() {
     return h('div', { class: 'aside-intro' },
       h('p', null, 'Ask where this project stands: what the agents are doing, what was finished, what is left, why something was decided.'),
-      h('p', { class: 'faint' }, 'The answer comes from an agent that reads the default branch and all that was said and done in the sessions. It changes nothing in the project, and the sessions never notice. Tell it to write something down and it adds an idea. It uses one of your accounts.'),
+      h('p', { class: 'faint' }, 'The answer comes from an agent that reads the default branch and all that was said and done in the sessions. It changes nothing in the project, and the sessions never notice. Tell it what to do with the ideas and it does that: write one down, change it, put it after another, start or remove it. It uses one of your accounts.'),
       h('div', { class: 'chat-starters' }, STARTERS.map((q) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { input.value = q; ask(); } }, q))));
   }
 

@@ -238,6 +238,9 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/ideas/idea-rss/done", obj{"done": true}, 409, false, nil},
 		{"POST", "/ideas/idea-import/done", obj{}, 400, false, nil},
 		{"POST", "/ideas/idea-import/done", obj{"done": true}, 200, false, []string{"id", "done"}},
+		{"POST", "/ideas/idea-comments/start", obj{}, 409, false, nil},
+		{"PUT", "/ideas/idea-share", obj{"text": "x", "after": []string{"idea-comments"}}, 400, false, nil},
+		{"POST", "/ideas/idea-comments/start", obj{"early": true}, 200, false, []string{"id", "agent"}},
 		{"POST", "/ideas/idea-import/start", obj{}, 200, false, []string{"id", "agent"}},
 		{"GET", "/pull-requests", nil, 200, true, []string{"project_id", "session_id", "pr", "opened_at"}},
 		{"GET", "/pull-requests?project=galactus&limit=1", nil, 200, true, []string{"pr"}},
@@ -1804,7 +1807,7 @@ func TestWorld(t *testing.T) {
 			discord++
 		}
 	}
-	if len(ideas) != 10 || unsorted != 3 || started != 4 || discord == 0 {
+	if len(ideas) != 11 || unsorted != 3 || started != 4 || discord == 0 {
 		t.Errorf("ideas: %d, unsorted %d, started %d, from discord %d", len(ideas), unsorted, started, discord)
 	}
 	var prs []core.PullRequestOpened
@@ -2024,7 +2027,7 @@ func TestAutoIdeas(t *testing.T) {
 	for _, i := range st.Ideas {
 		got[i.IdeaID] = i.State
 	}
-	if got["idea-wol"] != core.AutoIdeaHeld || got["idea-restir"] != core.AutoIdeaNext || got["idea-share"] != core.AutoIdeaNext || got["idea-rss"] != core.AutoIdeaUnsorted {
+	if got["idea-wol"] != core.AutoIdeaHeld || got["idea-restir"] != core.AutoIdeaNext || got["idea-share"] != core.AutoIdeaNext || got["idea-rss"] != core.AutoIdeaUnsorted || got["idea-comments"] != core.AutoIdeaAfter {
 		t.Errorf("states: %v", got)
 	}
 	h.want(200, "PATCH", "/projects/pathtracer", obj{"stand_in": "off"}, nil)

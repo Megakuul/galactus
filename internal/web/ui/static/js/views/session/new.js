@@ -15,6 +15,7 @@ import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../..
 import { allowsAccount } from '../../lib/project.js';
 import { canWork, needsLogin } from '../../lib/usage.js';
 import { attachments, dropZone, ideaFiles } from '../../ui/attach.js';
+import { mayStartEarly } from '../idea-after.js';
 import { accountPicker, loginButton } from './handoff.js';
 import { projectMark } from '../../ui/project-icon.js';
 
@@ -308,6 +309,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     canStart = () => combos().length > 0 && combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent && usableIn(c.project, a)));
     submit = async (text) => {
+      if (query.idea && !(await mayStartEarly(query.idea))) return;
       const agent = one();
       const list = combos();
       const model = agent ? (models[agent] || '') : '';
@@ -315,7 +317,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       const body = (c) => ({ project_id: c.project, agent: c.agent, account_id: account, title: title.value.trim(), prompt: text, files: files.refs(), model, effort });
       // Starting through the idea marks it as started; one session does.
       const results = await Promise.allSettled(list.map((c, i) => (query.idea && i === 0
-        ? api.ideas.start(query.idea, body(c))
+        ? api.ideas.start(query.idea, { ...body(c), early: true })
         : api.sessions.start(body(c)))));
       const started = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
       const failed = results.map((r, i) => ({ r, c: list[i] })).filter((x) => x.r.status === 'rejected');

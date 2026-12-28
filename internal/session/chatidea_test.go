@@ -105,7 +105,7 @@ func TestIdeaFilter(t *testing.T) {
 					t.Fatalf("ideas %+v", f.ideas)
 				}
 				for i := range c.ideas {
-					if !reflect.DeepEqual(f.ideas[i], c.ideas[i]) {
+					if !reflect.DeepEqual(f.ideas[i].Idea, c.ideas[i]) {
 						t.Errorf("idea %+v, want %+v", f.ideas[i], c.ideas[i])
 					}
 				}
@@ -119,7 +119,7 @@ func TestIdeaFilter(t *testing.T) {
 func TestChatIdeaTakesFiles(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	store := attach.New(t.TempDir())
-	h.m.deps.IdeaFiles = store.AddToIdea
+	h.m.deps.IdeaFiles = store
 	if _, err := h.m.keepChatFiles("p1", "bob", []core.InFile{textFile("golem.glb", "a model"), textFile("other.txt", "x")}); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestChatIdeaTakesFiles(t *testing.T) {
 		for _, n := range names {
 			i.Files = append(i.Files, core.Attachment{Name: n})
 		}
-		added, problem := h.m.fileIdeas(ctx, "p1", "bob", []core.Idea{i})
+		added, problem := h.m.fileIdeas(ctx, "p1", "bob", []ideaOrder{{Idea: i}})
 		if len(added) != 1 {
 			t.Fatalf("not added: %s", problem)
 		}

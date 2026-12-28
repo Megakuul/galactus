@@ -177,3 +177,52 @@ func TestIdeasStartInParallel(t *testing.T) {
 		t.Error("the second session does not know about the first")
 	}
 }
+
+// An idea that waits for another starts by itself only once that is done, and
+// Ask can change both when it is told to.
+func TestIdeasThatWaitForOthers(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Auto"})
+	var first, second core.Idea
+	c.call("POST", "/ideas", map[string]any{"project_id": p.ID, "text": "say:first"}, &first)
+	c.call("POST", "/ideas", map[string]any{"project_id": p.ID, "text": "say:second"}, &second)
+	res, err := c.request(t.Context(), "POST", "/projects/"+p.ID+"/chat", map[string]any{"text": "order:" + second.ID + ";after=" + first.ID + ";priority=high"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	ideas := func() string {
+		var l []core.Idea
+		c.call("GET", "/ideas?project="+p.ID, nil, &l)
+		for _, i := range l {
+			switch i.ID {
+			case first.ID:
+				first = i
+			case second.ID:
+				second = i
+			}
+		}
+		return mustJSON(l)
+	}
+	c.await("Ask to change the idea", turnTimeout, func() (bool, string) {
+		l := ideas()
+		return len(second.After) == 1 && second.After[0] == first.ID && second.Priority == core.PriorityHigh, l
+	})
+	on := map[string]any{"enabled": true, "wait_minutes": 0}
+	c.call("PUT", "/ideas/auto", on, nil)
+	c.await("the first idea to start", turnTimeout, func() (bool, string) { l := ideas(); return first.SessionID != "", l })
+	c.waitSettled(first.SessionID, 0, turnTimeout)
+	// It delivered nothing, so the second still waits, also after another look.
+	c.call("PUT", "/ideas/auto", on, nil)
+	time.Sleep(2 * time.Second)
+	var st core.AutoIdeaStatus
+	c.call("GET", "/ideas/auto", nil, &st)
+	if l := ideas(); second.SessionID != "" || len(st.Ideas) != 1 || st.Ideas[0].State != core.AutoIdeaAfter {
+		t.Fatalf("it did not wait: %s %s", l, mustJSON(st))
+	}
+	c.call("POST", "/ideas/"+first.ID+"/done", map[string]bool{"done": true}, nil)
+	c.call("PUT", "/ideas/auto", on, nil)
+	c.await("the second idea to start", turnTimeout, func() (bool, string) { l := ideas(); return second.SessionID != "", l })
+}

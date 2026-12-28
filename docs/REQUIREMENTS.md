@@ -313,7 +313,8 @@ project.
 
 - **Wants:** Ask what is going on, without starting a session.
 - **Behaves:** A chat per project that reads its code, documents and sessions,
-  changes nothing, and writes down ideas when told to. Of your other projects
+  changes nothing in it, and does with the project's ideas what you tell it: write down,
+  change, attach files, set what waits for what, start, remove (D188). Of your other projects
   it knows which sessions are at work (D47, D73, D136).
 - **Proof:** "How far is the login page, and what else is running?" gets a true
   answer in seconds.
@@ -916,7 +917,21 @@ one (D178). A Windows machine is a node of its own (R7.5).
   itself while it is being edited (D173).
 - **Proof:** Correct an idea that is next in line: the agent gets the new text.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
-- **Note:** Not from Discord: ideas written there are changed in the console.
+- **Note:** Not from Discord: ideas written there are changed in the console or by Ask.
+
+### R9.15 Ideas that depend on others
+
+- **Wants:** "create ideas that are dependent on others so that others for sure get first",
+  and that "the ask agents can do anything with them (change them, attach them / update
+  dependencies etc)".
+- **Behaves:** An idea names ideas of its project that come first, in the console or through
+  Ask. It starts by itself only when their work is on the default branch (or was marked
+  done), and says what it waits for until then. One that stopped unfinished holds the
+  others back. Starting it by hand anyway takes a confirmation. Circles are refused (D188).
+- **Proof:** Tell Ask "write down two ideas, the login page and then the profile page that
+  needs it": the second session starts after the first one's work is on main, and finds it.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** Only within one project. Discord cannot set it, and refuses to start an idea that waits.
 
 ## R10 Deployments to clusters
 

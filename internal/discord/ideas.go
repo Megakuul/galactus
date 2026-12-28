@@ -197,6 +197,19 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	if idea.ProjectID != "" {
 		projectID = idea.ProjectID // moved since the button was posted
 	}
+	if w, ok := b.deps.Inbox.(interface {
+		Ahead(ctx context.Context) (map[string][]core.IdeaAhead, error)
+	}); ok {
+		ahead, err := w.Ahead(ctx)
+		if err != nil {
+			b.followupErr(i, "Could not start the idea", err)
+			return
+		}
+		if len(ahead[idea.ID]) > 0 {
+			b.followupErr(i, "Not started: "+core.AheadReason(projectID, ahead[idea.ID])+". The web UI can start it anyway.", nil)
+			return
+		}
+	}
 	var refs []fileRef
 	b.kvGetJSON(ctx, nsIdeaFiles, idea.ID, &refs)
 	refs = stillNamed(refs, idea.Text)

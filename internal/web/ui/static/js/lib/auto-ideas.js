@@ -19,6 +19,7 @@ export function autoText(a, now = Date.now()) {
   switch (a.state) {
     case 'held': return 'kept for later';
     case 'editing': return 'does not start while it is being edited';
+    case 'after': return 'starts by itself once nothing comes before it';
     case 'unsorted': return 'does not start by itself: needs a project';
     case 'resting': return `starts by itself after ${at}${by}`;
     case 'capacity': return `${a.reason}${at ? `, probably from ${at}` : ''}`;
@@ -51,8 +52,10 @@ export function autoSummary(st) {
   return `Ideas in a project start by themselves ${when}, while an account has more than your ${reserve}% reserve left.${working}`;
 }
 
-/** Whether an editor holds something else than the idea: its text, or what names its files. */
-export function ideaChanged(idea, text, refs) {
+/** Whether an editor holds something else than the idea: its text, what names its files, or the ideas before it. */
+export function ideaChanged(idea, text, refs, after = idea.after || []) {
+  const first = idea.after || [];
+  if (after.length !== first.length || after.some((id) => !first.includes(id))) return true;
   const had = (idea.files || []).map((f) => `idea:${idea.id}/${f.name}`);
   return text.trim() !== idea.text || refs.length !== had.length || refs.some((r) => !had.includes(r));
 }

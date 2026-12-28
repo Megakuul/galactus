@@ -17,6 +17,7 @@ const (
 	stateOpenSessions   = 12
 	stateClosedSessions = 8
 	stateItems          = 15
+	stateIdeas          = 40
 	// stateTail is how far back in a session's events its last messages are
 	// looked for.
 	stateTail = 200
@@ -103,12 +104,16 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 			line("- (%s) %s", ago(q.AskedAt), oneLine(q.Text, 400))
 		}
 	}
-	if ideas, err := m.deps.Inbox.Ideas(ctx, p.ID, true); err != nil {
+	if ideas, err := m.stagedIdeas(ctx, p.ID); err != nil {
 		missing("ideas", err)
 	} else {
-		line("\nIdeas nobody has started: %d", len(ideas))
-		for _, i := range head(ideas, stateItems) {
-			line("- (%s) %s", ago(i.CreatedAt), oneLine(i.Text, 300))
+		ideas = slices.DeleteFunc(ideas, func(i stagedIdea) bool { return i.stage == core.IdeaFinished })
+		line("\nIdeas that are not done: %d, by priority and then newest first, each with its ID in brackets", len(ideas))
+		for _, i := range head(ideas, stateIdeas) {
+			line("- [%s] (%s; %s) %s", i.ID, ago(i.CreatedAt), i.facts(), oneLine(i.Text, 300))
+		}
+		if f := files[ideasFile]; f.transcript != "" {
+			line("The full text of every idea, of those that are done too: %s", f.transcript)
 		}
 	}
 	if d, ok := m.deps.Projects.(deliveriesProvider); ok {

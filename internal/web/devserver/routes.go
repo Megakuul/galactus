@@ -392,6 +392,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			ProjectID string   `json:"project_id"`
 			Text      string   `json:"text"`
 			Files     []string `json:"files"`
+			After     []string `json:"after"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -405,7 +406,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err := s.allow(s.userL(r), kindProject, in.ProjectID, levelUse); err != nil {
 			return nil, err
 		}
-		i := &core.Idea{ID: core.NewID(), ProjectID: in.ProjectID, Text: in.Text, Source: "web", CreatedAt: time.Now().UTC()}
+		i := &core.Idea{ID: core.NewID(), ProjectID: in.ProjectID, Text: in.Text, Source: "web", CreatedAt: time.Now().UTC(), After: in.After}
+		if err := s.checkAfterL(i, in.After); err != nil {
+			return nil, err
+		}
 		var err error
 		if i.Files, err = s.takeFilesL("idea:"+i.ID+"/", in.Files); err != nil {
 			return nil, err
@@ -482,6 +486,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		var in struct {
 			core.StartSession
 			Files *[]string `json:"files"`
+			Early bool      `json:"early"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -489,6 +494,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		i := s.ideas[r.PathValue("id")]
 		if i == nil {
 			return nil, notFound("idea")
+		}
+		if ahead := s.aheadL(i); len(ahead) > 0 && !in.Early {
+			return nil, conflict("%s", core.AheadReason(i.ProjectID, ahead))
 		}
 		if ss := s.sess[i.SessionID]; ss != nil && ss.State != core.SessionClosed {
 			return nil, conflict("the idea was already started")

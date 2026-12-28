@@ -36,6 +36,13 @@ type Inbox struct {
 	// Set before use; nil keeps none.
 	KeepImages func(q core.Question) ([]core.Attachment, error)
 
+	// Reached returns the sessions of a project that delivered onto the
+	// default branch and those that opened a pull request; Merged asks GitHub
+	// whether the newest pull request of some sessions was merged. Set before
+	// use; without them only an idea marked as done counts as done.
+	Reached func(ctx context.Context, projectID string) (shipped, proposed map[string]bool, err error)
+	Merged  func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
+
 	// mu makes "read the question, register as waiter" in Wait atomic with
 	// "persist the answer, wake waiters" in Answer, so an answer can never
 	// fall between a waiter's check and its registration. It also serialises
@@ -262,6 +269,17 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	if idea.Source == "" {
 		idea.Source = "web"
 	}
+	if len(idea.After) > 0 {
+		// So that none of them is removed meanwhile.
+		b.ideaMu.Lock()
+		defer b.ideaMu.Unlock()
+		var err error
+		after := idea.After
+		idea.After = nil
+		if idea.After, err = b.checkAfter(ctx, idea, after); err != nil {
+			return core.Idea{}, err
+		}
+	}
 	if err := b.store.PutIdea(ctx, idea); err != nil {
 		return core.Idea{}, fmt.Errorf("store idea: %w", err)
 	}
@@ -384,7 +402,7 @@ func (b *Inbox) RemoveIdea(ctx context.Context, ideaID string) error {
 	}
 	delete(b.editing, ideaID)
 	b.bus.Publish(core.TopicIdeaRemoved, ideaID)
-	return nil
+	return b.forget(ctx, ideaID)
 }
 
 // EditingIdea says that somebody has the idea open to change it, or has not
@@ -480,31 +498,12 @@ func (b *Inbox) workedOn(ctx context.Context, idea core.Idea) (bool, error) {
 	if idea.SessionID == "" {
 		return false, nil
 	}
-	all, err := b.store.ListSessions(ctx, "")
+	all, err := b.lines(ctx)
 	if err != nil {
-		return false, fmt.Errorf("list sessions: %w", err)
+		return false, err
 	}
-	next := map[string][]string{}
-	open := map[string]bool{}
-	for _, s := range all {
-		next[s.HandoffFrom] = append(next[s.HandoffFrom], s.ID)
-		open[s.ID] = s.State != core.SessionClosed
-	}
-	line := []string{idea.SessionID}
-	seen := map[string]bool{}
-	for len(line) > 0 {
-		id := line[0]
-		line = line[1:]
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		if open[id] {
-			return true, nil
-		}
-		line = append(line, next[id]...)
-	}
-	return false, nil
+	_, open := all.of(idea)
+	return len(open) > 0, nil
 }
 
 // ClaimIdea implements core.Inbox. Claims live in memory: they last as long

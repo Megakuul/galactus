@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -230,6 +231,10 @@ func (s *Service) branchPull(ctx context.Context, p core.Project, branch string)
 	if number == 0 {
 		return nil, nil
 	}
+	return s.pullState(ctx, p, number)
+}
+
+func (s *Service) pullState(ctx context.Context, p core.Project, number int) (*ghPullState, error) {
 	gh, err := s.github(ctx, p.GitHubRepo)
 	if err != nil {
 		return nil, err
@@ -267,6 +272,51 @@ func (s *Service) Handed(ctx context.Context, projectID string, sessionIDs ...st
 		}
 	}
 	return false, nil
+}
+
+// Reached returns the sessions of a project that put work onto the default
+// branch, and those that opened a pull request.
+func (s *Service) Reached(ctx context.Context, projectID string) (shipped, proposed map[string]bool, err error) {
+	ds, err := s.Deliveries(ctx, projectID, 1<<30)
+	if err != nil {
+		return nil, nil, err
+	}
+	prs, err := s.PullRequests(ctx, projectID, 1<<30)
+	if err != nil {
+		return nil, nil, err
+	}
+	shipped, proposed = map[string]bool{}, map[string]bool{}
+	for _, d := range ds {
+		shipped[d.SessionID] = true
+	}
+	for _, pr := range prs {
+		proposed[pr.SessionID] = true
+	}
+	return shipped, proposed, nil
+}
+
+// Merged asks GitHub whether the newest pull request of the sessions was
+// merged; false when they opened none.
+func (s *Service) Merged(ctx context.Context, projectID string, sessionIDs []string) (bool, error) {
+	p, err := s.store.GetProject(ctx, projectID)
+	if err != nil {
+		return false, err
+	}
+	prs, err := s.PullRequests(ctx, projectID, 1<<30)
+	if err != nil {
+		return false, err
+	}
+	number := 0
+	for _, pr := range prs {
+		if slices.Contains(sessionIDs, pr.SessionID) {
+			number = max(number, pr.PR.Number)
+		}
+	}
+	if number == 0 || p.GitHubRepo == "" {
+		return false, nil
+	}
+	pr, err := s.pullState(ctx, p, number)
+	return err == nil && pr.MergedAt != nil, err
 }
 
 // Checkouts returns the keys (Session.Checkout()) of the working trees a

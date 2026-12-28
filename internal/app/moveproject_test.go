@@ -93,7 +93,7 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 		{ID: withFile, Text: "with a file", Files: kept, Priority: core.PriorityHigh},
 		{ID: started, Text: "was begun", SessionID: s.ID},
 		{ID: done, Text: "is done", SessionID: s.ID, Done: core.IdeaDoneUser},
-		{ID: held, Text: "for later", Hold: true},
+		{ID: held, Text: "for later", Hold: true, After: []string{withFile}},
 	} {
 		i.ProjectID, i.CreatedAt, i.Source = p.ID, now, "web"
 		must(from.Store.PutIdea(ctx, i))
@@ -150,7 +150,7 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 	if i := byText["is done"]; i.Done == "" {
 		t.Errorf("done: %+v", i)
 	}
-	if i := byText["for later"]; !i.Hold || i.SessionID != "" {
+	if i := byText["for later"]; !i.Hold || i.SessionID != "" || len(i.After) != 1 || i.After[0] != byText["with a file"].ID {
 		t.Errorf("held: %+v", i)
 	}
 	if _, err := to.pruneAttachments(ctx); err != nil {

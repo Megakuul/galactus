@@ -83,6 +83,8 @@ type exportedIdea struct {
 	Started   string         `json:"started,omitempty"` // the session that worked on it
 	Done      bool           `json:"done,omitempty"`
 	Files     []exportedFile `json:"files,omitempty"`
+	// After are the places in the list of the ideas that come first.
+	After []int `json:"after,omitempty"`
 }
 
 type exportedQuestion struct {
@@ -177,6 +179,11 @@ func (a *App) gather(ctx context.Context, id string, infra bool) (exported, []co
 			}
 		}
 		e.Files = take(i.Files, func(name string) (core.InFile, error) { return a.Attachments.IdeaFile(i.ID, name) })
+		for _, id := range i.After {
+			if k := slices.IndexFunc(ideas, func(o core.Idea) bool { return o.ID == id }); k >= 0 {
+				e.After = append(e.After, k)
+			}
+		}
 		m.Ideas = append(m.Ideas, e)
 	}
 	questions, err := a.Inbox.Open(ctx, id)
@@ -430,7 +437,10 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 		return m, badFile("it has more than %d ideas and questions", maxItems)
 	}
 	want := 0
-	for _, i := range m.Ideas {
+	for k, i := range m.Ideas {
+		if slices.ContainsFunc(i.After, func(n int) bool { return n < 0 || n >= len(m.Ideas) || n == k }) {
+			return m, badFile("an idea waits for one that is not there")
+		}
 		if strings.TrimSpace(i.Text) == "" || !i.Priority.Valid() || len(i.Files) > attach.MaxFiles {
 			return m, badFile("an idea is not valid")
 		}
@@ -526,14 +536,21 @@ func (a *App) importItems(ctx context.Context, project, dir string, m exported) 
 		}
 		return out, nil
 	}
-	for _, e := range m.Ideas {
-		i := core.Idea{ID: core.NewID(), ProjectID: project, Text: e.Text, Source: cmp.Or(e.Source, "web"), CreatedAt: e.CreatedAt, Hold: true, Priority: e.Priority, UserID: core.Actor(ctx)}
+	ids := make([]string, len(m.Ideas))
+	for k := range ids {
+		ids[k] = core.NewID()
+	}
+	for k, e := range m.Ideas {
+		i := core.Idea{ID: ids[k], ProjectID: project, Text: e.Text, Source: cmp.Or(e.Source, "web"), CreatedAt: e.CreatedAt, Hold: true, Priority: e.Priority, UserID: core.Actor(ctx)}
 		if e.Started != "" || e.Done {
 			// It does not start by itself a second time.
 			i.SessionID = importedSession + e.Started
 		}
 		if e.Done {
 			i.Done = core.IdeaDoneUser
+		}
+		for _, n := range e.After {
+			i.After = append(i.After, ids[n])
 		}
 		in, err := files(e.Files)
 		if err != nil {

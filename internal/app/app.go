@@ -220,6 +220,12 @@ func (a *App) build() error {
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 	a.Attachments.Room = a.Disk.Room
 	a.Inbox.KeepImages = a.keepImages
+	a.Inbox.Reached = func(ctx context.Context, projectID string) (shipped, proposed map[string]bool, err error) {
+		return a.Projects.Reached(ctx, projectID)
+	}
+	a.Inbox.Merged = func(ctx context.Context, projectID string, sessionIDs []string) (bool, error) {
+		return a.Projects.Merged(ctx, projectID, sessionIDs)
+	}
 
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
@@ -332,7 +338,7 @@ func (a *App) build() error {
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
 		DiskFull:    a.Disk.Refuse,
-		IdeaFiles:   a.Attachments.AddToIdea,
+		IdeaFiles:   a.Attachments,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}

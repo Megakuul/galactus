@@ -297,7 +297,7 @@ const (
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
 	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images, option_notes, recommended, details, answered_by"
-	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done"
+	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done, waits_for"
 
 	// Open questions are an inbox: oldest first. The full list is history:
 	// newest first.
@@ -1164,21 +1164,34 @@ func (s *Store) PutIdea(ctx context.Context, i core.Idea) error {
 		}
 		files = string(b)
 	}
+	after := ""
+	if len(i.After) > 0 {
+		b, err := json.Marshal(i.After)
+		if err != nil {
+			return fmt.Errorf("store: put idea: %w", err)
+		}
+		after = string(b)
+	}
 	_, err := s.exec(ctx, s.putIdea, "put idea",
-		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files, string(i.Done))
+		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files, string(i.Done), after)
 	return err
 }
 
 func scanIdea(r scanner) (core.Idea, error) {
 	var i core.Idea
 	var created sql.NullInt64
-	var files string
-	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files, &i.Done); err != nil {
+	var files, after string
+	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files, &i.Done, &after); err != nil {
 		return i, wrapScan(err)
 	}
 	if files != "" {
 		if err := json.Unmarshal([]byte(files), &i.Files); err != nil {
 			return i, fmt.Errorf("store: files of idea %s: %w", i.ID, err)
+		}
+	}
+	if after != "" {
+		if err := json.Unmarshal([]byte(after), &i.After); err != nil {
+			return i, fmt.Errorf("store: what idea %s waits for: %w", i.ID, err)
 		}
 	}
 	i.CreatedAt = decTime(created)

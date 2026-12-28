@@ -100,8 +100,8 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | GET | `/questions?project={id}` | open questions -> `[Question]`, without those of closed sessions that no other continues and of sessions whose user is blocked or disabled (D123). Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty |
 | POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
 | GET | `/ideas?project={id}&unassigned=1` | -> `[Idea]` |
-| POST | `/ideas` | `{"project_id": "...", "text": "...", "files": []}` -> `Idea`. `files`: see "Attached files" |
-| POST | `/ideas/{id}/start` | `{"project_id": "..."}` starts a session with the idea as prompt -> `Session` |
+| POST | `/ideas` | `{"project_id": "...", "text": "...", "files": [], "after": []}` -> `Idea`. `files`: see "Attached files". `after`: IDs of at most 20 ideas of the same project that must be done first; 400 for a circle, an unknown idea or one of another project |
+| POST | `/ideas/{id}/start` | `{"project_id": "...", "early": false}` starts a session with the idea as prompt -> `Session`. 409 while an idea it waits for is not done, unless `early` is true |
 
 ## Accounts
 
@@ -213,10 +213,10 @@ finish 401; rate limits 429 with `Retry-After`.
 |---|---|---|
 | POST | `/ideas/{id}/move` | `{"project_id": "..."}` -> `Idea` |
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
-| GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`) |
+| GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`). `state` `after`: it waits for the ideas in its `after`, `reason` names them |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
-| POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed). An idea whose sessions have all ended can be started again |
-| PUT | `/ideas/{id}` | `{"text": "...", "files": []}` -> `Idea`. `files` is all it has from now on (`idea:{id}/{name}` keeps one, see "Attached files"); absent leaves them alone. `user_id` becomes the caller. 409 once it has a session or one is being started |
+| POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed; `merged` when its pull request was merged and another idea waits for it). An idea whose sessions have all ended can be started again |
+| PUT | `/ideas/{id}` | `{"text": "...", "files": []}` -> `Idea`. `files` is all it has from now on (`idea:{id}/{name}` keeps one, see "Attached files"); absent leaves them alone. `after` likewise is all it waits for from now on. `user_id` becomes the caller. 409 once it has a session or one is being started |
 | DELETE | `/ideas/{id}` | removes the idea and its files -> `{}`; 409 as above |
 | POST | `/ideas/{id}/editing` | `{"editing": bool}`: an editor is open or closed -> `{}`; 409 as above. While one is open the idea does not start by itself (state `editing` in `/ideas/auto`); it lapses after 10 minutes unless it is said again |
 | PUT | `/ideas/{id}/priority` | `{"priority": "high" \| "normal" \| "low"}` -> `Idea`. Ideas are listed by priority, then newest first |
@@ -1298,8 +1298,8 @@ the project. While the sandbox is off only administrators may ask.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "files"?: [{"name", "size"}], "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer. A question that a restart cut off is answered by itself after it |
+| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "files"?: [{"name", "size"}], "ideas"?: [{"id", "text", "priority", "change"?, "note"?}]}], "busy": false}`. `ideas` are those the answer added or changed; `change` is what it did with one that existed, `note` says it in words. `error` is why an answer is missing or incomplete, `commit` what it looked at |
+| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority", "change"?, "note"?}}` for each idea the answer added (source `chat`, written by the asking user) or changed. 409 while the last question is being answered. Ending the request does not stop the answer. A question that a restart cut off is answered by itself after it |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |

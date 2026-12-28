@@ -23,6 +23,7 @@ import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from
 import { rollbackCommit, projectURL } from '../lib/cluster.js';
 import { attachedFiles, ideaFiles } from '../ui/attach.js';
 import { ideaButtons, ideaSig } from './idea-edit.js';
+import { waitsLine } from './idea-after.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -201,7 +202,7 @@ function ideasPanel(panel, project, s, ctx) {
       actions.append(...ideaButtons(idea), ...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
-    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)),
+    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea),
       h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };

@@ -355,7 +355,7 @@ export const projects = {
   },
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
-  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
+  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority, change?, note?}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
   /** Asks in the chat; question is a name for it, under which it can be sent again without being asked twice; files as upload().run() of core/upload.js names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
   askChat: (id, question, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { id: question, text: textBody, files }, onEvent, o),
@@ -542,15 +542,15 @@ export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/$
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   /** files: as upload().run() of core/upload.js names them. */
-  add: (projectID, textBody, files = []) => create('/ideas', { project_id: projectID || '', text: textBody, files }),
+  add: (projectID, textBody, files = [], after = []) => create('/ideas', { project_id: projectID || '', text: textBody, files, after }),
   /** Replaces text and files, until a session was started for it. files: all it has from now on. */
-  edit: (id, textBody, files) => put(`/ideas/${e(id)}`, { text: textBody, files }),
+  edit: (id, textBody, files, after) => put(`/ideas/${e(id)}`, { text: textBody, files, after }),
   remove: (id) => del(`/ideas/${e(id)}`),
   /** Says that an editor is open (every few minutes) or closed: until then the idea does not start by itself. */
   editing: (id, editing) => setting(`/ideas/${e(id)}/editing`, { editing }),
   /** A file attached to the idea, as a Blob. */
   file: (id, name, o) => blob(`/ideas/${e(id)}/files/${e(name)}`, o),
-  /** body: the choices of a session; prompt and files replace the idea's own. */
+  /** body: the choices of a session; prompt and files replace the idea's own; early starts it before those it waits for. */
   start: (id, body) => create(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
   move: (id, projectID) => setting(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),

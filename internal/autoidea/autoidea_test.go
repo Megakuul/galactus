@@ -74,6 +74,9 @@ type world struct {
 
 	nodes []core.Node
 
+	unfinished map[string]core.IdeaStage // of the ideas others wait for; finished if absent
+	merges     int
+
 	startErr, assignErr error
 	onCheck             func()
 }
@@ -112,6 +115,21 @@ func (w *world) AssignIdeaAuto(_ context.Context, id, session string) error {
 	}
 	return nil
 }
+func (w *world) Ahead(context.Context) (map[string][]core.IdeaAhead, error) {
+	out := map[string][]core.IdeaAhead{}
+	for _, i := range w.ideas {
+		for _, id := range i.After {
+			for _, first := range w.ideas {
+				if first.ID == id && w.unfinished[id] != "" && i.SessionID == "" {
+					out[i.ID] = append(out[i.ID], core.IdeaAhead{Idea: first, Stage: w.unfinished[id]})
+				}
+			}
+		}
+	}
+	return out, nil
+}
+func (w *world) NoteMerged(context.Context) error { w.merges++; return nil }
+
 func (w *world) IdeaInEdit(id string) bool                      { return w.inEdit[id] }
 func (w *world) IdeaHasFiles(_ context.Context, id string) bool { return w.files[id] }
 func (w *world) AddIdeaFiles(_ context.Context, session, id, text string) string {
@@ -840,5 +858,35 @@ func TestIdeasByPlanAndModel(t *testing.T) {
 	step(t, s)
 	if len(w.starts) != 1 || w.starts[0].AccountID != "b" {
 		t.Errorf("%+v", w.starts)
+	}
+}
+
+// What an idea waits for goes first, however urgent the idea is, and then as
+// early as the idea itself would.
+func TestIdeasThatWaitForOthers(t *testing.T) {
+	w, s, _ := setup(t)
+	first, second, other := old("first", "p1"), old("second", "p1"), old("other", "p1")
+	first.Priority, second.Priority = core.PriorityLow, core.PriorityHigh
+	second.After = []string{"first"}
+	w.ideas = []core.Idea{first, second, other}
+	w.unfinished = map[string]core.IdeaStage{"first": core.IdeaNotStarted}
+	if got := states(t, s); got["second"].State != core.AutoIdeaAfter || got["second"].Reason != "“build first” comes first and has not been started" || got["first"].State != core.AutoIdeaNext {
+		t.Fatalf("%+v", got)
+	}
+	step(t, s)
+	if len(w.starts) != 1 || w.starts[0].IdeaID != "first" {
+		t.Fatalf("started %+v", w.starts)
+	}
+	for _, stage := range []core.IdeaStage{core.IdeaWorking, core.IdeaStopped, core.IdeaPullRequest} {
+		w.unfinished["first"] = stage
+		if got := states(t, s)["second"]; got.State != core.AutoIdeaAfter {
+			t.Errorf("%s: %+v", stage, got)
+		}
+	}
+	w.sessions[0].State = core.SessionClosed
+	delete(w.unfinished, "first")
+	step(t, s)
+	if len(w.starts) != 2 || w.starts[1].IdeaID != "second" {
+		t.Fatalf("started %+v", w.starts)
 	}
 }

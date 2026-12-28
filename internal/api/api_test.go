@@ -220,6 +220,18 @@ func TestIdeaStart(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i-taken/start", `{"project_id":"p1"}`), 409)
 	wantStatus(t, e.do("POST", "/api/v1/ideas/nope/start", `{"project_id":"p1"}`), 404)
 
+	// One that waits for another is started early only on purpose.
+	e.inbox.after = []string{"i-first"}
+	e.inbox.ahead = map[string][]core.IdeaAhead{"i1": {{Idea: core.Idea{ID: "i-first", ProjectID: "p1", Text: "the login page"}, Stage: core.IdeaWorking}}}
+	if body := wantStatus(t, e.do("POST", "/api/v1/ideas/i1/start", ""), 409); !strings.Contains(body, "“the login page” comes first and is being worked on") {
+		t.Errorf("refused with %s", body)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/start", `{"early":true}`), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"x","after":["i-first"]}`), 200)
+	if !e.rec.has("Inbox.OrderIdea i1 [i-first]") {
+		t.Fatalf("calls:\n%s", e.rec.all())
+	}
+
 	// Moving: to a project, back to unsorted, and not without saying where.
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/move", `{"project_id":""}`), 200)
 	if !e.rec.has("Inbox.MoveIdea i1 ") {

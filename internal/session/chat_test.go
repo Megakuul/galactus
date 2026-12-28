@@ -373,7 +373,7 @@ func TestProjectChatFilesMissingIdeas(t *testing.T) {
 	h.shutdown(h.m)
 	one, two := core.Idea{ID: "c1", ProjectID: "p1", Text: "one"}, core.Idea{ID: "c2", ProjectID: "p1", Text: "two"}
 	h.inbox.AddIdea(ctx, one)
-	h.m.saveChat(ctx, "p1", "installation", chatRecord{Filing: []core.Idea{one, two}, Messages: []core.ChatMessage{
+	h.m.saveChat(ctx, "p1", "installation", chatRecord{Filing: []ideaOrder{{Idea: one}, {Idea: two}}, Messages: []core.ChatMessage{
 		{Role: "user", Text: "both"}, {Role: "assistant", Text: "On the list."}}})
 	h.open()
 	if a := h.inbox.added; len(a) != 2 || a[1].ID != "c2" {

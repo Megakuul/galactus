@@ -901,7 +901,7 @@ func TestQuestions(t *testing.T) {
 
 func TestIdeas(t *testing.T) {
 	both(t, func(t *testing.T, s *Store) {
-		a := core.Idea{ID: "i1", ProjectID: "p1", Text: "dark mode", Source: "web", Done: core.IdeaDoneUser, CreatedAt: ts(0), Files: []core.Attachment{{Name: "a.png", Size: 7}}}
+		a := core.Idea{ID: "i1", ProjectID: "p1", Text: "dark mode", Source: "web", Done: core.IdeaDoneUser, CreatedAt: ts(0), Files: []core.Attachment{{Name: "a.png", Size: 7}}, After: []string{"i2", "i3"}}
 		b := core.Idea{ID: "i2", ProjectID: "p1", Text: "export", Source: "discord", CreatedAt: ts(time.Hour), SessionID: "s1"}
 		c := core.Idea{ID: "i3", Text: "unsorted", CreatedAt: ts(2 * time.Hour)}
 		for _, i := range []core.Idea{a, b, c} {

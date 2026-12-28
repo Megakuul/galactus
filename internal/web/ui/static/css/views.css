@@ -48,6 +48,11 @@
 .idea-row + .idea-row { border-top: 1px solid var(--line); }
 .idea-row > .grow { flex: 1 1 220px; }
 .idea-row-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 4px; }
+.idea-waits { display: flex; gap: 6px; margin-bottom: 4px; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.idea-waits > .icon { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+.idea-after { align-items: center; }
+.idea-after[hidden] { display: none; }
+.idea-after .chip { max-width: 100%; }
 .idea-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); flex: 0 1 auto; }
 .idea-move { width: auto; max-width: 150px; min-height: 34px; padding-block: 4px; font-size: var(--fs-sm); }
 .idea-capture { margin-bottom: var(--s-2); }
