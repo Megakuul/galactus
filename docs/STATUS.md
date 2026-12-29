@@ -26,6 +26,12 @@ and why something is as it is to `DECISIONS.md`.
   and stand-ins (`VERIFIED.md`). Seen on the real server on 2026-12-29: the
   update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, logs, the database and the Nix store stay on the
   main disk. A session with a background task that never ends is waited for up to 6 hours.
+- **The database and the saved states of sessions stay small** (D192, D193): events older than a day are in
+  files on any disk, and saved states hold only what the project's repository lacks. Both begin five minutes
+  after an update by themselves. Open: reading on the real server how large the database is then (Fleet > This
+  server; before it had 4.7 GB, estimated afterwards are 0.3 to 0.7).
+- **One session can be cleaned or packed, disks are evened out while nobody works, and the system disk grows**
+  (D194, D195). Tested with stand-ins and in a virtual machine, never on the real server.
 
 - **Finished sessions close by themselves** 10 minutes after their check says that everything
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
