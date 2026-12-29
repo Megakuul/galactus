@@ -113,6 +113,17 @@ func (g *Guard) keepReserve(main core.DiskPressure, set core.DiskSettings) {
 		return
 	}
 	have := g.reserved() > 0
+	defer func() {
+		if have == (g.reserved() > 0) {
+			return
+		}
+		// What Galactus itself took or gave back says nothing about the sessions.
+		g.mu.Lock()
+		if w := g.seen[""]; w != nil {
+			w.samples = nil
+		}
+		g.mu.Unlock()
+	}()
 	switch {
 	case have && main.FreeBytes < giveUp:
 		if err := os.Remove(g.Reserve); err != nil && !errors.Is(err, fs.ErrNotExist) {

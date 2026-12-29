@@ -3,6 +3,7 @@ package disk
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -207,6 +208,20 @@ func TestHoldBeforeFull(t *testing.T) {
 	look(20)
 	if g.reserved() == 0 {
 		t.Error("the reserve is not made again")
+	}
+
+	// Making the reserve is not a disk that fills.
+	os.Remove(g.Reserve)
+	g.Free = func(string) (uint64, uint64, error) {
+		if g.reserved() > 0 {
+			return 4 * gib, 38 * gib, nil
+		}
+		return 5*gib + gib/10, 38 * gib, nil
+	}
+	for range 9 {
+		if h := look(0); h != core.DiskHoldNone {
+			t.Fatalf("held for the reserve: %+v", got)
+		}
 	}
 
 	// A further disk concerns only those with files on it, however full it is,
