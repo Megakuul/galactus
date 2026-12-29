@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/megakuul/galactus/internal/rmtree"
@@ -282,24 +283,93 @@ func (d *Disks) Placed(dir string) []string {
 	return out
 }
 
-// places are the directories whose entries may be on another disk.
-func (d *Disks) places() []string {
-	trees, _ := filepath.Glob(filepath.Join(d.dataDir, "projects", "*", "sessions"))
-	return append(trees, filepath.Join(d.dataDir, "sessions"), filepath.Join(d.dataDir, "artifacts"), filepath.Join(d.dataDir, "caches"))
+// places are the directories whose entries may be on another disk, whoever
+// moved them there: the data directory, everything directly in it, and each
+// project with what is directly in that. What a session has inside its own
+// directories is not looked at.
+func (d *Disks) places() ([]string, error) {
+	out := []string{d.dataDir}
+	projects := filepath.Join(d.dataDir, "projects")
+	for _, dir := range []string{d.dataDir, projects} {
+		below, err := subdirs(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, below...)
+	}
+	trees, err := subdirs(projects)
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range trees {
+		below, err := subdirs(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, below...)
+	}
+	return out, nil
 }
 
+// subdirs are the directories in dir, those behind a link as well.
+func subdirs(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
+}
+
+// links returns the directories <disk>/galactus/<name> that something links
+// to, or to something inside them: people move directories by hand as well.
 func (d *Disks) links() (map[string]bool, error) {
+	places, err := d.places()
+	if err != nil {
+		return nil, err // rather delete nothing than too much
+	}
 	out := map[string]bool{}
-	for _, dir := range d.places() {
+	for _, dir := range places {
 		entries, err := os.ReadDir(dir)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err // rather delete nothing than too much
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, e := range entries {
-			if to := d.target(filepath.Join(dir, e.Name())); to != "" {
-				out[to] = true
+			if e.Type()&fs.ModeSymlink == 0 {
+				continue
+			}
+			to, err := os.Readlink(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue // renamed or deleted just now
+			}
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(dir, to)
+			}
+			for _, to := range []string{filepath.Clean(to), resolved(to)} {
+				rel, err := filepath.Rel(d.dir, to)
+				if err != nil {
+					continue
+				}
+				if parts := strings.Split(rel, string(filepath.Separator)); len(parts) >= 3 && parts[1] == subdir {
+					out[filepath.Join(d.dir, parts[0], subdir, parts[2])] = true
+				}
 			}
 		}
 	}
 	return out, nil
+}
+
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
