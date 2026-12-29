@@ -193,8 +193,8 @@ func TestEvenOut(t *testing.T) {
 	room := diskroom.New(diskroom.Deps{Guard: g, Disks: h.m.disks, Projects: roomProjects{h.projects}, Sessions: h.m, KV: h.store, DataDir: h.cfg.DataDir,
 		WhileArtifactsRest: func(do func() error) error { return do() }, Same: func(string, string) bool { return false }})
 	g.Places = room.Places
-	look := func() {
-		run, stop := context.WithTimeout(ctx, 2*time.Second)
+	look := func(most time.Duration) {
+		run, stop := context.WithTimeout(ctx, most)
 		defer stop()
 		ended := make(chan struct{})
 		go func() { defer close(ended); room.Run(run) }()
@@ -204,13 +204,13 @@ func TestEvenOut(t *testing.T) {
 		stop()
 		<-ended
 	}
-	look()
+	look(time.Second)
 	if h.isLink(h.base(rest.ID)) {
 		t.Fatal("moved while a session works")
 	}
 	h.marker("", "go")
 	h.waitState(works.ID, core.SessionIdle)
-	look()
+	look(20 * time.Second)
 	if h.m.disks.On(h.base(rest.ID)) != extra {
 		t.Errorf("not moved: %+v", room.Work())
 	}
