@@ -48,6 +48,16 @@ const (
 	importPath    = apiPrefix + "/projects/import"
 )
 
+// DiskRoom is what the API needs of *diskroom.Service.
+type DiskRoom interface {
+	Usage(ctx context.Context, refresh bool) (core.DiskUsage, error)
+	Work() []core.DiskWork
+	Files(ctx context.Context, sessionID string) (core.DiskFiles, error)
+	Move(ctx context.Context, m core.DiskMove) error
+	Free(ctx context.Context, disk string) error
+	Remove(ctx context.Context, sessionID string, discard bool) error
+}
+
 // Deps are the collaborators of the server. Store, Projects, Sessions,
 // Accounts, Nodes, Inbox, Bus and Static are required; Static serves the web
 // UI for every path that is not the API.
@@ -150,11 +160,13 @@ type Deps struct {
 	// AutoIdeas backs /ideas/auto: starting ideas without the user. Nil:
 	// the routes answer 501.
 	AutoIdeas core.AutoIdeas
+	// DiskRoom backs /disk/usage and what people do about a full disk
+	// (*diskroom.Service). Nil: the routes answer 501.
+	DiskRoom DiskRoom
 	// Disk backs /disk (*disk.Guard). Nil: the routes answer 501.
 	Disk interface {
 		Status(ctx context.Context) (core.DiskStatus, error)
 		Configure(ctx context.Context, set core.DiskSettings) error
-		Usage(ctx context.Context, refresh bool) (core.DiskUsage, error)
 	}
 	// Trouble backs GET /trouble (*trouble.Watch). Nil: the route answers 501.
 	Trouble interface{ Open() []core.Trouble }

@@ -37,6 +37,7 @@ import (
 	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/discord"
 	"github.com/megakuul/galactus/internal/disk"
+	"github.com/megakuul/galactus/internal/diskroom"
 	"github.com/megakuul/galactus/internal/guard"
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
@@ -89,6 +90,7 @@ type App struct {
 	Attachments *attach.Store
 	Host        *hoststat.Monitor
 	Disk        *disk.Guard
+	DiskRoom    *diskroom.Service
 	Trouble     *trouble.Watch
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
@@ -359,19 +361,17 @@ func (a *App) build() error {
 	}
 	a.Disk.Extra = disks.Extra
 	a.Disk.Further = disks.InUse
-	a.Disk.Places = func() []disk.Place {
-		projects := []string{filepath.Join(cfg.DataDir, "projects")}
-		trees, _ := filepath.Glob(filepath.Join(projects[0], "*", "sessions"))
-		for _, dir := range trees {
-			projects = append(projects, disks.Placed(dir)[1:]...)
-		}
-		return []disk.Place{
-			{Kind: core.DiskSessions, Dirs: append(disks.Placed(cfg.SessionsDir()), filepath.Join(cfg.DataDir, "attachments"))},
-			{Kind: core.DiskCaches, Dirs: append(disks.Placed(cfg.CachesDir()), a.Sessions.CacheDirs()...)},
-			{Kind: core.DiskProjects, Dirs: projects},
-			{Kind: core.DiskLogs, Dirs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")}},
-		}
-	}
+	a.DiskRoom = diskroom.New(diskroom.Deps{
+		Guard: a.Disk, Disks: disks, Projects: a.Projects, Sessions: a.Sessions, KV: a.Store, Log: log,
+		WhileArtifactsRest: a.AgentAPI.WhileArtifactsRest,
+		BackingUp: func(ctx context.Context) bool {
+			all, err := a.Backups.List(ctx)
+			return err == nil && slices.ContainsFunc(all, func(b core.BackupSetting) bool { return b.Kind == core.BackupOfState && b.Running })
+		},
+		DataDir: cfg.DataDir, Logs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")},
+	})
+	a.Disk.Places = a.DiskRoom.Places
+	a.Disk.Doing = a.DiskRoom.Doing
 
 	// `galactus delegate` starts sessions; the manager exists only now.
 	a.AgentAPI.SetDelegates(a.Sessions)
@@ -479,6 +479,7 @@ func (a *App) build() error {
 		AutoIdeas:            a.AutoIdeas,
 		Backups:              a.Backups,
 		Disk:                 a.Disk,
+		DiskRoom:             a.DiskRoom,
 		Trouble:              a.Trouble,
 		Checks: &api.Checks{
 			Console: func() []core.DeliveryCheck { return a.Settings.Get().Checks },
@@ -736,6 +737,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Disk.Run(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.DiskRoom.Run(runCtx)
 	}()
 	a.bg.Add(1)
 	go func() {

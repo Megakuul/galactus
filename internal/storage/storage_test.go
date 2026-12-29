@@ -59,7 +59,7 @@ func (f *fixture) on(p string) string {
 	if to == "" {
 		return ""
 	}
-	return filepath.Base(filepath.Dir(filepath.Dir(to)))
+	return filepath.Base(filepath.Dir(f.On(p)))
 }
 
 func TestPlacedWhereThereIsRoom(t *testing.T) {

@@ -158,6 +158,12 @@ type run struct {
 	// but the handoff's own turn, the one taking over nothing at all until
 	// it has the queue; messages sent meanwhile are kept (handoff.go).
 	moving bool
+	// toMove: its files go to another disk as soon as it stands still
+	// (diskmove.go).
+	toMove bool
+	// cache is the name of the directory with its project's shared caches that
+	// its processes use (caches.go).
+	cache string
 	// waiting: the agent has an open question in the inbox.
 	waiting bool
 	// resumeAfterAttach: a turn was paused for the attached terminal.
@@ -371,6 +377,7 @@ func (r *run) activate(ctx context.Context) error {
 	r.trim = make(chan struct{}, 1)
 	r.stopped = make(chan struct{})
 	r.loopDone = make(chan struct{})
+	r.takeCache()
 	r.touchCache()
 	if r.nix, err = r.newNixStore(); err != nil {
 		// Then nix makes a private store, which the cleanup deletes.
@@ -1090,8 +1097,11 @@ func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 		default:
 		}
 	}
-	if h != nil && r.adapter.LongLived() {
+	if h != nil && r.adapter.LongLived() && !r.cacheLeft() {
 		return h, false, nil
+	}
+	if h != nil && r.adapter.LongLived() {
+		r.stopProc(true) // so that its files are used no longer
 	}
 	as := r.agentSession()
 	as.Images = imagesIn(prompt, r.uploadsDir())
@@ -1470,7 +1480,7 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 	r.mu.Unlock()
 
 	close(r.stopped)
-	if detail == "" {
+	if detail == "" && !r.toMove {
 		r.closeAsides() // the session ends, not galactusd
 	}
 	if term != nil {

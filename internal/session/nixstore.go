@@ -49,8 +49,6 @@ experimental-features = nix-command flakes daemon-trust-override
 
 type nixStore struct {
 	r        *run
-	root     string // the store is <root>/nix/store
-	home     string
 	socket   string
 	daemon   string // the program
 	listener net.Listener
@@ -80,8 +78,6 @@ func (r *run) newNixStore() (*nixStore, error) {
 	if n.daemon == "" || len(n.socket) > 100 { // see newEgress
 		return nil, nil
 	}
-	dir := filepath.Join(m.projectCache(r.s.ProjectID), "nix")
-	n.root, n.home = filepath.Join(dir, "root"), filepath.Join(dir, "home")
 	if err := n.makeDirs(); err != nil {
 		return nil, err
 	}
@@ -100,12 +96,20 @@ func isExecutable(p string) bool {
 	return err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0
 }
 
+// dirs are where the store and the daemon's home are: with the caches the
+// session uses. The store is <root>/nix/store.
+func (n *nixStore) dirs() (root, home string) {
+	dir := filepath.Join(n.r.cacheDir(), "nix")
+	return filepath.Join(dir, "root"), filepath.Join(dir, "home")
+}
+
 // makeDirs makes what is mounted; the cleanup may have taken it away since.
 func (n *nixStore) makeDirs() error {
-	if _, err := n.r.m.makeCache(n.r.s.ProjectID); err != nil {
+	if err := n.r.m.disks.Mkdir(n.r.cacheDir()); err != nil {
 		return err
 	}
-	for _, d := range []string{filepath.Join(n.root, "nix", "store"), n.home} {
+	root, home := n.dirs()
+	for _, d := range []string{filepath.Join(root, "nix", "store"), home} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -118,8 +122,9 @@ func (n *nixStore) extend(spec *sandbox.Spec) {
 	if n == nil || n.makeDirs() != nil {
 		return
 	}
-	spec.RO = append(spec.RO, n.root, n.socket)
-	spec.Env = append(spec.Env, "NIX_REMOTE=unix://"+n.socket+"?root="+n.root)
+	root, _ := n.dirs()
+	spec.RO = append(spec.RO, root, n.socket)
+	spec.Env = append(spec.Env, "NIX_REMOTE=unix://"+n.socket+"?root="+root)
 }
 
 func (n *nixStore) serve() {
@@ -160,12 +165,13 @@ func (n *nixStore) serve() {
 }
 
 func (n *nixStore) spec() sandbox.Spec {
+	root, home := n.dirs()
 	return sandbox.Spec{
 		Name:    n.r.id,
-		Argv:    []string{n.daemon, "--stdio", "--force-untrusted", "--store", "local?root=" + n.root},
+		Argv:    []string{n.daemon, "--stdio", "--force-untrusted", "--store", "local?root=" + root},
 		Env:     append(n.r.m.baseEnv(false), "NIX_CONFIG="+nixDaemonConfig),
-		WorkDir: n.root,
-		Home:    n.home,
+		WorkDir: root,
+		Home:    home,
 		Egress:  n.r.egress.spec(),
 	}
 }

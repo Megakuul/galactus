@@ -119,6 +119,7 @@ func (s *Service) treeText(ctx context.Context, dir, commit string) ([]filetext.
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends git when there is enough
+	defer s.reading(dir)()
 	cmd := exec.CommandContext(ctx, s.gitBin, "cat-file", "--batch")
 	cmd.Dir, cmd.Env = dir, env
 	in, err := cmd.StdinPipe()

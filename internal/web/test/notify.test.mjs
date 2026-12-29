@@ -142,7 +142,7 @@ test('trouble in the background is told once, again when it gets worse, and goes
   const told = [];
   data.onNotify((n) => told.push(`${n.id} ${n.title}`));
   const failing = { id: 'service/v1', kind: 'service', title: 'Shop: web keeps failing', text: 'Its log says why.', url: '/deploy?cluster=c1', since: '2026-12-26T10:00:00Z' };
-  const low = { id: 'disk/main', kind: 'disk', title: 'The server\'s disk is nearly full', text: '5 GB', url: '/settings#cleanup', since: '2026-12-26T10:00:00Z' };
+  const low = { id: 'disk/main', kind: 'disk', title: 'The server\'s disk is nearly full', text: '5 GB', url: '/nodes/@server#disks', since: '2026-12-26T10:00:00Z' };
   data.trouble.replace([]);
   data.stateOf('trouble').set({ status: 'ready', error: null });
   data.takeTrouble([failing, low]);

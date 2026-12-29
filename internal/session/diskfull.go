@@ -23,7 +23,7 @@ const diskFullRest = "Leave alone what you did not make. Then go on with your wo
 // usesDisk reports whether the session has files on a disk
 // (core.DiskSpace.Dir). The database is on the main one, so all do there.
 func (r *run) usesDisk(disk string) bool {
-	return disk == "" || slices.ContainsFunc([]string{r.base, r.dir, r.m.projectCache(r.s.ProjectID)},
+	return disk == "" || slices.ContainsFunc([]string{r.base, r.dir, r.cacheDir()},
 		func(dir string) bool { return r.m.disks.On(dir) == disk })
 }
 

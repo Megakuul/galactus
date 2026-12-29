@@ -54,10 +54,12 @@ func (m *Manager) DropProject(ctx context.Context, projectID, dir string) error 
 		_, err := m.removeDir(ctx, m.cfg.SessionsDir(), filepath.Base(c))
 		errs = append(errs, err)
 	}
-	if _, err := m.cleanProjectCache(ctx, m.cfg.CachesDir(), projectID); err != nil && !errors.Is(err, os.ErrNotExist) {
-		errs = append(errs, err)
-	} else if _, err := os.Lstat(m.projectCache(projectID)); err == nil {
-		errs = append(errs, errors.New("the shared caches of the project are still in use"))
+	for _, name := range m.projectCaches(projectID) {
+		if _, err := m.cleanProjectCache(ctx, m.cfg.CachesDir(), name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		} else if _, err := os.Lstat(filepath.Join(m.cfg.CachesDir(), name)); err == nil {
+			errs = append(errs, errors.New("the shared caches of the project are still in use"))
+		}
 	}
 	accounts, err := m.deps.Accounts.List(ctx)
 	if err != nil {

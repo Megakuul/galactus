@@ -358,13 +358,13 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 		if err != nil || st.Level == core.DiskUnknown {
 			blind[string(core.TroubleDisk)] = true
 		} else {
-			disks := append([]core.DiskSpace{{Level: st.Level, FreeBytes: st.FreeBytes}}, st.Further...)
+			disks := append([]core.DiskSpace{{Level: st.Level, FreeBytes: st.FreeBytes, Doing: st.Doing}}, st.Further...)
 			for i, d := range disks {
 				id, name := "disk/"+d.Name, "The server's disk "+d.Name
 				if i == 0 {
 					id, name = "disk/main", "The server's disk"
 				}
-				f := finding{after: lowFor, Trouble: core.Trouble{ID: id, Kind: core.TroubleDisk, URL: "/settings#cleanup", Title: name + " is filling up"}}
+				f := finding{after: lowFor, Trouble: core.Trouble{ID: id, Kind: core.TroubleDisk, URL: "/nodes/@server#disks", Title: name + " is filling up"}}
 				left := disk.GB(d.FreeBytes) + " free. "
 				switch d.Level {
 				case core.DiskUnknown:
@@ -380,6 +380,9 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 					}
 				default:
 					continue
+				}
+				if d.Doing != "" {
+					f.Text += " " + d.Doing
 				}
 				out = append(out, f)
 			}

@@ -1,7 +1,8 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decision D91): session directories, working trees,
-// artifacts and what the sessions of a project share. The database, the repositories and everything else small stay in
-// the data directory.
+// disks of the server (decisions D91 and D190): session directories, working
+// trees, artifacts, what the sessions of a project share, the repositories and
+// the copies made of them. The database and everything else small stay in the
+// data directory. Move brings what exists to another disk (move.go).
 //
 // A disk is a directory <disks_dir>/<name>/galactus that this user may write.
 // The NixOS module mounts empty disks there (nix/disks.sh); the last part is
@@ -23,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/megakuul/galactus/internal/rmtree"
@@ -31,6 +33,12 @@ import (
 const (
 	// subdir is where Galactus's files are on a disk.
 	subdir = "galactus"
+	// keepDir is the directory in it for what versions before D190 did not
+	// place there. Their Sweep would take a repository for a leftover, should
+	// one of them run again after a failed update. It leaves alone what a link
+	// in one of its places leads to, so there is one to this directory.
+	keepDir  = "keep"
+	keepLink = ".keep-"
 	// minFree: a disk with less room gets nothing new. A session that builds
 	// a Nix environment of its own takes about 3.5 GB.
 	minFree = 4 << 30
@@ -143,9 +151,7 @@ func (d *Disks) Mkdir(path string) error {
 		}
 		for _, disk := range d.candidates() {
 			// A disk that turned read-only or full is passed over.
-			// The name says what it is; the backup leaves caches-* out.
-			name := filepath.Base(filepath.Dir(path)) + "-" + strings.TrimLeft(filepath.Base(path), ".") + "-*"
-			target, err := os.MkdirTemp(disk, name)
+			target, err := d.mkdirOn(disk, path)
 			if err != nil {
 				continue
 			}
@@ -160,6 +166,26 @@ func (d *Disks) Mkdir(path string) error {
 		}
 	}
 	return os.MkdirAll(path, 0o700)
+}
+
+// mkdirOn makes the directory on a further disk that path is to lead to.
+func (d *Disks) mkdirOn(disk, path string) (string, error) {
+	parent := filepath.Dir(path)
+	if !slices.Contains([]string{"sessions", "artifacts", "caches"}, filepath.Base(parent)) {
+		disk = filepath.Join(disk, keepDir)
+		if err := os.MkdirAll(disk, 0o700); err != nil {
+			return "", err
+		}
+		mark := filepath.Join(d.dataDir, "sessions", keepLink+filepath.Base(filepath.Dir(filepath.Dir(disk))))
+		if err := os.MkdirAll(filepath.Dir(mark), 0o700); err != nil {
+			return "", err
+		}
+		if err := os.Symlink(disk, mark); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	// The name says what it is; the backup leaves caches-* out.
+	return os.MkdirTemp(disk, filepath.Base(parent)+"-"+strings.TrimLeft(filepath.Base(path), ".")+"-*")
 }
 
 // MkdirTemp makes a new directory in dir as os.MkdirTemp does, placed as by
@@ -205,11 +231,49 @@ func (d *Disks) target(path string) string {
 	if err != nil {
 		return ""
 	}
-	// <disk>/galactus/<name>, nothing else.
-	if parts := strings.Split(rel, string(filepath.Separator)); len(parts) != 3 || parts[0] == ".." || parts[1] != subdir {
+	// <disk>/galactus/<name> or <disk>/galactus/keep/<name>, nothing else.
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 3 || parts[0] == ".." || parts[1] != subdir {
 		return ""
 	}
-	return to
+	if len(parts) == 3 && parts[2] != keepDir || len(parts) == 4 && parts[2] == keepDir {
+		return to
+	}
+	return ""
+}
+
+// RemoveBelow deletes dir as Remove does, with what those of its entries and
+// of their entries that were placed on another disk lead to.
+func (d *Disks) RemoveBelow(ctx context.Context, dir string) error {
+	var errs []error
+	for _, pattern := range []string{"*/*", "*"} {
+		for _, p := range children(dir, pattern) {
+			if d.target(p) != "" {
+				_, err := d.Remove(ctx, p)
+				errs = append(errs, err)
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	_, err := d.Remove(ctx, dir)
+	return err
+}
+
+// children is filepath.Glob in a directory whose name may have special
+// characters, with the names that begin with a dot.
+func children(dir, pattern string) (out []string) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		if pattern == "*" {
+			out = append(out, p)
+		} else if e.IsDir() {
+			out = append(out, children(p, "*")...)
+		}
+	}
+	return out
 }
 
 // Remove deletes path as rmtree.Remove does, with what is on another disk.
@@ -228,30 +292,40 @@ func (d *Disks) Remove(ctx context.Context, path string) (freed int64, err error
 // Sweep deletes what nothing links to any more: left by a crash, or because
 // its disk was missing when it was deleted.
 func (d *Disks) Sweep(ctx context.Context) error {
+	errs := []error{d.sweepMoves(ctx)}
 	var old []string
 	for _, disk := range d.Extra() {
+		if kept, err := os.ReadDir(filepath.Join(disk, keepDir)); err == nil {
+			for _, e := range kept {
+				if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > orphanAge {
+					old = append(old, filepath.Join(disk, keepDir, e.Name()))
+				}
+			}
+		}
 		entries, err := os.ReadDir(disk)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > orphanAge {
+			if fi, err := e.Info(); err == nil && e.Name() != keepDir && time.Since(fi.ModTime()) > orphanAge {
 				old = append(old, filepath.Join(disk, e.Name()))
 			}
 		}
 	}
+	// No move changes a link meanwhile: what it moved is as old as before.
+	swapMu.Lock()
+	defer swapMu.Unlock()
 	// Twice: a link that is renamed while a directory is listed can be missed.
 	for range 2 {
 		if len(old) == 0 {
-			return nil
+			return errors.Join(errs...)
 		}
 		used, err := d.links()
 		if err != nil {
-			return err
+			return errors.Join(append(errs, err)...)
 		}
 		old = slices.DeleteFunc(old, func(p string) bool { return used[p] })
 	}
-	var errs []error
 	for _, p := range old {
 		if _, err := rmtree.Remove(ctx, p); err != nil {
 			errs = append(errs, err)
@@ -263,10 +337,14 @@ func (d *Disks) Sweep(ctx context.Context) error {
 // On returns the further disk path was placed on, as Extra names it, and ""
 // for one that is on the disk with the data directory.
 func (d *Disks) On(path string) string {
-	if to := d.target(path); to != "" {
-		return filepath.Dir(to)
+	to := d.target(path)
+	if to == "" {
+		return ""
 	}
-	return ""
+	if to = filepath.Dir(to); filepath.Base(to) == keepDir {
+		to = filepath.Dir(to)
+	}
+	return to
 }
 
 // Placed returns dir and where those of its entries are that were placed on
@@ -284,8 +362,13 @@ func (d *Disks) Placed(dir string) []string {
 
 // places are the directories whose entries may be on another disk.
 func (d *Disks) places() []string {
-	trees, _ := filepath.Glob(filepath.Join(d.dataDir, "projects", "*", "sessions"))
-	return append(trees, filepath.Join(d.dataDir, "sessions"), filepath.Join(d.dataDir, "artifacts"), filepath.Join(d.dataDir, "caches"))
+	out := []string{filepath.Join(d.dataDir, "sessions"), filepath.Join(d.dataDir, "artifacts"), filepath.Join(d.dataDir, "caches")}
+	projects, _ := filepath.Glob(filepath.Join(d.dataDir, "projects", "*"))
+	for _, p := range projects {
+		// Its repository, and those that were replaced by another.
+		out = append(out, p, filepath.Join(p, "sessions"), filepath.Join(p, "snapshots"), filepath.Join(p, "look"))
+	}
+	return out
 }
 
 func (d *Disks) links() (map[string]bool, error) {
@@ -293,6 +376,9 @@ func (d *Disks) links() (map[string]bool, error) {
 	for _, dir := range d.places() {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, syscall.ENOTDIR) {
+				continue // a file among the projects
+			}
 			return nil, err // rather delete nothing than too much
 		}
 		for _, e := range entries {

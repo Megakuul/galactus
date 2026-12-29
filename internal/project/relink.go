@@ -48,8 +48,11 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 	if err != nil {
 		return core.Project{}, err
 	}
-	defer os.RemoveAll(tmp)
+	defer s.disks.RemoveBelow(context.WithoutCancel(ctx), tmp)
 	fresh := filepath.Join(tmp, "repo.git")
+	if err := s.disks.Mkdir(fresh); err != nil {
+		return core.Project{}, err
+	}
 	if _, err := s.gitAuth(ctx, tmp, repo, "clone", "--bare", "--quiet", s.remoteURL(repo), fresh); err != nil {
 		return core.Project{}, cloneError(repo, err)
 	}

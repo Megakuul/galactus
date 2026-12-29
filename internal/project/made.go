@@ -110,7 +110,7 @@ func (s *Service) untouched(ctx context.Context, repo string) bool {
 
 // adoptRemote takes a repository that an earlier attempt created on GitHub.
 func (s *Service) adoptRemote(ctx context.Context, p *core.Project, files map[string]file) error {
-	if err := os.RemoveAll(s.repoDir(*p)); err != nil {
+	if err := s.newRepoDir(*p); err != nil {
 		return err
 	}
 	s.forgetFormat(*p)

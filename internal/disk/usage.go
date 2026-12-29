@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -19,6 +20,23 @@ const usageAge = 10 * time.Minute
 type Place struct {
 	Kind core.DiskKind
 	Dirs []string
+	// What it belongs to, for whoever set Places; Measured returns it.
+	Project, Session, Label string
+	// Path is what Dirs has before the measurement resolves its links.
+	Path string
+}
+
+// Measured is a place and the space it takes.
+type Measured struct {
+	Place
+	Bytes uint64
+}
+
+// Measured returns the last measurement by place, and when that was.
+func (g *Guard) Measured() ([]Measured, time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.measured, g.usage.MeasuredAt
 }
 
 // Usage returns the last measurement of what uses the disk and starts a new
@@ -47,14 +65,20 @@ func (g *Guard) measure() {
 	}
 	seen := map[fileID]bool{}
 	var kinds []core.DiskKindUsage
+	var measured []Measured
 	var sum uint64
 	for _, p := range places {
-		k := core.DiskKindUsage{Kind: p.Kind}
+		m := Measured{Place: p}
 		for _, d := range p.Dirs {
-			k.Bytes += size(d, inner, seen)
+			m.Bytes += size(d, inner, seen)
 		}
-		sum += k.Bytes
-		kinds = append(kinds, k)
+		sum += m.Bytes
+		measured = append(measured, m)
+		i := slices.IndexFunc(kinds, func(k core.DiskKindUsage) bool { return k.Kind == p.Kind })
+		if i < 0 {
+			i, kinds = len(kinds), append(kinds, core.DiskKindUsage{Kind: p.Kind})
+		}
+		kinds[i].Bytes += m.Bytes
 	}
 	// The rest: the system, the database, everything that is not ours.
 	rest := core.DiskKindUsage{Kind: core.DiskSystem}
@@ -73,6 +97,7 @@ func (g *Guard) measure() {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.measured = measured
 	g.usage = core.DiskUsage{Kinds: append(kinds, rest), MeasuredAt: time.Now()}
 }
 

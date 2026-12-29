@@ -40,7 +40,7 @@ func (s *server) trouble() []core.Trouble {
 		}
 	}
 	if st := s.diskStatus(); st.Level != core.DiskOK {
-		t := core.Trouble{ID: "disk/main", Kind: core.TroubleDisk, Title: "The server's disk is filling up", Text: "17.0 GB free. Caches were deleted, which was not enough.", URL: "/settings#cleanup", Since: st.CheckedAt}
+		t := core.Trouble{ID: "disk/main", Kind: core.TroubleDisk, Title: "The server's disk is filling up", Text: "17.0 GB free. Caches were deleted, which was not enough.", URL: "/nodes/@server#disks", Since: st.CheckedAt}
 		if st.Level == core.DiskFull {
 			t.Severe, t.Title, t.Text = true, "The server's disk is nearly full", "17.0 GB free. Nothing new starts until there is room again."
 		}

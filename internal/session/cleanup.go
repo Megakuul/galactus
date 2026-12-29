@@ -84,6 +84,11 @@ type cleanup struct {
 	// and is held while the caches of one that has none are moved away.
 	busyMu sync.Mutex
 	busy   map[string]int
+	// caches are the names of the directories with what each project shares
+	// that new processes use, where that is not known from the disk, and
+	// renewed when a project at work was given another.
+	caches  map[string]string
+	renewed map[string]time.Time
 	// owed are the projects at work when space got short, and when that was.
 	owed map[string]time.Time
 

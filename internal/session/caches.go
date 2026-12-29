@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,8 +82,9 @@ func (m *Manager) cleanCaches(ctx context.Context, id string, ifIdle bool) (free
 
 // startProcess starts a process of the session and counts it while it runs.
 func (r *run) startProcess(spec sandbox.Spec) (*sandbox.Process, error) {
-	project := r.s.ProjectID
-	r.m.countProcess(r.id, project, 1)
+	// With the caches it was made for, whatever becomes current meanwhile.
+	cache := r.cacheName()
+	r.m.countProcess(r.id, cache, 1)
 	// The caches may have been deleted since the spec was made.
 	r.makeGoCaches()
 	if r.nix != nil {
@@ -90,14 +92,14 @@ func (r *run) startProcess(spec sandbox.Spec) (*sandbox.Process, error) {
 	}
 	p, err := r.m.sb.Start(spec)
 	if err != nil {
-		r.m.countProcess(r.id, project, -1)
+		r.m.countProcess(r.id, cache, -1)
 		return nil, err
 	}
 	r.m.capacity.watch(r, p)
 	go func() {
 		<-p.Done()
 		r.m.capacity.unwatch(p)
-		r.m.countProcess(r.id, project, -1)
+		r.m.countProcess(r.id, cache, -1)
 	}()
 	return p, nil
 }
@@ -129,14 +131,15 @@ func (m *Manager) cleanOwed(projectID string) {
 	}()
 }
 
-func (m *Manager) countProcess(sessionID, projectID string, n int) {
+// countProcess counts by session and by the directory with shared caches.
+func (m *Manager) countProcess(sessionID, cache string, n int) {
 	c := m.cleanup
 	c.busyMu.Lock()
 	defer c.busyMu.Unlock()
 	if c.busy == nil {
 		c.busy = map[string]int{}
 	}
-	for _, id := range []string{sessionID, projectID} {
+	for _, id := range []string{sessionID, cache} {
 		if c.busy[id] += n; c.busy[id] == 0 {
 			delete(c.busy, id)
 			if at, ok := c.owed[id]; ok {
@@ -182,7 +185,7 @@ func (m *Manager) CleanDisk(_ context.Context, disk string) (core.CacheCleanup, 
 		m.cleanup.owed = map[string]time.Time{}
 	}
 	for _, e := range entries {
-		if !onIt(filepath.Join(m.cfg.CachesDir(), e.Name())) {
+		if strings.HasPrefix(e.Name(), ".") || !onIt(filepath.Join(m.cfg.CachesDir(), e.Name())) {
 			continue
 		}
 		delete(m.cleanup.owed, e.Name())
@@ -213,7 +216,7 @@ func (m *Manager) cleanUnused(want func(path string) bool) (core.CacheCleanup, e
 		entries, _ := os.ReadDir(dir)
 		var out []string
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), removingPrefix) && want(filepath.Join(dir, e.Name())) {
+			if !strings.HasPrefix(e.Name(), ".") && want(filepath.Join(dir, e.Name())) {
 				out = append(out, e.Name())
 			}
 		}
@@ -288,21 +291,139 @@ func within(home, rel string) (string, bool) {
 	return dir, true
 }
 
+// cacheGen stands between the project and a number in the name of a directory
+// with shared caches that is not the project's first.
+const cacheGen = "-g"
+
 // projectCache is the directory with what the sessions of a project share.
 func (m *Manager) projectCache(projectID string) string {
-	return filepath.Join(m.cfg.CachesDir(), projectID)
+	return filepath.Join(m.cfg.CachesDir(), m.currentCache(projectID))
 }
 
-// makeCache makes that directory unless it exists, on the disk with the most
-// room.
-func (m *Manager) makeCache(projectID string) (string, error) {
-	dir := m.projectCache(projectID)
-	return dir, m.disks.Mkdir(dir)
+// projectCaches are the names of those a project has, the newest last.
+func (m *Manager) projectCaches(projectID string) (names []string) {
+	entries, _ := os.ReadDir(m.cfg.CachesDir())
+	for _, e := range entries {
+		if e.Name() == projectID || strings.HasPrefix(e.Name(), projectID+cacheGen) {
+			names = append(names, e.Name())
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return cacheNumber(a) - cacheNumber(b) })
+	return names
+}
+
+func cacheNumber(name string) int {
+	_, n, _ := strings.Cut(name, cacheGen)
+	i, _ := strconv.Atoi(n)
+	return i
+}
+
+// currentCache is the name of the one new processes use.
+func (m *Manager) currentCache(projectID string) string {
+	m.cleanup.busyMu.Lock()
+	defer m.cleanup.busyMu.Unlock()
+	return m.currentCacheLocked(projectID)
+}
+
+func (m *Manager) currentCacheLocked(projectID string) string {
+	c := m.cleanup
+	if name := c.caches[projectID]; name != "" {
+		return name
+	}
+	name := projectID
+	if all := m.projectCaches(projectID); len(all) > 0 {
+		name = all[len(all)-1]
+	}
+	if c.caches == nil {
+		c.caches = map[string]string{}
+	}
+	c.caches[projectID] = name
+	return name
+}
+
+// renewEvery is how long a project at work keeps its caches at least before
+// they are replaced once more: building them again takes its time.
+const renewEvery = 6 * time.Hour
+
+// renewCache gives a project at work new, empty caches, on the disk with the
+// most room. Each session takes them with its next process, and the old ones
+// are deleted with the last process that uses them. So their space comes back
+// without the project ever being at rest. With asked it is done however short
+// ago the last time was.
+func (m *Manager) renewCache(projectID string, asked bool) {
+	c := m.cleanup
+	c.busyMu.Lock()
+	old := m.currentCacheLocked(projectID)
+	if c.busy[old] == 0 || !asked && time.Since(c.renewed[projectID]) < renewEvery {
+		c.busyMu.Unlock()
+		return
+	}
+	if c.renewed == nil {
+		c.renewed = map[string]time.Time{}
+	}
+	if c.owed == nil {
+		c.owed = map[string]time.Time{}
+	}
+	c.renewed[projectID] = time.Now()
+	c.caches[projectID] = projectID + cacheGen + strconv.Itoa(max(cacheNumber(old), 1)+1)
+	c.owed[old] = time.Now()
+	c.busyMu.Unlock()
+	m.log.Info("session: a project at work gets new caches, for space is short", "project", projectID)
+
+	// A process that only waits for the next message would keep the old ones.
+	m.mu.Lock()
+	runs := slices.Collect(maps.Values(m.runs))
+	m.mu.Unlock()
+	for _, r := range runs {
+		select {
+		case <-r.ready:
+			if r.err == nil && r.projectID() == projectID {
+				select {
+				case r.trim <- struct{}{}:
+				default:
+				}
+			}
+		default:
+		}
+	}
+}
+
+// cacheName is the name of the shared caches the session's processes use.
+func (r *run) cacheName() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cache != "" {
+		return r.cache
+	}
+	return r.m.currentCache(r.s.ProjectID)
+}
+
+func (r *run) cacheDir() string { return filepath.Join(r.m.cfg.CachesDir(), r.cacheName()) }
+
+// takeCache has the session use the current caches of its project, unless a
+// process of it still uses others: a build must not find half of each.
+func (r *run) takeCache() {
+	c := r.m.cleanup
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c.busyMu.Lock()
+	defer c.busyMu.Unlock()
+	if r.cache == "" || c.busy[r.id] == 0 {
+		r.cache = r.m.currentCacheLocked(r.s.ProjectID)
+	}
+}
+
+// cacheLeft reports that the session's process should end between two turns,
+// because it is all that keeps caches that were replaced.
+func (r *run) cacheLeft() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cache != "" && len(r.tasks) == 0 && !r.selfTurn && r.cache != r.m.currentCache(r.s.ProjectID)
 }
 
 // touchCache notes that the project's shared caches are in use.
 func (r *run) touchCache() {
-	if dir, err := r.m.makeCache(r.s.ProjectID); err == nil {
+	if dir := r.cacheDir(); r.m.disks.Mkdir(dir) == nil {
 		now := time.Now()
 		_ = os.Chtimes(dir, now, now)
 	}
@@ -324,12 +445,12 @@ func (r *run) shareGoCaches(spec *sandbox.Spec) {
 
 // goCaches are the shared Go caches by the variable that names them.
 func (r *run) goCaches() map[string]string {
-	dir := r.m.projectCache(r.s.ProjectID)
+	dir := r.cacheDir()
 	return map[string]string{"GOCACHE": filepath.Join(dir, "go-build"), "GOMODCACHE": filepath.Join(dir, "go-mod")}
 }
 
 func (r *run) makeGoCaches() {
-	if _, err := r.m.makeCache(r.s.ProjectID); err != nil {
+	if err := r.m.disks.Mkdir(r.cacheDir()); err != nil {
 		return
 	}
 	for _, dir := range r.goCaches() {
@@ -365,13 +486,23 @@ func (m *Manager) sweepCaches(ctx context.Context, days int) error {
 			errs = append(errs, err)
 			continue
 		}
+		if strings.HasPrefix(e.Name(), ".") {
+			continue // it is being moved
+		}
+		projectID, _, _ := strings.Cut(e.Name(), cacheGen)
+		if e.Name() != m.currentCache(projectID) {
+			// Replaced while the project was at work (renewCache).
+			_, err := m.cleanProjectCache(ctx, dir, e.Name())
+			errs = append(errs, err)
+			continue
+		}
 		// The time is that of the directory itself, not of the link to
 		// another disk; without that disk the link's has to do.
 		used, err := os.Stat(filepath.Join(dir, e.Name()))
 		if err != nil {
 			used, err = e.Info()
 		}
-		if err != nil || time.Since(used.ModTime()) < time.Duration(days)*24*time.Hour || m.projectInUse(ctx, e.Name()) {
+		if err != nil || time.Since(used.ModTime()) < time.Duration(days)*24*time.Hour || m.projectInUse(ctx, projectID) {
 			continue
 		}
 		_, err = m.removeDir(ctx, dir, e.Name())

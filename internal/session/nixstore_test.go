@@ -94,7 +94,7 @@ func testSharedNixStore(t *testing.T, onDisk bool) {
 	const build = `nix --extra-experimental-features nix-command build --offline --no-link --print-out-paths --impure --expr '
 derivation { name = "shared"; system = builtins.currentSystem; builder = "/bin/sh"; args = [ "-c" "SCRIPT" ]; }'`
 	const plain = "echo made > $out"
-	root := h.m.lookup(a.ID).nix.root
+	root, _ := h.m.lookup(a.ID).nix.dirs()
 	if h.isLink(h.m.projectCache("p1")) != onDisk {
 		t.Fatal("the store is on the wrong disk")
 	}

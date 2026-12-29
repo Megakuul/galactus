@@ -39,10 +39,10 @@ func TestUsage(t *testing.T) {
 	dir := func(rel string) string { return filepath.Join(root, rel) }
 	g.Places = func() []Place {
 		return []Place{
-			{core.DiskSessions, []string{dir("sessions"), dir("disk2/s")}},
-			{core.DiskCaches, []string{dir("caches"), dir("sessions/a/home/.cache"), dir("sessions/b/home/.cache")}},
-			{core.DiskProjects, []string{dir("projects")}},
-			{core.DiskLogs, []string{dir("joblogs"), dir("missing")}},
+			{Kind: core.DiskSessions, Dirs: []string{dir("sessions"), dir("disk2/s")}},
+			{Kind: core.DiskCaches, Dirs: []string{dir("caches"), dir("sessions/a/home/.cache"), dir("sessions/b/home/.cache")}},
+			{Kind: core.DiskProjects, Dirs: []string{dir("projects")}},
+			{Kind: core.DiskLogs, Dirs: []string{dir("joblogs"), dir("missing")}},
 		}
 	}
 	g.Extra = func() []string { return []string{dir("disk2")} }

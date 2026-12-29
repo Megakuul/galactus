@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -56,7 +55,7 @@ func (s *Service) clearCreating(ctx context.Context, id string) error {
 	} else if !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(s.cfg.ProjectsDir(), c.Slug))
+	return s.disks.RemoveBelow(ctx, filepath.Join(s.cfg.ProjectsDir(), c.Slug))
 }
 
 // clearCreations does it for those begun before a moment, which nobody asked

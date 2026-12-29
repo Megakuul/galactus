@@ -52,6 +52,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 func (s *Service) snapshotDir(p core.Project, dir string) string {
@@ -76,7 +77,7 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 		// A snapshot of another format (made before the project's format was
 		// honoured) cannot hold this checkout's objects: start over.
 		if have, err := s.repoFormat(ctx, snap); err != nil || have != format {
-			if err := os.RemoveAll(snap); err != nil {
+			if _, err := s.disks.Remove(ctx, snap); err != nil {
 				return "", err
 			}
 		}
@@ -84,7 +85,13 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 		return "", err
 	}
 	if _, err := os.Stat(filepath.Join(snap, "objects")); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(snap), 0o700); err != nil {
+		// Also a link whose disk is not there: it is only a copy.
+		if storage.Check(snap) != nil {
+			if _, err := s.disks.Remove(ctx, snap); err != nil {
+				return "", err
+			}
+		}
+		if err := s.disks.Mkdir(snap); err != nil {
 			return "", err
 		}
 		if _, err := s.git(ctx, filepath.Dir(snap), "init", "--bare", "--quiet", format.initArg(), snap); err != nil {

@@ -68,6 +68,7 @@ func (s *Service) gitBytes(ctx context.Context, dir string, o gitOpts, args ...s
 	if err != nil {
 		return nil, err
 	}
+	defer s.reading(dir)()
 	cmd := exec.CommandContext(ctx, s.gitBin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(env, o.env...)

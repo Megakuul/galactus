@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 // LookCopy returns a clone of the default branch for someone who only reads
@@ -49,18 +50,18 @@ func (s *Service) LookCopy(ctx context.Context, projectID, key string) (dir, com
 	// Next to the copy, out of its reader's reach.
 	stamp := dir + ".commit"
 	if b, err := os.ReadFile(stamp); err == nil && string(b) == tip {
-		if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
+		if storage.Check(dir) == nil {
 			return dir, tip, nil
 		}
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", "", err
 	}
-	tmp, err := os.MkdirTemp(parent, ".tmp-")
+	tmp, err := s.disks.MkdirTemp(parent, ".tmp-")
 	if err != nil {
 		return "", "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer s.disks.Remove(context.WithoutCancel(ctx), tmp)
 	if _, err := s.git(ctx, parent, "clone", "--quiet", "--no-hardlinks", "--single-branch", "--branch", p.DefaultBranch, repo, tmp); err != nil {
 		return "", "", err
 	}
@@ -70,7 +71,7 @@ func (s *Service) LookCopy(ctx context.Context, projectID, key string) (dir, com
 	if err := os.Remove(stamp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if _, err := s.disks.Remove(ctx, dir); err != nil {
 		return "", "", err
 	}
 	if err := os.Rename(tmp, dir); err != nil {

@@ -2,9 +2,7 @@ package project
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -31,21 +29,6 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	unlock := s.lock(p.ID)
 	defer unlock()
 	s.icons.drop(p.ID)
-	// Working trees may lie on other disks, behind links.
-	trees := filepath.Join(dir, "sessions")
-	entries, err := os.ReadDir(trees)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var errs []error
-	for _, e := range entries {
-		if _, err := s.disks.Remove(ctx, filepath.Join(trees, e.Name())); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if err := errors.Join(errs...); err != nil {
-		return err
-	}
-	_, err = s.disks.Remove(ctx, dir)
-	return err
+	// What is in it may lie on other disks, behind links.
+	return s.disks.RemoveBelow(ctx, dir)
 }

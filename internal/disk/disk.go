@@ -56,6 +56,9 @@ type Guard struct {
 	// Extra lists directories on the further disks Galactus uses, one each,
 	// whose used space counts in Usage. Set it before use.
 	Extra func() []string
+	// Doing says what is done about a disk (core.DiskSpace.Dir) that is short
+	// (core.DiskStatus). Set it before use.
+	Doing func(dir string, level core.DiskLevel) string
 
 	store kv
 	bus   publisher
@@ -65,6 +68,8 @@ type Guard struct {
 	mu    sync.Mutex
 	seen  map[string]*watched // by core.DiskSpace.Dir
 	usage core.DiskUsage
+	// measured is what usage was made from.
+	measured []Measured
 }
 
 // watched is what look remembers of a disk.
@@ -113,6 +118,17 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 			}
 			d.Level, d.FreeBytes, d.TotalBytes = g.measureDisk(dir, set)
 			st.Further = append(st.Further, d)
+		}
+	}
+	if g.Doing != nil {
+		short := func(l core.DiskLevel) bool { return l == core.DiskLow || l == core.DiskFull }
+		if short(st.Level) {
+			st.Doing = g.Doing("", st.Level)
+		}
+		for i, d := range st.Further {
+			if short(d.Level) {
+				st.Further[i].Doing = g.Doing(d.Dir, d.Level)
+			}
 		}
 	}
 	return st, nil

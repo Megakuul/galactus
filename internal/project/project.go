@@ -144,6 +144,11 @@ type Service struct {
 	// skipFormatProbe makes createRemote rely on the refused push alone
 	// (tests of that fallback).
 	skipFormatProbe bool
+	// readers counts the git processes per repository (disks.go).
+	readers map[string]int
+	// frozen are the repositories where none may start; the channel is closed
+	// when they may again.
+	frozen map[string]chan struct{}
 	// icons caches Icon per project (icon.go).
 	icons iconCache
 }
@@ -191,6 +196,8 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 		locks:                map[string]*sync.Mutex{},
 		fetched:              map[string]time.Time{},
 		formats:              map[string]objectFormat{},
+		readers:              map[string]int{},
+		frozen:               map[string]chan struct{}{},
 	}
 	// Not under `go test`: any test of any package that creates a project
 	// would otherwise reach for the network. Tests of flakeLock set nixBin.
@@ -383,7 +390,7 @@ func (s *Service) create(ctx context.Context, in core.CreateProject, fill func(*
 			s.forgetMade(ctx, remote)
 		}
 		if !ok {
-			os.RemoveAll(s.projectDir(p))
+			_ = s.disks.RemoveBelow(context.WithoutCancel(ctx), s.projectDir(p))
 		}
 	}()
 	// The slug's directory is new, whatever an earlier one of that name held.
@@ -396,7 +403,9 @@ func (s *Service) create(ctx context.Context, in core.CreateProject, fill func(*
 		// The object format is whatever GitHub's repository has.
 		var empty bool
 		err := throughOutage(ctx, func() (err error) {
-			os.RemoveAll(s.repoDir(p))
+			if err := s.newRepoDir(p); err != nil {
+				return err
+			}
 			empty, err = s.cloneExisting(ctx, &p)
 			return err
 		})
@@ -597,10 +606,11 @@ func (s *Service) initEmpty(ctx context.Context, p *core.Project) (map[string]fi
 func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[string]file, format objectFormat) error {
 	work := filepath.Join(s.projectDir(*p), "init")
 	defer os.RemoveAll(work)
-	for _, d := range []string{work, s.repoDir(*p)} {
-		if err := os.RemoveAll(d); err != nil {
-			return err
-		}
+	if err := os.RemoveAll(work); err != nil {
+		return err
+	}
+	if err := s.newRepoDir(*p); err != nil {
+		return err
 	}
 	s.forgetFormat(*p)
 	// The format is always named: git's own default is about to change.

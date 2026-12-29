@@ -155,6 +155,13 @@ func (s *Server) DeleteArtifacts(sessionID string) error {
 	return err
 }
 
+// WhileArtifactsRest calls do while no artifact is stored, read or deleted.
+func (s *Server) WhileArtifactsRest(do func() error) error {
+	s.artifactMu.Lock()
+	defer s.artifactMu.Unlock()
+	return do()
+}
+
 // deleteArtifact removes one artifact of a session and returns its record.
 func (s *Server) deleteArtifact(sessionID, name string) (Artifact, error) {
 	dir, err := s.artifactDir(sessionID)

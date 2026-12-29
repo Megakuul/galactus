@@ -51,6 +51,9 @@ type DiskStatus struct {
 	TotalBytes uint64       `json:"total_bytes"`
 	CheckedAt  time.Time    `json:"checked_at"`
 	Further    []DiskSpace  `json:"further,omitempty"`
+	// Doing says in a sentence what Galactus is doing about the disk with the
+	// data directory while it is short. Everybody reads it: no names in it.
+	Doing string `json:"doing,omitempty"`
 }
 
 // DiskSpace is the space on one disk.
@@ -62,6 +65,7 @@ type DiskSpace struct {
 	Level      DiskLevel `json:"level"`
 	FreeBytes  uint64    `json:"free_bytes"`
 	TotalBytes uint64    `json:"total_bytes"`
+	Doing      string    `json:"doing,omitempty"` // as in DiskStatus
 }
 
 // TopicDisk is published when the level of a disk changes, and with every look while
@@ -89,6 +93,107 @@ type DiskUsage struct {
 	Kinds      []DiskKindUsage `json:"kinds"`       // null before the first measurement
 	MeasuredAt time.Time       `json:"measured_at"` // zero before it
 	Measuring  bool            `json:"measuring"`   // a new measurement is under way
+	// Disks is the same by disk, the one with the data directory first. Kinds
+	// is of all of them together.
+	Disks []DiskShare `json:"disks"`
+	// Work is what is being done about them and what was done lately, the
+	// newest first.
+	Work []DiskWork `json:"work"`
+}
+
+// DiskMain is the ID of the disk with the data directory.
+const DiskMain = "main"
+
+// DiskShare is what one disk holds.
+type DiskShare struct {
+	ID string `json:"id"` // DiskMain or the name of its mount point
+	DiskSpace
+	// Projects are those with files on it, the largest first.
+	Projects []DiskProject `json:"projects"`
+	// Others is what belongs to no project.
+	Others []DiskKindUsage `json:"others"`
+	// CacheBytes is how much of it caches take, FinishedBytes the files of
+	// closed sessions without them.
+	CacheBytes    uint64 `json:"cache_bytes"`
+	FinishedBytes uint64 `json:"finished_bytes"`
+}
+
+// DiskProject is what a project has on one disk.
+type DiskProject struct {
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	Bytes     uint64 `json:"bytes"`
+	// RepoBytes, CacheBytes and ChatBytes are what its sessions share.
+	RepoBytes  uint64        `json:"repo_bytes"`
+	CacheBytes uint64        `json:"cache_bytes"`
+	ChatBytes  uint64        `json:"chat_bytes"`
+	Sessions   []DiskSession `json:"sessions"` // the largest first
+}
+
+// DiskSession is what a session has on one disk.
+type DiskSession struct {
+	SessionID string       `json:"session_id"`
+	Title     string       `json:"title"`
+	State     SessionState `json:"state"`
+	Bytes     uint64       `json:"bytes"`
+	// CacheBytes is how much of it are caches, which go when it is closed.
+	CacheBytes uint64 `json:"cache_bytes"`
+}
+
+// What DiskWork.Kind can be.
+const (
+	DiskWorkMove   = "move"
+	DiskWorkFree   = "free"
+	DiskWorkRemove = "remove"
+)
+
+type DiskWorkState string
+
+const (
+	DiskWorkWaiting DiskWorkState = "waiting" // for its turn, or for a session to stand still
+	DiskWorkRunning DiskWorkState = "running"
+	DiskWorkDone    DiskWorkState = "done"
+	DiskWorkFailed  DiskWorkState = "failed"
+)
+
+// DiskWork is something done to give a disk room.
+type DiskWork struct {
+	ID    string        `json:"id"`
+	Kind  string        `json:"kind"` // DiskWorkMove, DiskWorkFree or DiskWorkRemove
+	State DiskWorkState `json:"state"`
+	// Auto: Galactus began it by itself.
+	Auto bool `json:"auto"`
+	// What it is about: a session, else a project, else the disk From.
+	ProjectID string `json:"project_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	Title     string `json:"title"`
+	From      string `json:"from,omitempty"` // names of disks
+	To        string `json:"to,omitempty"`
+	// Bytes is about how much there is to do, DoneBytes how much is done.
+	Bytes     uint64 `json:"bytes"`
+	DoneBytes uint64 `json:"done_bytes"`
+	// FreedBytes is how much room it gave.
+	FreedBytes uint64    `json:"freed_bytes"`
+	Detail     string    `json:"detail,omitempty"`
+	StartedAt  time.Time `json:"started_at"`
+	EndedAt    time.Time `json:"ended_at,omitzero"`
+}
+
+// DiskMove asks for a session or a whole project to be moved to a disk.
+type DiskMove struct {
+	ProjectID string `json:"project_id"`
+	SessionID string `json:"session_id"`
+	To        string `json:"to"` // DiskShare.ID
+}
+
+// DiskFiles says what removing the files of a session gives and takes.
+type DiskFiles struct {
+	SessionID string       `json:"session_id"`
+	State     SessionState `json:"state"`
+	Bytes     uint64       `json:"bytes"`
+	// Lost is work that is nowhere else, "" for none. With it the removal has
+	// to be asked for with discard.
+	Lost string `json:"lost,omitempty"`
 }
 
 // CacheCleanup is what deleting the caches gave.

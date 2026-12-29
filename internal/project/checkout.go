@@ -375,7 +375,7 @@ const removingPrefix = ".removing-"
 // checkout would pass for one in which somebody deleted files.
 // SweepCheckouts finishes what was interrupted.
 func (s *Service) removeCheckout(p core.Project, sessionID, dir string) error {
-	if err := os.RemoveAll(s.snapshotDir(p, dir)); err != nil {
+	if _, err := s.disks.Remove(context.Background(), s.snapshotDir(p, dir)); err != nil {
 		return err
 	}
 	gone := filepath.Join(filepath.Dir(dir), removingPrefix+sessionID)

@@ -23,7 +23,7 @@ func TestPushTrouble(t *testing.T) {
 		}
 		return told, over
 	}
-	low := core.Trouble{ID: "disk/main", Title: "nearly full", URL: "/settings#cleanup"}
+	low := core.Trouble{ID: "disk/main", Title: "nearly full", URL: "/nodes/@server#disks"}
 	full := core.Trouble{ID: "disk/main", Title: "full", Severe: true}
 	backup := core.Trouble{ID: "backup/p-1/c/db", Title: "backup failed"}
 	step := func(when string, wantTold, wantOver int, open ...core.Trouble) {

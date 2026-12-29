@@ -201,6 +201,9 @@ func (r *run) next() (message, *turn, bool) {
 	if r.closed || r.attached || len(r.queue) == 0 || (r.hold && !r.moving) {
 		return message{}, nil, false
 	}
+	if r.toMove && len(r.tasks) == 0 && !r.selfTurn {
+		return message{}, nil, false // its files go to another disk now (diskmove.go)
+	}
 	i := 0
 	if r.moving {
 		if i = slices.IndexFunc(r.queue, func(q message) bool { return q.handoff }); i < 0 {

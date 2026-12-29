@@ -312,6 +312,9 @@ func (s *Service) CreateFromBundle(ctx context.Context, in core.CreateProject, b
 
 func (s *Service) unbundle(ctx context.Context, p *core.Project, bundle, branch string) error {
 	repo := s.repoDir(*p)
+	if err := s.newRepoDir(*p); err != nil {
+		return err
+	}
 	if _, err := s.git(ctx, s.projectDir(*p), "clone", "--bare", "--quiet", bundle, repo); err != nil {
 		return fmt.Errorf("%w: the code in this file cannot be read: %v", core.ErrInvalid, err)
 	}
