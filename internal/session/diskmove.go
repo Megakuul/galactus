@@ -13,7 +13,7 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The files of sessions on their way to another disk (decision D190, package
+// The files of sessions on their way to another disk (decision D191, package
 // diskroom). A directory is copied while the session works; only for the last
 // step, which takes seconds, the session has to stand still. That is between
 // two of its turns: the runtime is taken down as for a restart, and set up
@@ -136,7 +136,7 @@ func (m *Manager) goOn(id string) {
 // wait, and it may be paused or at a limit.
 func (r *run) standsStillLocked() bool {
 	between := r.s.State != core.SessionRunning || len(r.queue) > 0 // a turn has settled
-	return between && !r.closed && r.turn == nil && len(r.tasks) == 0 && !r.selfTurn && r.settle == nil && !r.attached && !r.moving && !r.pushing &&
+	return between && !r.closed && r.turn == nil && len(r.tasks) == 0 && !r.selfTurn && r.settle == nil && !r.attached && !r.moving && !r.pushing && !r.holding.Load() &&
 		(r.meta.Pause == nil || r.meta.Pause.Settled)
 }
 

@@ -75,6 +75,9 @@ func (d *Disks) Begin(ctx context.Context, path, to string, keep uint64) (_ *Mov
 	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSymlink != 0 && d.target(path) == "" {
 		return nil, cmp.Or(err, fmt.Errorf("%s is a link that Galactus did not make", path))
 	}
+	if to == "" && d.On(filepath.Dir(path)) != "" {
+		return nil, fmt.Errorf("%s was linked to another disk by hand, so what is in it stays there", filepath.Dir(path))
+	}
 	if _, on := moving.LoadOrStore(path, true); on {
 		return nil, ErrMoving
 	}
@@ -158,8 +161,9 @@ func (m *Move) End(ctx context.Context) (freed int64, err error) {
 
 // sweepMoves deletes what interrupted moves left.
 func (d *Disks) sweepMoves(ctx context.Context) error {
-	var errs []error
-	for _, dir := range d.places() {
+	places, err := d.places()
+	errs := []error{err}
+	for _, dir := range places {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			name, ok := strings.CutPrefix(e.Name(), movedPrefix)

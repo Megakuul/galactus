@@ -350,7 +350,9 @@ func (a *App) build() error {
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
-	a.Disk.OnFull = a.Sessions.TellDiskFull
+	a.Disk.OnShort = a.Sessions.TellDiskFull
+	a.Disk.Hold = a.Sessions.HoldDisk
+	a.Disk.Reserve, a.Disk.ReserveBytes = filepath.Join(cfg.DataDir, ".reserve"), 1<<30
 	a.Sessions.KeepFree(a.Disk.Keep)
 	a.Disk.OnLow = func(dir string) {
 		go func() {
@@ -371,7 +373,7 @@ func (a *App) build() error {
 		DataDir: cfg.DataDir, Logs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")},
 	})
 	a.Disk.Places = a.DiskRoom.Places
-	a.Disk.Doing = a.DiskRoom.Doing
+	a.Disk.Doing, a.Disk.Copied = a.DiskRoom.Doing, a.DiskRoom.Copied
 
 	// `galactus delegate` starts sessions; the manager exists only now.
 	a.AgentAPI.SetDelegates(a.Sessions)

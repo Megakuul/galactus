@@ -256,3 +256,46 @@ func TestKeepFree(t *testing.T) {
 		t.Error("not placed on the disk with room")
 	}
 }
+
+// What somebody moved to a further disk by hand and linked is in use, however
+// deep the link leads.
+func TestSweepKeepsLinksMadeByHand(t *testing.T) {
+	f := setup(t, "a")
+	link := func(rel, to string) string {
+		p, to := filepath.Join(f.dataDir, rel), filepath.Join(f.disk("a"), to)
+		for _, dir := range []string{filepath.Dir(p), to} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(to, "file"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	kept := []string{link("projects/claw/snapshots", "claw-snapshots"), link("projects/p/look", "moved/p/look"), link("joblogs", "logs")}
+	os.MkdirAll(filepath.Join(f.disk("a"), "nobody"), 0o700)
+	old := time.Now().Add(-2 * orphanAge)
+	entries, _ := os.ReadDir(f.disk("a"))
+	for _, e := range entries {
+		os.Chtimes(filepath.Join(f.disk("a"), e.Name()), old, old)
+	}
+	if err := f.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range kept {
+		if _, err := os.Stat(filepath.Join(p, "file")); err != nil {
+			t.Errorf("deleted: %v", err)
+		}
+		// What is in it is known to be there, too.
+		if on := f.On(filepath.Join(p, "file")); on != f.disk("a") {
+			t.Errorf("%s is said to be on %q", p, on)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.disk("a"), "nobody")); err == nil {
+		t.Error("what nothing links to is still there")
+	}
+}

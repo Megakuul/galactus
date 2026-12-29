@@ -1,5 +1,5 @@
 // Package diskroom keeps the disks of the control plane from running full
-// (decision D190). When one gets short, long before anything stops, it brings
+// (decision D191). When one gets short, long before anything stops, it brings
 // what is on it to a disk with room, while the sessions work. In the console
 // people see what uses each disk and have single sessions and projects moved,
 // room made, or the files of a session deleted.
@@ -120,7 +120,8 @@ type Service struct {
 	stuck  map[string]bool      // by disk: short, and nothing more can be moved
 	ctx    context.Context      // of Run
 	wg     sync.WaitGroup
-	wanted []core.DiskMove // asked for by people and not done, across restarts
+	wrote  map[string]uint64 // by core.DiskSpace.Dir: what ended moves copied there
+	wanted []core.DiskMove   // asked for by people and not done, across restarts
 }
 
 type work struct {
@@ -142,7 +143,7 @@ func New(d Deps) *Service {
 		}
 	}
 	return &Service{d: d, copying: make(chan struct{}, 1), wake: make(chan struct{}, 1),
-		busy: map[string]bool{}, retry: map[string]time.Time{}, stuck: map[string]bool{}}
+		busy: map[string]bool{}, retry: map[string]time.Time{}, stuck: map[string]bool{}, wrote: map[string]uint64{}}
 }
 
 // ------------------------------------------------------------------ the disks
@@ -479,6 +480,7 @@ func (s *Service) end(w *work, err error) {
 		w.EndedAt, w.State = time.Now().UTC(), core.DiskWorkDone
 		if w.copied != nil {
 			w.base += uint64(w.copied())
+			s.wrote[w.to] += uint64(w.copied())
 			w.copied = nil
 		}
 		w.DoneBytes = w.base
@@ -499,6 +501,19 @@ func (s *Service) end(w *work, err error) {
 // plain is an error as people read it.
 func plain(err error) string {
 	return strings.TrimPrefix(err.Error(), core.ErrConflict.Error()+": ")
+}
+
+// Copied is disk.Guard.Copied.
+func (s *Service) Copied(dir string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.wrote[dir]
+	for _, w := range s.work {
+		if w.to == dir && w.copied != nil {
+			n += uint64(w.copied())
+		}
+	}
+	return n
 }
 
 // Doing is disk.Guard.Doing.

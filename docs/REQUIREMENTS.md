@@ -653,13 +653,14 @@ project.
   Never by logging in to the server, running commands there or bringing all sessions to rest.
 - **Behaves:** Every disk in use is watched. Well before one is short, files on it move to a disk
   with room while the sessions work, each at work between two of its turns; an interrupted
-  move loses nothing, and an enlarged disk is used by itself (D190). The console lists for each
+  move loses nothing, and an enlarged disk is used by itself (D191). The console lists for each
   disk what uses it by project and session and moves, frees or removes it, saying before
   what that gives and takes. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,
   or it is full, it reaches the phone and Discord and stands on Home. Only when the main
-  disk is full nothing new starts (D83, D91, D139, D164). The warning leads to these actions and
-  says what Galactus is doing.
+  disk is full nothing new starts (D83, D91, D139, D164). Before a disk overflows all the same, the
+  sessions that write to it are held and continue by themselves (D190). The warning leads to
+  these actions and says what Galactus is doing.
 - **Proof:** Fill the main disk while a session works: everything goes to the second one, the
   session finishes its turn and answers the message that waited. Fill the second disk: a
   warning names it, its caches are deleted, and new work goes to the other one.

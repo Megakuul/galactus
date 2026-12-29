@@ -86,7 +86,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `testlog` | `core.TestLog`: per project what tests ran on which content, suites that take too long, unreliable tests (D189). |
 | `storage` | Which disk a project's repository, copies and caches and a session's directories, working tree and artifacts are on (D91), and moving one of them to another disk. |
-| `diskroom` | Keeps disks from running full: decides what moves when, what uses which disk by project and session, and what people do about it (D190). |
+| `diskroom` | Keeps disks from running full: decides what moves when, what uses which disk by project and session, and what people do about it (D191). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
 

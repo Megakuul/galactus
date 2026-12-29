@@ -613,6 +613,7 @@ in
         default = [
           "${cfg.dataDir}/.cache"
           "${cfg.dataDir}/caches"
+          "${cfg.dataDir}/.reserve"
           "${disksDir}/*/galactus/caches-*"
           "${cfg.dataDir}/deploy/cm"
           "node_modules"
@@ -620,7 +621,7 @@ in
         ];
         defaultText = literalExpression ''
           [
-            "''${dataDir}/.cache" "''${dataDir}/caches" "/var/lib/galactus-disks/*/galactus/caches-*"
+            "''${dataDir}/.cache" "''${dataDir}/caches" "''${dataDir}/.reserve" "/var/lib/galactus-disks/*/galactus/caches-*"
             "''${dataDir}/deploy/cm" "node_modules" ".direnv"
           ]
         '';

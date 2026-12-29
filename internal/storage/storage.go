@@ -1,5 +1,5 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decisions D91 and D190): session directories, working
+// disks of the server (decisions D91 and D191): session directories, working
 // trees, artifacts, what the sessions of a project share, the repositories and
 // the copies made of them. The database and everything else small stay in the
 // data directory. Move brings what exists to another disk (move.go).
@@ -33,7 +33,7 @@ import (
 const (
 	// subdir is where Galactus's files are on a disk.
 	subdir = "galactus"
-	// keepDir is the directory in it for what versions before D190 did not
+	// keepDir is the directory in it for what versions before D191 did not
 	// place there. Their Sweep would take a repository for a leftover, should
 	// one of them run again after a failed update. It leaves alone what a link
 	// in one of its places leads to, so there is one to this directory.
@@ -269,7 +269,7 @@ func children(dir, pattern string) (out []string) {
 		p := filepath.Join(dir, e.Name())
 		if pattern == "*" {
 			out = append(out, p)
-		} else if e.IsDir() {
+		} else if e.IsDir() || e.Type()&fs.ModeSymlink != 0 { // also one that was linked by hand
 			out = append(out, children(p, "*")...)
 		}
 	}
@@ -334,17 +334,27 @@ func (d *Disks) Sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// On returns the further disk path was placed on, as Extra names it, and ""
-// for one that is on the disk with the data directory.
+// On returns the further disk path is on, as Extra names it, and "" for one
+// that is on the disk with the data directory. It may be there because of a
+// link somebody made by hand, also to a directory above it.
 func (d *Disks) On(path string) string {
-	to := d.target(path)
-	if to == "" {
+	if d == nil || d.dir == "" {
 		return ""
 	}
-	if to = filepath.Dir(to); filepath.Base(to) == keepDir {
-		to = filepath.Dir(to)
+	to := d.target(path) // also while its disk is away
+	if to == "" {
+		to = resolved(path)
 	}
-	return to
+	for _, dir := range []string{d.dir, resolved(d.dir)} {
+		rel, err := filepath.Rel(dir, to)
+		if err != nil {
+			continue
+		}
+		if parts := strings.Split(rel, string(filepath.Separator)); len(parts) >= 3 && parts[0] != ".." && parts[1] == subdir {
+			return filepath.Join(d.dir, parts[0], subdir)
+		}
+	}
+	return ""
 }
 
 // Placed returns dir and where those of its entries are that were placed on
@@ -360,32 +370,96 @@ func (d *Disks) Placed(dir string) []string {
 	return out
 }
 
-// places are the directories whose entries may be on another disk.
-func (d *Disks) places() []string {
-	out := []string{filepath.Join(d.dataDir, "sessions"), filepath.Join(d.dataDir, "artifacts"), filepath.Join(d.dataDir, "caches")}
-	projects, _ := filepath.Glob(filepath.Join(d.dataDir, "projects", "*"))
-	for _, p := range projects {
-		// Its repository, and those that were replaced by another.
-		out = append(out, p, filepath.Join(p, "sessions"), filepath.Join(p, "snapshots"), filepath.Join(p, "look"))
+// places are the directories whose entries may be on another disk, whoever
+// moved them there: the data directory, everything directly in it, and each
+// project with what is directly in that. What a session has inside its own
+// directories is not looked at.
+func (d *Disks) places() ([]string, error) {
+	out := []string{d.dataDir}
+	projects := filepath.Join(d.dataDir, "projects")
+	for _, dir := range []string{d.dataDir, projects} {
+		below, err := subdirs(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, below...)
 	}
-	return out
+	trees, err := subdirs(projects)
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range trees {
+		below, err := subdirs(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, below...)
+	}
+	return out, nil
 }
 
+// subdirs are the directories in dir, those behind a link as well.
+func subdirs(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
+}
+
+// links returns the directories <disk>/galactus/<name> that something links
+// to, or to something inside them: people move directories by hand as well.
 func (d *Disks) links() (map[string]bool, error) {
+	places, err := d.places()
+	if err != nil {
+		return nil, err // rather delete nothing than too much
+	}
 	out := map[string]bool{}
-	for _, dir := range d.places() {
+	for _, dir := range places {
 		entries, err := os.ReadDir(dir)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			if errors.Is(err, syscall.ENOTDIR) {
-				continue // a file among the projects
-			}
-			return nil, err // rather delete nothing than too much
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, e := range entries {
-			if to := d.target(filepath.Join(dir, e.Name())); to != "" {
-				out[to] = true
+			if e.Type()&fs.ModeSymlink == 0 {
+				continue
+			}
+			to, err := os.Readlink(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue // renamed or deleted just now
+			}
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(dir, to)
+			}
+			for _, to := range []string{filepath.Clean(to), resolved(to)} {
+				rel, err := filepath.Rel(d.dir, to)
+				if err != nil {
+					continue
+				}
+				if parts := strings.Split(rel, string(filepath.Separator)); len(parts) >= 3 && parts[1] == subdir {
+					out[filepath.Join(d.dir, parts[0], subdir, parts[2])] = true
+					if len(parts) > 3 && parts[2] == keepDir {
+						out[filepath.Join(d.dir, parts[0], subdir, keepDir, parts[3])] = true
+					}
+				}
 			}
 		}
 	}
 	return out, nil
+}
+
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }

@@ -5,15 +5,16 @@ import { fmtBytes, plural } from './format.js';
 /** The banner for a core.DiskStatus: {text, tone}, or null while there is room on every disk. */
 export function diskBanner(d) {
   if (!d) return null;
-  const short = [d, ...(d.further || [])].filter((x) => x.level === 'low' || x.level === 'full');
+  const short = [d, ...(d.further || [])].filter((x) => x.holds || x.level === 'low' || x.level === 'full');
   if (!short.length) return null;
   const said = new Set();
+  const held = (x) => (x.holds ? ' Sessions that write to it are held and continue by themselves when there is room.' : '');
   const text = (x) => {
     const left = `${fmtBytes(x.free_bytes)} of ${fmtBytes(x.total_bytes)} left`;
-    if (x === d) return x.level === 'full' ? `The server's disk is nearly full: ${left}. No new session or idea starts until there is room.` : `The server's disk is filling up: ${left}.`;
+    if (x === d) return x.level === 'full' ? `The server's disk is nearly full: ${left}. No new session or idea starts until there is room.${held(x)}` : `The server's disk is filling up: ${left}.${held(x)}`;
     return x.level === 'full'
-      ? `The server's disk ${x.name} is nearly full: ${left}. Sessions with files on it may soon fail; nothing new is put there.`
-      : `The server's disk ${x.name} is filling up: ${left}.`;
+      ? `The server's disk ${x.name} is nearly full: ${left}. Nothing new is put there.${held(x)}`
+      : `The server's disk ${x.name} is filling up: ${left}.${held(x)}`;
   };
   return { tone: short.some((x) => x.level === 'full') ? 'danger' : 'warning', text: short.map((x) => {
     const doing = x.doing && !said.has(x.doing) ? ` ${x.doing}` : '';

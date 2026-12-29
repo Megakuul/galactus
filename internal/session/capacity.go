@@ -164,13 +164,17 @@ type capacity struct {
 	// memory is what each session takes now, peak the most since its turn
 	// began, without its heavy commands.
 	memory, peak map[string]uint64
-	procs        map[*sandbox.Process]*run
-	heavy        map[string]bool // keys of the commands counted already
-	load         loadRecord
-	dirty        bool
-	stoppedAt    time.Time // the last command that was stopped
-	jobs         int       // on machines within loadDays
-	jobsAt       time.Time
+	// wrote is what each session wrote to disks lately: every look counts a
+	// tenth less than the next. total is what each process wrote so far.
+	wrote     map[string]float64
+	total     map[*sandbox.Process]uint64
+	procs     map[*sandbox.Process]*run
+	heavy     map[string]bool // keys of the commands counted already
+	load      loadRecord
+	dirty     bool
+	stoppedAt time.Time // the last command that was stopped
+	jobs      int       // on machines within loadDays
+	jobsAt    time.Time
 }
 
 // loadRecord is what was measured, stored over restarts.
@@ -190,7 +194,7 @@ type loadDay struct {
 
 func newCapacity() *capacity {
 	return &capacity{host: hostNow, waiting: map[string]waiter{}, entering: map[string]bool{}, memory: map[string]uint64{},
-		peak: map[string]uint64{}, procs: map[*sandbox.Process]*run{}, heavy: map[string]bool{}}
+		peak: map[string]uint64{}, wrote: map[string]float64{}, total: map[*sandbox.Process]uint64{}, procs: map[*sandbox.Process]*run{}, heavy: map[string]bool{}}
 }
 
 // today returns the record of the day, and forgets those that are too old.
@@ -306,6 +310,9 @@ func (m *Manager) admits(w waiter, h hostState, now time.Time) bool {
 // now. If not, the session is woken when it may. It is asked by the session's
 // own goroutine right before next.
 func (r *run) room() bool {
+	if !r.diskRoom() {
+		return false
+	}
 	if serverPoll <= 0 {
 		return true
 	}
@@ -353,7 +360,13 @@ func (r *run) room() bool {
 		r.note(fmt.Sprintf("waiting for room: the server has none for one more session beside those at work (%d). This one starts by itself as soon as there is.",
 			len(r.m.workingBeside(r.id))), map[string]any{"waits_for_room": true})
 	}
-	// Also one that was written while the session waited already.
+	r.waitsLongerNote("message queued; it is delivered when the server has room")
+	return false
+}
+
+// waitsLongerNote records that the session only waits, and says of each
+// message that waits with it, also one written meanwhile, that it does.
+func (r *run) waitsLongerNote(detail string) {
 	r.mu.Lock()
 	if only := len(r.tasks) == 0 && !r.selfTurn; r.meta.OnlyWaited != only {
 		r.meta.OnlyWaited = only
@@ -362,9 +375,8 @@ func (r *run) room() bool {
 	unseen := slices.DeleteFunc(slices.Clone(r.queue), func(q message) bool { return q.Auto || q.Noted || q.Shown || q.handoff || q.Pause })
 	r.mu.Unlock()
 	for _, q := range unseen {
-		r.noteQueued("message queued; it is delivered when the server has room", q)
+		r.noteQueued(detail, q)
 	}
-	return false
 }
 
 // mark says in a list from the store which sessions wait.
@@ -460,7 +472,9 @@ func (r *run) stopWaiting() bool {
 	c := r.m.capacity
 	c.mu.Lock()
 	_, ok := c.waiting[r.id]
+	ok = r.m.diskHolds.leave(r.id) || ok
 	if ok {
+		r.update(func(s *core.Session) { s.WaitsForRoom, s.WaitsForDisk = false, false })
 		r.mu.Lock()
 		r.hold = true
 		r.mu.Unlock()
@@ -477,6 +491,8 @@ func (c *capacity) forget(r *run) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.leave(r)
+	r.m.diskHolds.leave(r.id)
+	delete(c.wrote, r.id)
 	for _, m := range []map[string]uint64{c.memory, c.peak} {
 		delete(m, r.id)
 	}
@@ -493,6 +509,7 @@ func (c *capacity) watch(r *run, p *sandbox.Process) {
 func (c *capacity) unwatch(p *sandbox.Process) {
 	c.mu.Lock()
 	delete(c.procs, p)
+	delete(c.total, p)
 	c.mu.Unlock()
 }
 
@@ -558,8 +575,17 @@ func (m *Manager) lookAtServer() {
 	memory, light := map[string]uint64{}, map[string]uint64{}
 	alive := map[string]bool{}
 	var commands []running
+	for id := range c.wrote {
+		if c.wrote[id] *= 0.9; c.wrote[id] < 4096 {
+			delete(c.wrote, id)
+		}
+	}
 	for p, r := range c.procs {
 		u := p.Usage(table)
+		if u.WrittenBytes > c.total[p] { // less when a child ended just now
+			c.wrote[r.id] += float64(u.WrittenBytes - c.total[p])
+			c.total[p] = u.WrittenBytes
+		}
 		memory[r.id] += u.MemoryBytes
 		light[r.id] += u.MemoryBytes
 		for _, x := range u.Commands {

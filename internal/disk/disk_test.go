@@ -3,8 +3,11 @@ package disk
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -39,7 +42,7 @@ func TestGuard(t *testing.T) {
 		return uint64(gb * gib), 40 * gib, broken
 	}
 	told := 0
-	g.OnFull = func(core.DiskSpace) { told++ }
+	g.OnShort = func(core.DiskSpace) { told++ }
 
 	for i, c := range []struct {
 		free   float64
@@ -49,7 +52,7 @@ func TestGuard(t *testing.T) {
 		refuse bool
 	}{
 		{20, core.DiskOK, 0, 0, false},
-		{5, core.DiskLow, 1, 0, false},
+		{5, core.DiskLow, 1, 1, false},
 		{2, core.DiskFull, 2, 1, true},
 		{1, core.DiskFull, 3, 1, true},
 		// Going back and forth at the limit does not tell the sessions again.
@@ -95,7 +98,7 @@ func TestGuardFurtherDisks(t *testing.T) {
 	g.Further = func() []string { return further }
 	g.Name = func(dir string) string { return "disk " + dir[len(dir)-1:] }
 	var full, low []string
-	g.OnFull = func(d core.DiskSpace) { full = append(full, d.Dir+"="+d.Name) }
+	g.OnShort = func(d core.DiskSpace) { full = append(full, d.Dir+"="+d.Name) }
 	g.OnLow = func(dir string) { low = append(low, dir) }
 
 	g.look(ctx)
@@ -140,5 +143,104 @@ func TestFreeReadsTheRealDisk(t *testing.T) {
 	free, total, err := free(t.TempDir())
 	if err != nil || total == 0 || free > total {
 		t.Errorf("%d of %d: %v", free, total, err)
+	}
+}
+
+// Nine sessions write on while the guard only warns: they are held before
+// the disk is full, for its speed as well as for its level, and go on later.
+func TestHoldBeforeFull(t *testing.T) {
+	m := &memory{kv: map[string][]byte{}}
+	g := New(m, m, "/data", nil)
+	var free uint64
+	now := time.Now()
+	g.now = func() time.Time { return now }
+	g.Free = func(string) (uint64, uint64, error) { return free, 38 * gib, nil }
+	g.Reserve, g.ReserveBytes = filepath.Join(t.TempDir(), "reserve"), 1<<20
+	var got core.DiskPressure
+	g.Hold = func(p core.DiskPressure) { got = p }
+	look := func(gb float64) core.DiskHold {
+		free, now = uint64(gb*gib), now.Add(10*time.Second)
+		g.lookAt(context.Background(), false)
+		return got.Hold
+	}
+	look(20)
+	if g.reserved() != 1<<20 {
+		t.Error("no reserve")
+	}
+	// A download of a moment, then nothing.
+	for _, gb := range []float64{17, 17, 17, 17, 17, 17, 17, 17} {
+		if h := look(gb); h != core.DiskHoldNone {
+			t.Fatalf("held at %v: %+v", gb, got)
+		}
+	}
+	// It goes on and on.
+	gb := 17.0
+	for ; gb > 6 && look(gb) == core.DiskHoldNone; gb -= 0.8 {
+	}
+	if got.Hold != core.DiskHoldWriters || gb < 7 || got.FullIn > fullSoon {
+		t.Errorf("at %v GB: %+v", gb, got)
+	}
+	for range 8 {
+		look(gb)
+	}
+	if got.Hold != core.DiskHoldNone {
+		t.Errorf("still held although it stands still: %+v", got)
+	}
+	if h := look(2.2); h != core.DiskHoldFiles {
+		t.Errorf("at 2.2 GB: %q", h)
+	}
+	if h := look(0.9); h != core.DiskHoldAll || !got.Now {
+		t.Errorf("at 0.9 GB: %q", h)
+	}
+	if g.reserved() == 0 {
+		t.Error("the reserve went too early")
+	}
+	look(0.1)
+	if g.reserved() != 0 {
+		t.Error("the reserve is still there with nothing left")
+	}
+	if h := look(3.5); h != core.DiskHoldFiles {
+		t.Errorf("let go too early: %q", h)
+	}
+	if h := look(4.1); h != core.DiskHoldNone {
+		t.Errorf("at 4.1 GB: %q", h)
+	}
+	look(20)
+	if g.reserved() == 0 {
+		t.Error("the reserve is not made again")
+	}
+
+	// Making the reserve is not a disk that fills.
+	os.Remove(g.Reserve)
+	g.Free = func(string) (uint64, uint64, error) {
+		if g.reserved() > 0 {
+			return 4 * gib, 38 * gib, nil
+		}
+		return 5*gib + gib/10, 38 * gib, nil
+	}
+	for range 9 {
+		if h := look(0); h != core.DiskHoldNone {
+			t.Fatalf("held for the reserve: %+v", got)
+		}
+	}
+
+	// A further disk concerns only those with files on it, however full it is,
+	// and nobody waits for one that is gone.
+	further := []string{"/disks/a"}
+	g.Further = func() []string { return further }
+	g.Free = func(path string) (uint64, uint64, error) {
+		if path == "/data" {
+			return 20 * gib, 38 * gib, nil
+		}
+		return 1 << 20, 38 * gib, nil
+	}
+	if h := look(0); h != core.DiskHoldFiles || !got.Now || got.Dir != "/disks/a" {
+		t.Errorf("a full further disk: %+v", got)
+	}
+	var gone bool
+	g.Hold = func(p core.DiskPressure) { gone = gone || p.Gone && p.Dir == "/disks/a" }
+	further = nil
+	if look(20); !gone {
+		t.Error("the hold outlives its disk")
 	}
 }

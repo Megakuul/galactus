@@ -89,6 +89,9 @@ type turn struct {
 	// forHeadroom: the turn is stopped because the account has only left
 	// what its owner keeps free, and is continued after the reset.
 	forHeadroom atomic.Bool
+	// forDisk: the turn is stopped because a disk is about to fill up, and is
+	// continued when there is room (diskhold.go).
+	forDisk atomic.Bool
 }
 
 func (t *turn) stop() { t.once.Do(func() { close(t.interrupt) }) }
@@ -182,6 +185,11 @@ type run struct {
 	tasks    []agent.Task
 	selfTurn bool
 	settle   *time.Timer
+	// openTools are the commands in progress, holdAsked is since when the
+	// session is to stop for a disk; both under mu. holding: it is stopping.
+	openTools map[string]bool
+	holdAsked time.Time
+	holding   atomic.Bool
 	// pushing: an automatic push is under way; pushSaid is the obstacle the
 	// last one met and told about (autopush.go).
 	pushing   bool
@@ -690,6 +698,17 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.stopProc(true)
 	}
 
+	var goOn *message
+	if t.forDisk.Load() && end.Interrupted && end.Limit == nil {
+		// Its shells and sub-agents could write on.
+		r.mu.Lock()
+		work := firstNonEmpty(r.meta.Turn, msg.Text)
+		r.mu.Unlock()
+		m := r.afterHold(work)
+		goOn = &m
+		r.stopProc(true)
+	}
+
 	// From here to the final state nothing else may set the state: the
 	// question watcher would otherwise put a finished turn back to waiting.
 	r.stateMu.Lock()
@@ -711,6 +730,12 @@ func (r *run) runTurn(t *turn, msg message) {
 	if follow != nil && len(r.queue) < maxQueue {
 		r.queue = append([]message{*follow}, r.queue...)
 		r.saveQueueLocked()
+	}
+	held := goOn != nil && r.meta.Pause == nil && !r.moving
+	if held {
+		r.queue = append([]message{*goOn}, r.queue...)
+		r.saveQueueLocked()
+		r.meta.OnlyWaited = true // saved below, with the end of the turn
 	}
 	pausing := r.meta.Pause != nil
 	more := len(r.queue) > 0 && !r.hold
@@ -768,6 +793,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.setState(core.SessionIdle, "the turn was paused for a terminal")
 	case end.Interrupted && moving && !msg.handoff:
 		r.note("the turn was stopped for the handoff; the next session continues it", nil)
+	case held:
+		r.note("the turn was stopped, because a disk of the server is about to fill up", nil)
 	case end.Interrupted:
 		if more {
 			r.note("turn interrupted; continuing with the queued message", nil)
@@ -1147,7 +1174,7 @@ func (r *run) clearProc(h *headless) {
 	r.mu.Lock()
 	if r.proc == h {
 		r.proc = nil
-		r.tasks, r.selfTurn = nil, false
+		r.tasks, r.selfTurn, r.openTools = nil, false, nil
 	}
 	r.mu.Unlock()
 }
@@ -1158,7 +1185,7 @@ func (r *run) stopProc(graceful bool) {
 	r.mu.Lock()
 	h := r.proc
 	r.proc = nil
-	r.tasks, r.selfTurn = nil, false
+	r.tasks, r.selfTurn, r.openTools = nil, false, nil
 	r.mu.Unlock()
 	if h == nil {
 		return
@@ -1254,6 +1281,9 @@ func (r *run) handle(h *headless, out agent.Output) {
 			}
 		}
 		r.emitEvent(e)
+		if e.Kind == core.EventToolUse || e.Kind == core.EventToolResult {
+			r.toolSeen(e)
+		}
 		if e.Kind == core.EventToolUse || e.Kind == core.EventThinking {
 			// Not on assistant messages: a CLI words the limit as one.
 			r.m.proved(r.id, true)

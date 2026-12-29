@@ -979,10 +979,17 @@ a merge only what it can affect. [b] Unreliable tests per project and machine. T
 stand-ins, D189. "Still run every check" is in no text of Galactus: Claude Code adds such a
 reminder after slow commands; the rules now say which tests it means. [ ] Not seen: a real session of Claw with it.
 
+### Asked on 2026-12-29 (the disk filled up all the same)
+"The main disk of the server filled to 0 bytes on 2026-12-29 although the disk guard (D83) and the spreading over disks (D91) exist. Fix what they miss." In this order, one commit each: "1. Hold before overflow", "2. Balance. Everything large can live on any disk", "3. Grow" the file system when its device grew, "4. Manual rescue" in Fleet > This server, "5. The database. Old session events are moved out", "6. Saved states of sessions of one project share their objects with the project's repository". "By hand, projects/claw/snapshots was moved to the second disk and linked; adopt that link, do not break it." Later the same day: "dont do 500 tests release this as fast as possible".
+
+**Audit:** [b] First, because it would have cost data within a day: the cleanup of the disks
+deleted what was moved and linked by hand; it knows every such link now. [b] 1, hold (D190).
+[b] 2, balance, 3, grow, and 4, rescue, with the idea below (D191). [ ] 5, database. [ ] 6, shared objects.
+
 ### Written down as an idea, started 2026-12-29 (full disks)
 "Galactus must keep its server's disks from running full by itself, and the user must be able to fix a full disk in the console. Logging in to the server, running commands there or bringing all sessions to rest first is not an acceptable solution." By itself: new repositories, snapshots and chat copies where there is room; existing data moved "early enough that nothing stops", "never by waiting until a whole project is at rest"; nothing lost; an enlarged disk used "without a restart or a command"; also from an almost full main disk. In the console, on a phone: each disk "by project and session, with sizes, largest first"; move, free now, remove; "Work that exists nowhere else is deleted only after an explicit confirmation"; the warning "leads straight to these actions".
 
-**Audit:** [b] All of it (D190), tested as `VERIFIED.md` says. [b] The isolation is as before: a session sees
+**Audit:** [b] All of it (D191), tested as `VERIFIED.md` says. [b] The isolation is as before: a session sees
 only its own directories, wherever they are. Not as asked: shared caches of a project at work are replaced by
 empty ones instead of moved, snapshots and chat copies are deleted and made again where there is
 room. Not moved: attachments, logs, the database, the Nix store. [ ] Not seen: a restore with moved

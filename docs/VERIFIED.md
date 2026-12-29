@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Data moves between the disks (D190): what was run
+### Data moves between the disks (D191): what was run
 
 - `internal/session` `TestFullDiskWhileSessionsWork`: the main disk says 242 MB of 37 GB are free,
   one session is in a turn, one waits for its user, one is closed, and a message waits for the one
@@ -886,6 +886,18 @@ Not run: an update on the real server. The update that brings this still runs
 the old script, so the console says "Not looked yet" until the next look, ten
 minutes at most. Set `TMPDIR=/tmp` for `go test` on nodes: their own directory is
 too long for the unix sockets of `internal/app` and `cmd`.
+
+### The disk that filled up all the same (D190 and later): what was run
+
+2026-12-29, with small files and a made-up reading of the free space. **Never tried on the
+real server:** all of it.
+
+- **Hold** (D190): `TestHoldBeforeFull` (speed and level, a burst that does not count, the
+  reserve given up and made again), `TestDiskFillsDuringTurn` (two sessions stopped in a turn, a
+  queued message and "Send now" wait, both go on by themselves). Not run: which session writes
+  how much, read from `/proc/<pid>/io`, in the real sandbox; where it cannot be read, all
+  sessions with files on the disk count. A session somebody works in through a terminal is not held.
+- **Links made by hand** survive the cleanup (`TestSweepKeepsLinksMadeByHand`).
 
 ### The server's own page and its disks (D91): what was run
 

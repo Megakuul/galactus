@@ -225,7 +225,7 @@ at the server's disks and takes those that are free:
 Each is mounted at `/var/lib/galactus-disks/<UUID>`. Repositories, sessions,
 working trees, artifacts and the caches of projects are spread over them, and
 when one gets short Galactus moves files to another by itself while the sessions
-go on (D190). Only the system, the database, attachments and the logs stay on the
+go on (D191). Only the system, the database, attachments and the logs stay on the
 main disk. When you enlarge a disk at the provider, its new space is used within
 five minutes, without a restart or a command. That does not hold for the main
 disk, which has partitions. A disk with

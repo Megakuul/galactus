@@ -64,7 +64,8 @@ export function cleanup(s) {
     const room = (x) => h('span', { class: 'muted' }, x.level === 'unknown' ? 'Unknown' : `${fmtBytes(x.free_bytes)} of ${fmtBytes(x.total_bytes)} free`);
     fill(space, h('div', { class: 'list boxed st-group' },
       setting('What uses the disks', 'By project and session, with what you can do about it.', button('Make room', { size: 'sm', icon: 'database', href: '/nodes/@server#disks' })),
-      setting('Disk of the server', further.length ? 'Where the database, the logs and part of the projects are.' : 'Where all sessions, projects and logs are.', room(d)),
+      setting('Disk of the server', (further.length ? 'Where the database, the logs and part of the projects are.' : 'Where all sessions, projects and logs are.')
+        + (d.no_reserve ? ' The reserve for the cleanup and the database is missing; it is made once about 1 GB more than the room sessions need is free.' : ''), room(d)),
       further.map((x) => setting(`Disk ${x.name}`, 'Holds repositories, sessions, working trees, caches or artifacts.', room(x))),
       limit('warn_gb', 'Warn below', `Every page of the console says so, and caches nobody uses are deleted${further.length ? ' on that disk. Files are moved to a disk with room well before' : ''}.`, d.settings),
       limit('stop_gb', 'Stop below', further.length ? 'On the first disk: no new session or idea starts. On the others: nothing new is put there. Sessions at work with files on it are told.' : 'No new session or idea starts, and those at work are told.', d.settings)));

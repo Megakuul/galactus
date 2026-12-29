@@ -125,7 +125,7 @@ func (s *Service) units(measured []disk.Measured, sessions []core.Session, from 
 				continue
 			}
 			switch {
-			case x.AtWork():
+			case x.AtWork() && !x.WaitsForRoom: // one that is held stands still
 				u.rank = rankWorking
 			case x.State != core.SessionClosed:
 				u.rank = max(u.rank, rankIdle)

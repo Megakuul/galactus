@@ -20,7 +20,7 @@ and why something is as it is to `DECISIONS.md`.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
 
-- **Disks do not run full any more while another has room** (D190): repositories, snapshots,
+- **Disks do not run full any more while another has room** (D191): repositories, snapshots,
   sessions and caches move by themselves while sessions work, and people see and do it under
   Fleet > This server. Tested with a main disk that says it is full, sessions at work
   and stand-ins (`VERIFIED.md`). Attachments, logs, the database and the Nix store stay on the

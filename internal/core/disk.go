@@ -54,6 +54,11 @@ type DiskStatus struct {
 	// Doing says in a sentence what Galactus is doing about the disk with the
 	// data directory while it is short. Everybody reads it: no names in it.
 	Doing string `json:"doing,omitempty"`
+	Holds      bool         `json:"holds,omitempty"` // as in DiskSpace
+	// ReserveBytes are kept back on it, for the cleanup and the database.
+	ReserveBytes uint64 `json:"reserve_bytes,omitempty"`
+	// NoReserve: there was no room for the reserve yet, or it is used up.
+	NoReserve bool `json:"no_reserve,omitempty"`
 }
 
 // DiskSpace is the space on one disk.
@@ -66,6 +71,31 @@ type DiskSpace struct {
 	FreeBytes  uint64    `json:"free_bytes"`
 	TotalBytes uint64    `json:"total_bytes"`
 	Doing      string    `json:"doing,omitempty"` // as in DiskStatus
+	// Holds: sessions wait until there is room on it.
+	Holds bool `json:"holds,omitempty"`
+}
+
+// DiskHold says which sessions must not write for now.
+type DiskHold string
+
+const (
+	DiskHoldNone    DiskHold = ""
+	DiskHoldWriters DiskHold = "writers" // those that fill it, with room left
+	DiskHoldFiles   DiskHold = "files"   // all with files on it: below StopGB
+	DiskHoldAll     DiskHold = "all"     // every one: the last of the main disk
+)
+
+// DiskPressure is what a look at a disk means for the sessions.
+type DiskPressure struct {
+	DiskSpace
+	Hold DiskHold
+	// Gone: the disk is not in use any more, which ends every hold for it.
+	Gone bool
+	// Now: there is no time to wait for a command to end.
+	Now bool
+	// FullIn is when it is full at the speed of the last minute, 0 if it
+	// does not fill.
+	FullIn time.Duration
 }
 
 // TopicDisk is published when the level of a disk changes, and with every look while

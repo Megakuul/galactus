@@ -21,9 +21,11 @@ const (
 	kvNamespace = "disk"
 	kvSettings  = "settings"
 	// Interval is how often Run looks.
-	Interval = 30 * time.Second
-	gib      = 1 << 30
-	lowEvery = time.Hour
+	Interval = 5 * time.Second
+	// tellEvery: every sixth look tells the browsers while space is short.
+	tellEvery = 6
+	gib       = 1 << 30
+	lowEvery  = time.Hour
 )
 
 type kv interface {
@@ -38,9 +40,16 @@ type publisher interface {
 type Guard struct {
 	// Free reads the free and the total space of the file system with path.
 	Free func(path string) (free, total uint64, err error)
-	// OnFull is called when space on a disk gets short of the lower limit, and
-	// not again before it was above the upper one. Set it before Run.
-	OnFull func(core.DiskSpace)
+	// OnShort is called when space on a disk gets short of the upper limit,
+	// and not again before it was above it. Set it before Run.
+	OnShort func(core.DiskSpace)
+	// Hold is told with every look what each disk means for the sessions that
+	// write to it (pressure.go). It must return at once. Set it before Run.
+	Hold func(core.DiskPressure)
+	// Reserve is the file whose space is given up when nothing else is left
+	// ("" for none), ReserveBytes how much that is. Set them before Run.
+	Reserve      string
+	ReserveBytes uint64
 	// OnLow is called while space on a disk (core.DiskSpace.Dir) is short of
 	// the upper limit, at most once an hour each, to delete what can be made
 	// again. Set it before Run.
@@ -56,10 +65,15 @@ type Guard struct {
 	// Extra lists directories on the further disks Galactus uses, one each,
 	// whose used space counts in Usage. Set it before use.
 	Extra func() []string
+	// Copied counts the bytes Galactus wrote to a disk (core.DiskSpace.Dir) to
+	// move data there since it started. They stop by themselves before the disk is
+	// short, so no session is held for them. Set it before Run.
+	Copied func(dir string) uint64
 	// Doing says what is done about a disk (core.DiskSpace.Dir) that is short
 	// (core.DiskStatus). Set it before use.
 	Doing func(dir string, level core.DiskLevel) string
 
+	now   func() time.Time
 	store kv
 	bus   publisher
 	dir   string
@@ -75,7 +89,8 @@ type Guard struct {
 // watched is what look remembers of a disk.
 type watched struct {
 	level core.DiskLevel
-	told  bool // OnFull was called for this shortage
+	told  bool // OnShort was called for this shortage
+	trend
 	// lowAt is when OnLow was called last.
 	lowAt time.Time
 }
@@ -84,7 +99,7 @@ func New(store kv, bus publisher, dir string, log *slog.Logger) *Guard {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Guard{Free: free, store: store, bus: bus, dir: dir, log: log, seen: map[string]*watched{}}
+	return &Guard{Free: free, now: time.Now, store: store, bus: bus, dir: dir, log: log, seen: map[string]*watched{}}
 }
 
 func (g *Guard) settings(ctx context.Context) (core.DiskSettings, error) {
@@ -110,6 +125,8 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 	}
 	st := core.DiskStatus{Settings: set, Level: core.DiskUnknown, CheckedAt: time.Now()}
 	st.Level, st.FreeBytes, st.TotalBytes = g.measureDisk(g.dir, set)
+	st.Holds, st.ReserveBytes = g.holds(""), g.reserved()
+	st.NoReserve = g.Reserve != "" && st.ReserveBytes == 0
 	if g.Further != nil {
 		for _, dir := range g.Further() {
 			d := core.DiskSpace{Dir: dir, Name: dir}
@@ -117,6 +134,7 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 				d.Name = g.Name(dir)
 			}
 			d.Level, d.FreeBytes, d.TotalBytes = g.measureDisk(dir, set)
+			d.Holds = g.holds(dir)
 			st.Further = append(st.Further, d)
 		}
 	}
@@ -132,6 +150,14 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 		}
 	}
 	return st, nil
+}
+
+// holds reports whether sessions wait for room on a disk.
+func (g *Guard) holds(dir string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	w := g.seen[dir]
+	return w != nil && w.hold != core.DiskHoldNone
 }
 
 func (g *Guard) measureDisk(dir string, set core.DiskSettings) (level core.DiskLevel, free, total uint64) {
@@ -183,7 +209,7 @@ func (g *Guard) Refuse(ctx context.Context) error {
 	if err != nil || st.Level != core.DiskFull {
 		return nil
 	}
-	return fmt.Errorf("%w: %s free, and below %d GB nothing new starts. Free some space (Settings > Cleanup), or lower the limit there",
+	return fmt.Errorf("%w: %s free, and below %d GB nothing new starts. Free some space (Fleet > This server), or lower the limit there",
 		core.ErrNoSpace, GB(st.FreeBytes), st.Settings.StopGB)
 }
 
@@ -198,7 +224,7 @@ func (g *Guard) Room(n int64) error {
 	if err != nil || free >= uint64(set.StopGB)*gib+uint64(max(n, 0)) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s free, of which %d GB are kept, so this file does not fit. Free some space (Settings > Cleanup) and attach it again",
+	return fmt.Errorf("%w: %s free, of which %d GB are kept, so this file does not fit. Free some space (Fleet > This server) and attach it again",
 		core.ErrNoSpace, GB(free), set.StopGB)
 }
 
@@ -209,8 +235,8 @@ func GB(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/gib) }
 func (g *Guard) Run(ctx context.Context) {
 	tick := time.NewTicker(Interval)
 	defer tick.Stop()
-	for {
-		g.look(ctx)
+	for i := 0; ; i++ {
+		g.lookAt(ctx, i%tellEvery == 0)
 		select {
 		case <-ctx.Done():
 			return
@@ -219,7 +245,11 @@ func (g *Guard) Run(ctx context.Context) {
 	}
 }
 
-func (g *Guard) look(ctx context.Context) {
+func (g *Guard) look(ctx context.Context) { g.lookAt(ctx, true) }
+
+// lookAt measures all disks; tell has it published although only the numbers
+// changed.
+func (g *Guard) lookAt(ctx context.Context, tell bool) {
 	st, err := g.Status(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -229,13 +259,24 @@ func (g *Guard) look(ctx context.Context) {
 	}
 	disks := append([]core.DiskSpace{{Level: st.Level, FreeBytes: st.FreeBytes, TotalBytes: st.TotalBytes}}, st.Further...)
 	publish := false
-	var low, full []core.DiskSpace
+	var low, short []core.DiskSpace
+	var pressure, gone []core.DiskPressure
+	now := g.now()
+	own := map[string]uint64{}
+	if g.Copied != nil {
+		for _, d := range disks {
+			own[d.Dir] = g.Copied(d.Dir)
+		}
+	}
 	g.mu.Lock()
 	for dir, w := range g.seen {
 		if !slices.ContainsFunc(disks, func(d core.DiskSpace) bool { return d.Dir == dir }) {
 			// Not in use any more, so what was said about it is over.
 			publish = publish || w.level != core.DiskOK
 			delete(g.seen, dir)
+			if w.hold != core.DiskHoldNone {
+				gone = append(gone, core.DiskPressure{DiskSpace: core.DiskSpace{Dir: dir}, Gone: true})
+			}
 		}
 	}
 	for _, d := range disks {
@@ -244,36 +285,51 @@ func (g *Guard) look(ctx context.Context) {
 			w = &watched{level: core.DiskOK}
 			g.seen[d.Dir] = w
 		}
-		short := d.Level == core.DiskLow || d.Level == core.DiskFull
+		isShort := d.Level == core.DiskLow || d.Level == core.DiskFull
+		before := w.hold
+		w.own = own[d.Dir]
+		p := w.look(d, st.Settings, now)
+		pressure = append(pressure, p)
+		publish = publish || before != p.Hold
 		if d.Level != w.level {
 			publish = true
 			g.log.Info("disk: free space", "disk", d.Name, "level", d.Level, "free", GB(d.FreeBytes), "total", GB(d.TotalBytes))
 		}
-		publish = publish || short
+		publish = publish || isShort && tell
 		w.level = d.Level
-		if d.Level == core.DiskFull && !w.told {
+		if isShort && !w.told {
 			w.told = true
-			full = append(full, d)
+			short = append(short, d)
 		} else if d.Level == core.DiskOK {
 			w.told = false
 		}
-		if short && time.Since(w.lowAt) >= lowEvery {
+		if isShort && time.Since(w.lowAt) >= lowEvery {
 			w.lowAt = time.Now()
 			low = append(low, d)
 		}
 	}
 	g.mu.Unlock()
+	if g.Hold != nil {
+		for _, p := range append(gone, pressure...) {
+			g.Hold(p)
+		}
+	}
+	g.keepReserve(pressure[0], st.Settings)
 	if g.OnLow != nil {
 		for _, d := range low {
 			g.OnLow(d.Dir)
 		}
 	}
 	if publish {
+		st.Holds = pressure[0].Hold != core.DiskHoldNone
+		for i := range st.Further {
+			st.Further[i].Holds = pressure[i+1].Hold != core.DiskHoldNone
+		}
 		g.bus.Publish(core.TopicDisk, st)
 	}
-	if g.OnFull != nil {
-		for _, d := range full {
-			g.OnFull(d)
+	if g.OnShort != nil {
+		for _, d := range short {
+			g.OnShort(d)
 		}
 	}
 }
