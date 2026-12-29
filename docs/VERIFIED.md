@@ -16,7 +16,7 @@ taken back.
 ### Data moves between the disks (D191): what was run
 
 - `internal/session` `TestFullDiskWhileSessionsWork`: the main disk says 242 MB of 37 GB are free,
-  one session is in a turn, one waits for its user, one is closed, and a message waits for the one
+  one session is in a turn that waits for an answer, with shared caches in use, one waits for its user, one is closed, and a message waits for the one
   at work. What rests moves at once; the one at work changes over after its turn, then gets the
   message, sees what its first turn wrote and goes on. Fake agent without a sandbox, real directories.
 - `internal/project`: a repository goes to another disk and back while four readers run git in it all the time.
@@ -29,6 +29,9 @@ taken back.
   `/tmp` for that: the session's own `/tmp` shows through, and four tests report a leak.
 - The console against the demo server in headless Chromium, 390 and 1280 wide: from the bar to
   the disks, a move with its progress, removing files with work that is nowhere else.
+- Measured on the real server, read from a session. Before: on 2026-12-29 at 15:36 UTC the main disk
+  had 8.1 of 37 GB free and the second one 55 of 99 GB; at 16:40 UTC 7.3 and 51 GB. That is below the
+  9 GB at which Galactus begins to move. After: see `STATUS.md` until it was measured.
 - Not run: a restore of a state backup with moved repositories, a real phone, a disk that breaks
   in the middle of a move, a disk enlarged at a real provider.
 

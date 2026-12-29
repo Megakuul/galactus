@@ -54,7 +54,7 @@ type DiskStatus struct {
 	// Doing says in a sentence what Galactus is doing about the disk with the
 	// data directory while it is short. Everybody reads it: no names in it.
 	Doing string `json:"doing,omitempty"`
-	Holds      bool         `json:"holds,omitempty"` // as in DiskSpace
+	Holds bool   `json:"holds,omitempty"` // as in DiskSpace
 	// ReserveBytes are kept back on it, for the cleanup and the database.
 	ReserveBytes uint64 `json:"reserve_bytes,omitempty"`
 	// NoReserve: there was no room for the reserve yet, or it is used up.

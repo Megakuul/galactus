@@ -34,10 +34,11 @@ func (u unit) paths() []string { return slices.Concat(u.moved, u.dropped) }
 
 // The ranks: what concerns nobody first.
 const (
-	rankCopies = iota // are made again from what stays
-	rankQuiet         // nobody works with it
-	rankIdle          // an open session that waits for its user
-	rankWorking       // has to come between two turns first
+	rankCopies  = iota // are made again from what stays
+	rankQuiet          // nobody works with it
+	rankIdle           // an open session that waits for its user
+	rankWorking        // in use: has to come between two turns first
+	rankAsking         // the same, and it waits for an answer, which can take long
 )
 
 // units lists what can leave a disk.
@@ -78,7 +79,9 @@ func (s *Service) units(measured []disk.Measured, sessions []core.Session, from 
 			}
 		case labelCache:
 			one.rank, one.title, one.shared = rankQuiet, "Shared caches", true
-			one.rest = func(_ context.Context, _ time.Duration, do func() error) error { return s.d.Sessions.WhileCacheRests(path, do) }
+			one.rest = func(_ context.Context, _ time.Duration, do func() error) error {
+				return s.d.Sessions.WhileCacheRests(path, do)
+			}
 		case labelChat:
 			if m.Kind == core.DiskCaches {
 				continue // moves with the rest of the chat
@@ -125,9 +128,13 @@ func (s *Service) units(measured []disk.Measured, sessions []core.Session, from 
 				continue
 			}
 			switch {
-			case x.AtWork() && !x.WaitsForRoom: // one that is held stands still
-				u.rank = rankWorking
-			case x.State != core.SessionClosed:
+			case x.State == core.SessionClosed:
+			case !s.d.Sessions.StandsStill(x.ID):
+				u.rank = max(u.rank, rankWorking)
+				if x.State == core.SessionWaiting {
+					u.rank = rankAsking
+				}
+			default:
 				u.rank = max(u.rank, rankIdle)
 			}
 		}
@@ -180,6 +187,9 @@ func (s *Service) moveAs(ctx context.Context, w *work, u unit, to room) {
 			wait := 30 * time.Minute
 			if errors.Is(err, core.ErrConflict) { // in use just now
 				wait = 2 * time.Minute
+				if u.rank >= rankIdle { // it was waited for long already
+					wait = time.Hour
+				}
 			}
 			s.retry[p] = time.Now().Add(wait)
 		}
@@ -268,15 +278,16 @@ func (s *Service) doMove(ctx context.Context, w *work, u unit, to room) error {
 			return err
 		}
 	}
-	if u.rank == rankWorking {
+	wait := time.Minute
+	if u.rank >= rankIdle {
+		wait = restWait
 		free() // it can take hours, and others can be copied meanwhile
 		s.change(w, func(w *work) {
 			w.State, w.Detail = core.DiskWorkWaiting, "Copied. It changes over as soon as the session is between two turns."
+			if u.rank == rankAsking {
+				w.Detail = "Copied. It changes over when the session's question is answered and its turn is over."
+			}
 		})
-	}
-	wait := time.Minute
-	if u.rank == rankWorking {
-		wait = restWait
 	}
 	err := u.rest(ctx, wait, func() error {
 		if err := backup(); err != nil {

@@ -36,7 +36,7 @@ const (
 	// restWait is how long a session at work may take to come between two
 	// turns; its files are copied by then and are brought up to date after it.
 	restWait = 6 * time.Hour
-	// atOnce is how many sessions at work are waited for at the same time.
+	// atOnce is how many sessions in use are waited for at the same time.
 	atOnce = 3
 	// tooSmall is not worth a move.
 	tooSmall = 4 << 20
@@ -74,6 +74,7 @@ type Sessions interface {
 	CachesOf() map[string]string
 	CacheDirs() []string
 	WhileResting(ctx context.Context, ids []string, wait time.Duration, do func() error) error
+	StandsStill(id string) bool
 	WhileChatRests(projectID, user string, do func() error) error
 	WhileCacheRests(path string, do func() error) error
 	RenewCaches(disk, project string, asked bool)
@@ -476,6 +477,17 @@ func (s *Service) change(w *work, do func(*work)) {
 }
 
 func (s *Service) end(w *work, err error) {
+	if w.Auto && errors.Is(err, core.ErrConflict) {
+		// In use just now. That is no failure, and it is tried again.
+		s.change(w, func(w *work) {
+			if w.copied != nil {
+				s.wrote[w.to] += uint64(w.copied())
+			}
+			s.work = slices.DeleteFunc(s.work, func(o *work) bool { return o == w })
+		})
+		s.d.Log.Info("disk: in use, it is moved later", "what", w.Title, "err", err)
+		return
+	}
 	s.change(w, func(w *work) {
 		w.EndedAt, w.State = time.Now().UTC(), core.DiskWorkDone
 		if w.copied != nil {
@@ -621,6 +633,13 @@ func (s *Service) relieveOne(ctx context.Context, rooms []room, r room) bool {
 		return u.bytes < tooSmall || slices.ContainsFunc(u.paths(), func(p string) bool { return s.busy[p] || time.Now().Before(s.retry[p]) })
 	})
 	s.mu.Unlock()
+	// Shared caches in use stay until they are replaced.
+	inUse := false
+	units = slices.DeleteFunc(units, func(u unit) bool {
+		used := u.shared && errors.Is(u.rest(ctx, 0, func() error { return nil }), core.ErrConflict)
+		inUse = inUse || used
+		return used
+	})
 	if r.level != core.DiskOK && !slices.ContainsFunc(units, func(u unit) bool {
 		_, ok := target(rooms, r.dir, u.bytes)
 		return ok && u.rank < rankWorking
@@ -631,17 +650,19 @@ func (s *Service) relieveOne(ctx context.Context, rooms []room, r room) bool {
 	if r.free+coming >= r.enough() {
 		return false
 	}
-	any := waiting > 0
+	any := waiting > 0 || inUse && r.level != core.DiskOK
 	for _, u := range units {
 		to, ok := target(rooms, r.dir, u.bytes)
 		if !ok {
 			continue
 		}
 		any = true
-		if u.rank == rankWorking {
-			if waiting >= atOnce {
-				continue
-			}
+		// A session can begin to work while it is copied, and then it is waited
+		// for. Those that wait do not keep the ones at rest from going.
+		if u.rank == rankIdle && waiting >= 2*atOnce || u.rank > rankIdle && waiting >= atOnce {
+			continue
+		}
+		if u.rank >= rankIdle {
 			s.start(u, r, to, true)
 			return true
 		}
@@ -782,7 +803,7 @@ func (s *Service) Move(ctx context.Context, in core.DiskMove) error {
 		var each sync.WaitGroup
 		for _, u := range units {
 			from, _ := find(rooms, u.from)
-			if u.rank == rankWorking {
+			if u.rank >= rankIdle {
 				each.Go(func() { s.move(run, u, from, to, false) })
 				continue
 			}

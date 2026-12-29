@@ -53,6 +53,23 @@ func (m *Manager) WhileResting(ctx context.Context, ids []string, wait time.Dura
 	return do()
 }
 
+// StandsStill reports whether WhileResting would not have to wait: no turn is
+// open (one that waits for an answer is), no background task or terminal runs.
+func (m *Manager) StandsStill(id string) bool {
+	m.mu.Lock()
+	r := m.runs[id]
+	m.mu.Unlock()
+	if r == nil {
+		return true
+	}
+	if !r.isReady() || r.inUse() {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.standsStillLocked()
+}
+
 // takeDown waits until the session stands still, ends its runtime and leaves
 // it claimed (moves), so that nothing sets it up again. goesOn reports that
 // messages wait in it.

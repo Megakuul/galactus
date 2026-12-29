@@ -62,6 +62,15 @@ func TestFullDiskWhileSessionsWork(t *testing.T) {
 	h.waitState(works.ID, core.SessionRunning)
 	big(works.ID)
 	h.send(works.ID, "sh:cat_docs/end say:second_turn_over")
+	// It waits for an answer, which is no rest: its turn is open.
+	h.waitEvent(works.ID, 0, core.EventUser, "first_turn_over")
+	h.socket.setAsking(true)
+	asked := h.inbox.ask(works.ID)
+	h.waitState(works.ID, core.SessionWaiting)
+	// Its shared caches are in use, too, which is not a failure to report.
+	if err := os.WriteFile(filepath.Join(h.m.projectCache("p1"), "big"), make([]byte, 6<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	extra := h.addDisk()
 	dirs := func() []string {
@@ -109,7 +118,7 @@ func TestFullDiskWhileSessionsWork(t *testing.T) {
 			return w.SessionID == works.ID && w.State == core.DiskWorkWaiting && w.Detail != ""
 		})
 	})
-	if s, _ := h.m.Get(ctx, works.ID); s.State != core.SessionRunning {
+	if s, _ := h.m.Get(ctx, works.ID); s.State != core.SessionWaiting {
 		t.Errorf("the session at work is %s", s.State)
 	}
 	if st, _ := g.Status(ctx); !strings.Contains(st.Doing, "between two turns") {
@@ -119,6 +128,8 @@ func TestFullDiskWhileSessionsWork(t *testing.T) {
 		t.Errorf("%+v, %v", u.Disks, err)
 	}
 	// Its turn ends: it moves, and then gets the message that waits.
+	h.socket.setAsking(false)
+	h.inbox.answer(asked, true)
 	h.marker("", "go")
 	h.waitEvent(works.ID, 0, core.EventAssistant, "second turn over")
 	h.waitState(works.ID, core.SessionIdle)
