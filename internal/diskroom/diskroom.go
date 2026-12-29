@@ -108,7 +108,7 @@ type Deps struct {
 	// BackingUp reports whether the backup of the data directory runs. It
 	// reads the main disk first, so nothing may come there behind its back.
 	BackingUp func(ctx context.Context) bool
-	// DataDir and Logs are places that are never moved.
+	// DataDir stays, what Logs has moves only when galactusd starts.
 	DataDir  string
 	Logs     []string
 	Database string

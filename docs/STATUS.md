@@ -24,8 +24,8 @@ and why something is as it is to `DECISIONS.md`.
   sessions and caches move by themselves while sessions work, and people see and do it under
   Fleet > This server. Tested with a main disk that says it is full, sessions at work
   and stand-ins (`VERIFIED.md`). Seen on the real server on 2026-12-29: the
-  update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, logs, the database and the Nix store stay on the
-  main disk. A session with a background task that never ends is waited for up to 6 hours.
+  update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, job logs and deployment sources
+  move when galactusd starts (D196, not seen on the real server); the database, deployment logs and the Nix store stay on the main disk. A session with a background task that never ends is waited for up to 6 hours.
 - **The database and the saved states of sessions stay small** (D192, D193): events older than a day are in
   files on any disk, and saved states hold only what the project's repository lacks. Both begin five minutes
   after an update by themselves. Open: reading on the real server how large the database is then (Fleet > This

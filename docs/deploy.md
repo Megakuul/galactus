@@ -225,10 +225,11 @@ at the server's disks and takes those that are free:
 Each is mounted at `/var/lib/galactus-disks/<UUID>`. Repositories, sessions,
 working trees, artifacts and the caches of projects are spread over them, and
 when one gets short Galactus moves files to another by itself while the sessions
-go on (D191). Only the system, the database, attachments and the logs stay on the
+go on (D191). Attachments, job logs and deployment sources move when it starts (D196). Only the system, the database and deployment logs stay on the
 main disk. When you enlarge a disk at the provider, its new space is used within
-five minutes, without a restart or a command. That does not hold for the main
-disk, which has partitions. A disk with
+five minutes, without a restart or a command. That holds for the main disk too,
+if its partition is the last one and holds ext4 or xfs directly. Disks with LVM,
+encryption or btrfs do not grow by themselves (D194). A disk with
 partitions, files or data of an unknown format, a removable one, and the disk
 of another Galactus installation are left as they are. **Fleet > This server** says why, and shows a command
 that empties the disk if you want it used.

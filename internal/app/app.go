@@ -197,6 +197,7 @@ func (a *App) build() error {
 	a.Projects.KeepFree(a.Disk.Keep)
 	disks := storage.New(cfg.DataDir, cfg.DisksDir)
 	disks.KeepFree(a.Disk.Keep)
+	a.placeShared(cfg, disks)
 	a.Store.ArchiveTo(filepath.Join(cfg.DataDir, "events"), disks)
 	// What the owner sets in the console (Settings > Integrations) wins
 	// over the configuration file, and is read at every operation.
@@ -372,7 +373,8 @@ func (a *App) build() error {
 			all, err := a.Backups.List(ctx)
 			return err == nil && slices.ContainsFunc(all, func(b core.BackupSetting) bool { return b.Kind == core.BackupOfState && b.Running })
 		},
-		DataDir: cfg.DataDir, Logs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")},
+		DataDir: cfg.DataDir,
+		Logs:    []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs"), filepath.Join(cfg.DataDir, "deploy", "cluster")},
 	})
 	a.Disk.Places = a.DiskRoom.Places
 	a.Disk.Doing, a.Disk.Copied = a.DiskRoom.Doing, a.DiskRoom.Copied

@@ -914,6 +914,9 @@ real server:** all of it.
   `TestDispose` (what Git ignores and what not), the dialog in the demo server at 1280 and 500 wide.
   Not run: a session of gigabytes, a disk with nothing left, a real agent packed in the middle of its work.
 - **Evening out** (D195): `TestEvenOut` (while a session works nothing moves, then it goes to the emptier disk).
+- **Job logs, deployment sources, attachments** (D196): `TestPlaceShared` (17 MB move at a start and stay at the next),
+  `TestUsableWithoutItsDisk` (two starts without the disk; then old and new files are together).
+  Not run: the real server.
 - **Old events in files** (D192): `TestArchiveEvents` (3000 events; every way of reading gives the same
   before and after, the file shrinks, cut off in the middle, disk missing, deleted with its session).
   Never tried: the 4.7 GB database of the real server, so its later size is an estimate.
