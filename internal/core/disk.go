@@ -54,6 +54,8 @@ type DiskStatus struct {
 	Holds      bool         `json:"holds,omitempty"` // as in DiskSpace
 	// ReserveBytes are kept back on it, for the cleanup and the database.
 	ReserveBytes uint64 `json:"reserve_bytes,omitempty"`
+	// NoReserve: there was no room for the reserve yet, or it is used up.
+	NoReserve bool `json:"no_reserve,omitempty"`
 }
 
 // DiskSpace is the space on one disk.
@@ -76,13 +78,15 @@ const (
 	DiskHoldNone    DiskHold = ""
 	DiskHoldWriters DiskHold = "writers" // those that fill it, with room left
 	DiskHoldFiles   DiskHold = "files"   // all with files on it: below StopGB
-	DiskHoldAll     DiskHold = "all"     // every one: the last of the space
+	DiskHoldAll     DiskHold = "all"     // every one: the last of the main disk
 )
 
 // DiskPressure is what a look at a disk means for the sessions.
 type DiskPressure struct {
 	DiskSpace
 	Hold DiskHold
+	// Gone: the disk is not in use any more, which ends every hold for it.
+	Gone bool
 	// Now: there is no time to wait for a command to end.
 	Now bool
 	// FullIn is when it is full at the speed of the last minute, 0 if it

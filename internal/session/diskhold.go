@@ -93,6 +93,15 @@ func (m *Manager) HoldDisk(p core.DiskPressure) {
 	d := &m.diskHolds
 	d.mu.Lock()
 	h := d.byDisk[p.Dir]
+	if p.Gone {
+		delete(d.byDisk, p.Dir)
+		runs = slices.DeleteFunc(runs, func(r *run) bool { return !d.waiting[r.id] })
+		d.mu.Unlock()
+		for _, r := range runs {
+			r.kick()
+		}
+		return
+	}
 	if p.Hold == core.DiskHoldNone {
 		if h != nil {
 			m.letGoLocked(h, runs)

@@ -201,11 +201,31 @@ func TestHoldBeforeFull(t *testing.T) {
 	if h := look(3.5); h != core.DiskHoldFiles {
 		t.Errorf("let go too early: %q", h)
 	}
-	if h := look(4.1); h != core.DiskHoldNone || g.reserved() != 0 {
+	if h := look(4.1); h != core.DiskHoldNone {
 		t.Errorf("at 4.1 GB: %q", h)
 	}
 	look(20)
 	if g.reserved() == 0 {
 		t.Error("the reserve is not made again")
+	}
+
+	// A further disk concerns only those with files on it, however full it is,
+	// and nobody waits for one that is gone.
+	further := []string{"/disks/a"}
+	g.Further = func() []string { return further }
+	g.Free = func(path string) (uint64, uint64, error) {
+		if path == "/data" {
+			return 20 * gib, 38 * gib, nil
+		}
+		return 1 << 20, 38 * gib, nil
+	}
+	if h := look(0); h != core.DiskHoldFiles || !got.Now || got.Dir != "/disks/a" {
+		t.Errorf("a full further disk: %+v", got)
+	}
+	var gone bool
+	g.Hold = func(p core.DiskPressure) { gone = gone || p.Gone && p.Dir == "/disks/a" }
+	further = nil
+	if look(20); !gone {
+		t.Error("the hold outlives its disk")
 	}
 }

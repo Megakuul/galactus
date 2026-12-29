@@ -840,8 +840,9 @@ Sessions are **held** before a disk overflows: when it would be full within thre
 minutes at the speed it fills, those that write to it, and below 3 GB all with
 files on it. The agent stops between two commands, the session says **Waits for
 disk space** and why, messages stay in its queue, and it continues by itself when
-there is room. 1 GB of the main disk is always kept back for Galactus's own
-cleanup and its database.
+there is room. Below 1 GB on the main disk every session is held, because the
+database is there. Another 1 GB of it is kept back for Galactus's own cleanup and its
+database, as soon as 5 GB are free; **Settings > Cleanup** says when it is missing.
 
 An administrator changes both levels under **Settings > Cleanup**.
 Already below the first level, caches nobody uses are deleted by themselves, those

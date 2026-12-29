@@ -43,7 +43,8 @@ type sample struct {
 	free uint64
 }
 
-// last is the space at which all sessions stop, whatever they write to.
+// last is the space at which sessions stop at once, and on the main disk
+// all of them, whatever they write to.
 func last(set core.DiskSettings, total uint64) uint64 {
 	return min(max(lastSpace, uint64(set.StopGB)*gib/3), total/10)
 }
@@ -70,7 +71,10 @@ func (t *trend) look(d core.DiskSpace, set core.DiskSettings, now time.Time) cor
 	filling := p.FullIn > 0 && p.FullIn < fullSoon
 	switch {
 	case d.FreeBytes < last(set, d.TotalBytes):
-		p.Hold, p.Now = core.DiskHoldAll, true
+		p.Hold, p.Now = core.DiskHoldFiles, true
+		if d.Dir == "" { // the database is on it, which everybody writes to
+			p.Hold = core.DiskHoldAll
+		}
 	case d.Level == core.DiskFull:
 		p.Hold = core.DiskHoldFiles
 	case t.hold == core.DiskHoldAll || t.hold == core.DiskHoldFiles:
@@ -101,7 +105,7 @@ func (g *Guard) reserved() uint64 {
 	return uint64(fi.Size())
 }
 
-// keepReserve makes the reserve while there is ample room, and gives it up
+// keepReserve makes the reserve as soon as it holds nobody up, and gives it up
 // once nearly nothing is left. By then every session was stopped, so what it
 // frees is for the cleanup and the database.
 func (g *Guard) keepReserve(main core.DiskPressure, set core.DiskSettings) {
@@ -116,7 +120,7 @@ func (g *Guard) keepReserve(main core.DiskPressure, set core.DiskSettings) {
 			return
 		}
 		g.log.Warn("disk: nearly nothing is free, the reserve is used", "free", GB(main.FreeBytes), "reserve", GB(g.ReserveBytes))
-	case !have && main.Hold == core.DiskHoldNone && main.FreeBytes >= g.ReserveBytes+max(enough(set, main.TotalBytes), uint64(set.WarnGB)*gib):
+	case !have && main.Hold == core.DiskHoldNone && main.FreeBytes >= g.ReserveBytes+enough(set, main.TotalBytes):
 		if err := allocate(g.Reserve, g.ReserveBytes); err != nil {
 			os.Remove(g.Reserve)
 			g.log.Warn("disk: the reserve cannot be made", "err", err)

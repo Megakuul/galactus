@@ -117,6 +117,7 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 	st := core.DiskStatus{Settings: set, Level: core.DiskUnknown, CheckedAt: time.Now()}
 	st.Level, st.FreeBytes, st.TotalBytes = g.measureDisk(g.dir, set)
 	st.Holds, st.ReserveBytes = g.holds(""), g.reserved()
+	st.NoReserve = g.Reserve != "" && st.ReserveBytes == 0
 	if g.Further != nil {
 		for _, dir := range g.Further() {
 			d := core.DiskSpace{Dir: dir, Name: dir}
@@ -239,7 +240,7 @@ func (g *Guard) lookAt(ctx context.Context, tell bool) {
 	disks := append([]core.DiskSpace{{Level: st.Level, FreeBytes: st.FreeBytes, TotalBytes: st.TotalBytes}}, st.Further...)
 	publish := false
 	var low, short []core.DiskSpace
-	var pressure []core.DiskPressure
+	var pressure, gone []core.DiskPressure
 	now := g.now()
 	g.mu.Lock()
 	for dir, w := range g.seen {
@@ -247,6 +248,9 @@ func (g *Guard) lookAt(ctx context.Context, tell bool) {
 			// Not in use any more, so what was said about it is over.
 			publish = publish || w.level != core.DiskOK
 			delete(g.seen, dir)
+			if w.hold != core.DiskHoldNone {
+				gone = append(gone, core.DiskPressure{DiskSpace: core.DiskSpace{Dir: dir}, Gone: true})
+			}
 		}
 	}
 	for _, d := range disks {
@@ -279,7 +283,7 @@ func (g *Guard) lookAt(ctx context.Context, tell bool) {
 	}
 	g.mu.Unlock()
 	if g.Hold != nil {
-		for _, p := range pressure {
+		for _, p := range append(gone, pressure...) {
 			g.Hold(p)
 		}
 	}
