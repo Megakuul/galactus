@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"modernc.org/sqlite"
@@ -52,6 +53,10 @@ var migrationFS embed.FS
 type Store struct {
 	w *sql.DB // exactly one connection: the only writer
 	r *sql.DB // read-only pool; the same as w for in-memory databases
+
+	archive   string // directory of the old events, "" = none
+	places    Places
+	archiving sync.Mutex // held while files are added to the archive or moved
 
 	stmts []*sql.Stmt
 
@@ -583,6 +588,15 @@ func (s *Store) ListProjects(ctx context.Context) ([]core.Project, error) {
 // file.
 func (s *Store) DeleteProject(ctx context.Context, id string, namespaces []string) error {
 	fail := func(err error) error { return fmt.Errorf("store: delete project: %w", err) }
+	sessions, err := s.ListSessions(ctx, id)
+	if err != nil {
+		return fail(err)
+	}
+	for _, x := range sessions {
+		if err := s.dropArchive(ctx, x.ID); err != nil {
+			return fail(err)
+		}
+	}
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return fail(err)
@@ -841,7 +855,12 @@ func scanEvent(r scanner) (core.Event, error) {
 // ListEvents returns the session's events with Seq > after in Seq order, at
 // most limit of them (DefaultLimit if limit <= 0, never more than MaxLimit).
 func (s *Store) ListEvents(ctx context.Context, sessionID string, after int64, limit int) ([]core.Event, error) {
-	return collect(ctx, s.listEvents, scanEvent, sessionID, after, clampLimit(limit))
+	limit = clampLimit(limit)
+	evs, err := collect(ctx, s.listEvents, scanEvent, sessionID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.withNewer(sessionID, after, limit, evs), nil
 }
 
 // TailEvents returns the last limit events of the session with Seq < before
@@ -851,7 +870,12 @@ func (s *Store) TailEvents(ctx context.Context, sessionID string, before int64, 
 	if before <= 0 {
 		before = math.MaxInt64
 	}
-	return collect(ctx, s.tailEvents, scanEvent, sessionID, before, clampLimit(limit))
+	limit = clampLimit(limit)
+	evs, err := collect(ctx, s.tailEvents, scanEvent, sessionID, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.withOlder(sessionID, before, limit, evs), nil
 }
 
 // EventsOfKinds returns all events of the session that have one of the
@@ -861,14 +885,21 @@ func (s *Store) EventsOfKinds(ctx context.Context, sessionID string, kinds ...co
 	if err != nil {
 		return nil, err
 	}
-	return collect(ctx, s.kindEvents, scanEvent, sessionID, string(list))
+	evs, err := collect(ctx, s.kindEvents, scanEvent, sessionID, string(list))
+	if err != nil {
+		return nil, err
+	}
+	return s.ofKinds(sessionID, kinds, evs), nil
 }
 
 // DeleteSession removes the session and, by cascade, its events. It returns
 // core.ErrNotFound if the session does not exist. Jobs, questions and ideas
 // that mention the session are history and stay.
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
-	return s.deleteByID(ctx, s.deleteSession, "session", id)
+	if err := s.deleteByID(ctx, s.deleteSession, "session", id); err != nil {
+		return err
+	}
+	return s.dropArchive(ctx, id)
 }
 
 // PruneEvents deletes events of the given kinds whose Time is before
@@ -931,7 +962,7 @@ func (s *Store) Vacuum(ctx context.Context) error {
 		if _, err := s.w.ExecContext(ctx, "VACUUM"); err != nil {
 			return fmt.Errorf("store: vacuum: %w", err)
 		}
-	} else if err := drain(ctx, s.w, "PRAGMA incremental_vacuum"); err != nil {
+	} else if err := s.shrink(ctx); err != nil {
 		return fmt.Errorf("store: vacuum: %w", err)
 	}
 	if s.r != s.w {

@@ -984,7 +984,7 @@ reminder after slow commands; the rules now say which tests it means. [ ] Not se
 
 **Audit:** [b] First, because it would have cost data within a day: the cleanup of the disks
 deleted what was moved and linked by hand; it knows every such link now. [b] 1, hold (D190).
-[b] 2, balance, 3, grow, and 4, rescue, with the idea below (D191). [ ] 5, database. [ ] 6, shared objects.
+[b] 2, balance, 3, grow, and 4, rescue, with the idea below (D191). [b] 5, database (D192; its size on the server is an estimate). [ ] 6, shared objects.
 
 ### Written down as an idea, started 2026-12-29 (full disks)
 "Galactus must keep its server's disks from running full by itself, and the user must be able to fix a full disk in the console. Logging in to the server, running commands there or bringing all sessions to rest first is not an acceptable solution." By itself: new repositories, snapshots and chat copies where there is room; existing data moved "early enough that nothing stops", "never by waiting until a whole project is at rest"; nothing lost; an enlarged disk used "without a restart or a command"; also from an almost full main disk. In the console, on a phone: each disk "by project and session, with sizes, largest first"; move, free now, remove; "Work that exists nowhere else is deleted only after an explicit confirmation"; the warning "leads straight to these actions".

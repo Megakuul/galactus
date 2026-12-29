@@ -31,11 +31,12 @@ export function gbChoices(gb) {
 }
 
 const KINDS = {
-  sessions: ['Sessions', 'Attached files and what agents keep in their home'],
+  sessions: ['Sessions', 'Attached files, old events and what agents keep in their home'],
   caches: ['Caches', 'Nix stores, Go and other tool caches; made again when needed'],
   projects: ['Projects', 'Repositories and working trees'],
+  database: ['Database', 'Projects, settings and what sessions said lately; older events are in files of their sessions'],
   logs: ['Logs', 'Output of jobs and deployments'],
-  system: ['System and everything else', 'The operating system, the database, artifacts'],
+  system: ['System and everything else', 'The operating system, artifacts'],
 };
 
 /** The rows for core.DiskUsage: [{title, hint, size}], in the server's order. */

@@ -730,6 +730,7 @@ service's data is done in the UI and is the user's action only.
 | Path | Contents | Lost means |
 |---|---|---|
 | `galactus.db` | SQLite: projects, sessions, inbox, nodes, passkeys, clusters with their servers and services, pinned host keys | re-register passkeys, nodes and clusters |
+| `events/` | what sessions said and did more than a day ago | the start of old conversations is gone; everything else works |
 | `ca/` | the node CA key | re-enrol every node |
 | `deploy/keys/` | deploy SSH keys | new keys on every server of a cluster |
 | `accounts/` | agent subscription logins | log in again |

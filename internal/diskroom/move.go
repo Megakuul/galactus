@@ -94,6 +94,15 @@ func (s *Service) units(measured []disk.Measured, sessions []core.Session, from 
 		case labelArtifacts:
 			one.rank, one.title, one.session = rankQuiet, "Artifacts", m.Session
 			one.rest = func(_ context.Context, _ time.Duration, do func() error) error { return s.d.WhileArtifactsRest(do) }
+		case labelEvents:
+			one.rank, one.title, one.session = rankQuiet, "Old events", m.Session
+			one.rest = func(ctx context.Context, _ time.Duration, do func() error) error {
+				free, err := s.d.Events.ArchiveUndisturbed(ctx, func(context.Context) error { return do() })
+				if err == nil && !free {
+					return fmt.Errorf("%w: old events are being written", core.ErrConflict)
+				}
+				return err
+			}
 		case labelTree, labelSession, labelHome:
 			id := m.Session
 			if m.Label == labelTree {

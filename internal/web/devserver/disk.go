@@ -76,6 +76,7 @@ func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) 
 			{Kind: core.DiskSessions, Bytes: 310 << 20},
 			{Kind: core.DiskCaches, Bytes: s.diskCaches},
 			{Kind: core.DiskProjects, Bytes: 2300 << 20},
+			{Kind: core.DiskDatabase, Bytes: 420 << 20},
 			{Kind: core.DiskLogs, Bytes: 180 << 20},
 			{Kind: core.DiskSystem, Bytes: 9 << 30},
 		}}, nil

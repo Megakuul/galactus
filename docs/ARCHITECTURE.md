@@ -115,6 +115,7 @@ module), mode 0700.
 | Path | Content |
 |---|---|
 | `galactus.db` | SQLite: projects, sessions and their events, jobs, questions, ideas, nodes, accounts, pull requests; a key-value space with passkeys and login sessions, the node CA and enrolment tokens, deployment keys' metadata, clusters with their machines and services, deployments, audit log and backup status, session queues, Discord channel maps |
+| `events/<session>/` | session events older than a day, in compressed files; may be a link to a further disk (D192) |
 | `projects/<slug>/repo.git` | the project's bare repository, mirroring GitHub |
 | `projects/<slug>/sessions/<session>/` | a session's working tree (a standalone clone, D19); one being deleted is called `.removing-...`, here and under `sessions/` |
 | `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |

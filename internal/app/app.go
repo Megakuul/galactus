@@ -197,6 +197,7 @@ func (a *App) build() error {
 	a.Projects.KeepFree(a.Disk.Keep)
 	disks := storage.New(cfg.DataDir, cfg.DisksDir)
 	disks.KeepFree(a.Disk.Keep)
+	a.Store.ArchiveTo(filepath.Join(cfg.DataDir, "events"), disks)
 	// What the owner sets in the console (Settings > Integrations) wins
 	// over the configuration file, and is read at every operation.
 	if a.Settings, err = settings.New(cfg); err != nil {
@@ -366,6 +367,7 @@ func (a *App) build() error {
 	a.DiskRoom = diskroom.New(diskroom.Deps{
 		Guard: a.Disk, Disks: disks, Projects: a.Projects, Sessions: a.Sessions, KV: a.Store, Log: log,
 		WhileArtifactsRest: a.AgentAPI.WhileArtifactsRest,
+		Events:             a.Store, Database: cfg.DBPath(),
 		BackingUp: func(ctx context.Context) bool {
 			all, err := a.Backups.List(ctx)
 			return err == nil && slices.ContainsFunc(all, func(b core.BackupSetting) bool { return b.Kind == core.BackupOfState && b.Running })

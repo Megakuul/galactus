@@ -58,6 +58,7 @@ const (
 	labelChat      = "chat" // Session is the user
 	labelCache     = "cache"
 	labelArtifacts = "artifacts"
+	labelEvents    = "events"
 )
 
 type Projects interface {
@@ -83,6 +84,13 @@ type Sessions interface {
 	DeleteFiles(ctx context.Context, id string, discard bool) error
 }
 
+// Events (store.Store) keeps the old events of sessions in files.
+type Events interface {
+	Archives() map[string]string // by session
+	// ArchiveUndisturbed calls do while none is written; false: one is.
+	ArchiveUndisturbed(ctx context.Context, do func(ctx context.Context) error) (bool, error)
+}
+
 type KV interface {
 	KVGet(ctx context.Context, ns, key string) ([]byte, error)
 	KVPut(ctx context.Context, ns, key string, value []byte) error
@@ -95,12 +103,14 @@ type Deps struct {
 	Sessions Sessions
 	// WhileArtifactsRest calls do while nobody uses an artifact.
 	WhileArtifactsRest func(do func() error) error
+	Events             Events
 	// BackingUp reports whether the backup of the data directory runs. It
 	// reads the main disk first, so nothing may come there behind its back.
 	BackingUp func(ctx context.Context) bool
 	// DataDir and Logs are places that are never moved.
-	DataDir string
-	Logs    []string
+	DataDir  string
+	Logs     []string
+	Database string
 	// Same tells whether two directories are on one disk.
 	Same func(a, b string) bool
 	KV   KV
@@ -266,6 +276,16 @@ func (s *Service) Places() []disk.Place {
 			add(core.DiskSessions, labelArtifacts, x.ProjectID, x.ID, d)
 		}
 	}
+	if s.d.Events != nil {
+		for id, path := range s.d.Events.Archives() {
+			if storage.Check(path) == nil {
+				add(core.DiskSessions, labelEvents, owner[id], id, path)
+			}
+		}
+	}
+	if s.d.Database != "" {
+		add(core.DiskDatabase, "database", "", "", s.d.Database)
+	}
 	for who, path := range chats {
 		add(core.DiskSessions, labelChat, who[0], who[1], path)
 	}
@@ -367,7 +387,7 @@ func (s *Service) Usage(ctx context.Context, refresh bool) (core.DiskUsage, erro
 				x.Bytes += m.Bytes
 				if m.Kind == core.DiskCaches {
 					x.CacheBytes += m.Bytes
-				} else if x.State == core.SessionClosed && m.Label != labelArtifacts {
+				} else if x.State == core.SessionClosed && m.Label != labelArtifacts && m.Label != labelEvents {
 					share.FinishedBytes += m.Bytes
 				}
 			}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"math/rand/v2"
 	"time"
+
+	"github.com/megakuul/galactus/internal/store"
 )
 
 // Defaults of the event retention fields of App.
@@ -16,6 +18,12 @@ const (
 	DefaultMaintenanceDelay   = 5 * time.Minute
 
 	jobLogPruneInterval = 6 * time.Hour
+
+	// archiveAfter is the age at which events leave the database, except the
+	// archiveKeep newest of a session.
+	archiveInterval = time.Hour
+	archiveAfter    = 24 * time.Hour
+	archiveKeep     = 500
 )
 
 // task is one periodic maintenance job owned by app.
@@ -53,6 +61,7 @@ func (a *App) startMaintenance(ctx context.Context) {
 			run:   a.pruneEvents,
 		})
 	}
+	tasks = append(tasks, task{name: "old events", every: archiveInterval, run: a.archiveEvents})
 	for _, t := range tasks {
 		a.bg.Add(1)
 		go func() {
@@ -103,6 +112,20 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d + time.Duration(rand.Int64N(2*spread+1)-spread)
+}
+
+// archiveEvents moves what sessions said and did before yesterday out of the
+// database, which stays on the main disk, into files on the emptiest one
+// (decision D192). The newest of every session stay, so that a chat opens at once.
+func (a *App) archiveEvents(ctx context.Context) ([]any, error) {
+	old := store.Archive{OlderThan: time.Now().Add(-archiveAfter), Keep: archiveKeep}
+	if a.EventRetention > 0 {
+		old.Short, old.Until = a.EventPruneKinds, time.Now().Add(-a.EventRetention)
+	}
+	before, _ := a.Store.Size(ctx)
+	n, err := a.Store.ArchiveEvents(ctx, old)
+	after, _ := a.Store.Size(ctx)
+	return []any{"moved", n, "database_mib_before", before >> 20, "database_mib", after >> 20}, err
 }
 
 // pruneEvents deletes old events of the prunable kinds and returns the freed

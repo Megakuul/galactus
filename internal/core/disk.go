@@ -110,6 +110,7 @@ const (
 	DiskCaches   DiskKind = "caches"   // of sessions and projects; can be made again
 	DiskProjects DiskKind = "projects" // repositories and working trees
 	DiskLogs     DiskKind = "logs"     // of jobs and deployments
+	DiskDatabase DiskKind = "database" // of Galactus, without the old events of sessions
 	DiskSystem   DiskKind = "system"   // everything else on the disk
 )
 

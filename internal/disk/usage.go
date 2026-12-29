@@ -80,7 +80,7 @@ func (g *Guard) measure() {
 		}
 		kinds[i].Bytes += m.Bytes
 	}
-	// The rest: the system, the database, everything that is not ours.
+	// The rest: the system, everything that is not ours.
 	rest := core.DiskKindUsage{Kind: core.DiskSystem}
 	disks := []string{g.dir}
 	if g.Extra != nil {
