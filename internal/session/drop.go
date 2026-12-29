@@ -47,6 +47,7 @@ func (m *Manager) DropProject(ctx context.Context, projectID, dir string) error 
 		if s.AgentRef != "" {
 			refs = append(refs, s.AgentRef)
 		}
+		m.dropPack(ctx, s.ID)
 		errs = append(errs, m.removeFiles(ctx, s.ID))
 	}
 	chats, _ := filepath.Glob(filepath.Join(m.cfg.SessionsDir(), "chat-"+projectID+"-*"))

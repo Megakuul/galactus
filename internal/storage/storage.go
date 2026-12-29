@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,6 +136,18 @@ func (d *Disks) candidates() []string {
 		out[i] = x.path
 	}
 	return out
+}
+
+// MostFree is the space on the disk that has most of it, unknown counts as enough.
+func (d *Disks) MostFree() (most uint64) {
+	for _, p := range append(d.Extra(), d.dataDir) {
+		n, err := d.room(p)
+		if err != nil {
+			return math.MaxUint64
+		}
+		most = max(most, n)
+	}
+	return most
 }
 
 // Mkdir makes path a private directory, on the disk with the most room,

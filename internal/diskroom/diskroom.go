@@ -59,6 +59,7 @@ const (
 	labelCache     = "cache"
 	labelArtifacts = "artifacts"
 	labelEvents    = "events"
+	labelPacked    = "packed" // the archive of a packed session; stays where it is
 )
 
 type Projects interface {
@@ -276,6 +277,11 @@ func (s *Service) Places() []disk.Place {
 			add(core.DiskSessions, labelArtifacts, x.ProjectID, x.ID, d)
 		}
 	}
+	for _, x := range sessions {
+		if d := filepath.Join(s.d.DataDir, "packed", x.ID); x.Packed && storage.Check(d) == nil {
+			add(core.DiskSessions, labelPacked, x.ProjectID, x.ID, d)
+		}
+	}
 	if s.d.Events != nil {
 		for id, path := range s.d.Events.Archives() {
 			if storage.Check(path) == nil {
@@ -385,6 +391,12 @@ func (s *Service) Usage(ctx context.Context, refresh bool) (core.DiskUsage, erro
 					held[m.Project][id] = x
 				}
 				x.Bytes += m.Bytes
+				switch m.Label {
+				case labelTree:
+					x.TreeBytes += m.Bytes
+				case labelSnapshot:
+					x.SavedBytes += m.Bytes
+				}
 				if m.Kind == core.DiskCaches {
 					x.CacheBytes += m.Bytes
 				} else if x.State == core.SessionClosed && m.Label != labelArtifacts && m.Label != labelEvents {
@@ -625,6 +637,60 @@ func (s *Service) relieve(ctx context.Context) bool {
 		if s.relieveOne(ctx, rooms, r) {
 			return true
 		}
+	}
+	return s.even(ctx, rooms)
+}
+
+// counts is how much free space of a disk counts when they are compared: of
+// the main one half, because the system and the database grow there. So it
+// ends up the emptiest.
+func (r room) counts() uint64 {
+	if r.dir == "" {
+		return r.free / 2
+	}
+	return r.free
+}
+
+// evenGap: disks that are closer to each other than this are left as they are.
+const evenGap = 4 * gib
+
+// even moves one thing from the fullest to the emptiest disk while no session
+// works, though none is short yet, and reports whether it did. What is moved
+// is at most a third of the difference, so nothing goes back and forth.
+func (s *Service) even(ctx context.Context, rooms []room) bool {
+	rooms = slices.DeleteFunc(slices.Clone(rooms), func(r room) bool { return r.level == core.DiskUnknown || r.total == 0 })
+	if len(rooms) < 2 {
+		return false
+	}
+	byRoom := func(a, b room) int { return cmp.Compare(a.counts(), b.counts()) }
+	from, to := slices.MinFunc(rooms, byRoom), slices.MaxFunc(rooms, byRoom)
+	gap := to.counts() - from.counts()
+	if gap < evenGap {
+		return false
+	}
+	sessions, err := s.d.Sessions.List(ctx, "")
+	if err != nil {
+		return false
+	}
+	for _, x := range sessions {
+		// Asked again for each move: somebody who begins to work gets the disks.
+		if x.State != core.SessionClosed && (x.State == core.SessionWaiting || !s.d.Sessions.StandsStill(x.ID)) {
+			return false
+		}
+	}
+	units := s.units(s.measured(ctx), sessions, from.dir)
+	slices.SortStableFunc(units, func(a, b unit) int { return cmp.Compare(b.bytes, a.bytes) })
+	for _, u := range units {
+		s.mu.Lock()
+		skip := slices.ContainsFunc(u.paths(), func(p string) bool { return s.busy[p] || time.Now().Before(s.retry[p]) })
+		s.mu.Unlock()
+		// Copies that are made again are small and would come back by themselves.
+		if skip || u.rank == rankCopies || u.rank > rankIdle || u.bytes < 4*tooSmall || u.bytes > gap/3 || to.free < u.bytes+to.enough() ||
+			u.shared && u.rest(ctx, 0, func() error { return nil }) != nil {
+			continue
+		}
+		s.move(ctx, u, from, to, true)
+		return true
 	}
 	return false
 }

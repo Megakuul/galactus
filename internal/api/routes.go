@@ -151,6 +151,8 @@ func (s *Server) routes() {
 	h("POST /disk/free", ruleCan(access.ManageInstance), s.freeDisk)
 	h("GET /disk/sessions/{id}", ruleCan(access.ManageInstance), s.getSessionFiles)
 	h("POST /disk/sessions/{id}/remove", ruleCan(access.ManageInstance), s.removeSessionFiles)
+	h("GET /disk/sessions/{id}/room", ruleCan(access.ManageInstance), s.getSessionRoom)
+	h("POST /disk/sessions/{id}/room", ruleCan(access.ManageInstance), s.makeSessionRoom)
 	h("GET /sessions/cleanup", ruleOpen, s.getCleanup)
 	h("PUT /sessions/cleanup", ruleCan(access.ManageSettings), s.putCleanup)
 	h("GET /sessions/follow-ups", ruleOpen, s.getFollowUps)

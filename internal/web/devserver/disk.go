@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"hash/fnv"
 	"net/http"
 	"slices"
@@ -128,6 +129,49 @@ func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) 
 		s.diskGone[x.ID] = true
 		return s.diskBegin(core.DiskWork{Kind: core.DiskWorkRemove, SessionID: x.ID, ProjectID: x.ProjectID, Title: x.Title, Bytes: demoBytes(x.ID)}), nil
 	})
+	api("GET /disk/sessions/{id}/room", func(r *http.Request) (any, error) {
+		x := s.sess[r.PathValue("id")]
+		if x == nil {
+			return nil, core.ErrNotFound
+		}
+		n := int64(demoBytes(x.ID))
+		out := core.SessionRoom{SessionID: x.ID, State: x.State, CleanBytes: n / 3, AssetBytes: n / 6, PackBytes: n, ArchiveBytes: n / 3}
+		if s.roomGone[x.ID+"/clean"] {
+			out.CleanBytes = 0
+		}
+		if s.roomGone[x.ID+"/assets"] {
+			out.AssetBytes = 0
+		}
+		if x.Packed {
+			out.Pack, out.CleanBytes, out.AssetBytes = core.PackPacked, 0, 0
+		}
+		return out, nil
+	})
+	api("POST /disk/sessions/{id}/room", func(r *http.Request) (any, error) {
+		x := s.sess[r.PathValue("id")]
+		if x == nil {
+			return nil, core.ErrNotFound
+		}
+		var in struct {
+			Action core.StorageAction `json:"action"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, core.ErrInvalid
+		}
+		switch in.Action {
+		case core.StoragePack:
+			x.State, x.Packed = core.SessionPaused, true
+			return core.CacheCleanup{}, nil
+		case core.StorageUnpack:
+			x.State, x.Packed = core.SessionIdle, false
+			return core.CacheCleanup{}, nil
+		}
+		if s.roomGone == nil {
+			s.roomGone = map[string]bool{}
+		}
+		s.roomGone[x.ID+"/"+string(in.Action)] = true
+		return core.CacheCleanup{FreedBytes: int64(demoBytes(x.ID)) / 3}, nil
+	})
 	api("POST /disk/clean", func(*http.Request) (any, error) {
 		freed := s.diskCaches - s.diskCaches/4
 		s.diskCaches -= freed
@@ -192,7 +236,7 @@ func (s *server) diskShares() []core.DiskShare {
 			}
 			for _, x := range s.sess {
 				if n := demoBytes(x.ID); x.ProjectID == p.ID && s.diskMoved[x.ID] == (i == 1) && !s.diskGone[x.ID] {
-					d.Sessions = append(d.Sessions, core.DiskSession{SessionID: x.ID, Title: x.Title, State: x.State, Bytes: n, CacheBytes: n / 3})
+					d.Sessions = append(d.Sessions, core.DiskSession{SessionID: x.ID, Title: x.Title, State: x.State, Bytes: n, CacheBytes: n / 3, TreeBytes: n / 2, SavedBytes: n / 50})
 					d.Bytes += n
 				}
 			}

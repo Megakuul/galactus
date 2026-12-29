@@ -529,6 +529,7 @@ func (m *Manager) sweep(ctx context.Context) {
 	warn("leftover session directories", m.sweepDirs(ctx, set))
 	warn("leftover working trees", m.sweepCheckouts(ctx, set))
 	warn("caches of projects at rest", m.sweepCaches(ctx, set.FolderDays))
+	warn("archives of packed sessions", m.sweepPacks(ctx))
 	warn("leftovers on further disks", m.disks.Sweep(ctx))
 	warn("finished sessions", m.sweepFinished(ctx))
 }
@@ -909,6 +910,7 @@ func (m *Manager) Delete(ctx context.Context, sessionID string) error {
 			m.log.Warn("session: deleting the record of a session", "session", sessionID, "err", err)
 		}
 	}
+	m.dropPack(ctx, sessionID)
 	m.discardFiles(sessionID)
 	return nil
 }

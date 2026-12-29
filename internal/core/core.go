@@ -691,6 +691,8 @@ type Session struct {
 	// WaitsForDisk: it waits for space on a disk of the server, not for
 	// memory. Set together with WaitsForRoom.
 	WaitsForDisk bool `json:"waits_for_disk,omitempty"`
+	// Packed: its files are in an archive until it is resumed. Never stored.
+	Packed bool `json:"packed,omitempty"`
 }
 
 // AtWork: an agent is working on it now.

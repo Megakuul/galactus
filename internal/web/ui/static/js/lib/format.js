@@ -147,7 +147,7 @@ export const STATE_LABEL = {
 };
 
 /** Label and tone of a session: one that waits for room on the server is not at work. */
-export const sessionLabel = (s) => (s.waits_for_room && s.state === 'running' ? (s.waits_for_disk ? 'Waits for disk space' : 'Waits for room') : STATE_LABEL[s.state] || s.state);
+export const sessionLabel = (s) => (s.packed ? 'Packed' : s.waits_for_room && s.state === 'running' ? (s.waits_for_disk ? 'Waits for disk space' : 'Waits for room') : STATE_LABEL[s.state] || s.state);
 export const sessionTone = (s) => (s.waits_for_room && s.state === 'running' ? 'warning' : stateTone(s.state));
 export const atWork = (s) => s.state === 'running' && !s.waits_for_room;
 

@@ -328,7 +328,7 @@ export function createComposer(model, opts) {
       banner.dataset.tone = 'attention';
     } else if (sess.state === 'paused') {
       const go = button('Resume', { size: 'sm', icon: 'play', onclick: () => busy(go, () => model.resume()).catch(() => {}) });
-      content = [icon('pause'), h('span', { class: 'grow' }, 'Paused. Nothing of this session is running; it continues where it left off.'), go];
+      content = [icon('pause'), h('span', { class: 'grow' }, sess.packed ? 'Packed: its files are in an archive to save space. Resume puts them back, which can take some minutes, and it continues where it was.' : 'Paused. Nothing of this session is running; it continues where it left off.'), go];
       banner.dataset.tone = 'muted';
     } else if (sess.state === 'failed' && needsLogin(data.accounts.get(sess.account_id))) {
       const acct = data.accounts.get(sess.account_id);

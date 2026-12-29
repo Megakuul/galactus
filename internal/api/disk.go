@@ -113,6 +113,50 @@ func (s *Server) removeSessionFiles(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// roomMaker is the part of *session.Manager that makes room in one session.
+type roomMaker interface {
+	SessionRoom(ctx context.Context, sessionID string) (core.SessionRoom, error)
+	StorageDo(ctx context.Context, sessionID string, what core.StorageAction) (freed int64, err error)
+}
+
+// getSessionRoom says what each of makeSessionRoom's actions would free.
+func (s *Server) getSessionRoom(w http.ResponseWriter, r *http.Request) {
+	m, ok := s.deps.Sessions.(roomMaker)
+	if !ok {
+		missing(w, "making room in a session")
+		return
+	}
+	out, err := m.SessionRoom(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) makeSessionRoom(w http.ResponseWriter, r *http.Request) {
+	m, ok := s.deps.Sessions.(roomMaker)
+	if !ok {
+		missing(w, "making room in a session")
+		return
+	}
+	var in struct {
+		Action core.StorageAction `json:"action"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	n, err := m.StorageDo(r.Context(), r.PathValue("id"), in.Action)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if s.deps.DiskRoom != nil {
+		_, _ = s.deps.DiskRoom.Usage(r.Context(), true) // measured again for the list
+	}
+	writeJSON(w, http.StatusOK, core.CacheCleanup{FreedBytes: n})
+}
+
 // cacheCleaner is the part of *session.Manager that deletes caches.
 type cacheCleaner interface {
 	CleanCaches(ctx context.Context) (core.CacheCleanup, error)

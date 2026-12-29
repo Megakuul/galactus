@@ -104,7 +104,7 @@ func (m *Manager) takeDown(ctx context.Context, id string, end time.Time) (goesO
 					r.mu.Unlock()
 					marked = r
 				}
-				if r.err == nil && !r.inUse() && r.shutdownIf("", r.standsStillLocked) {
+				if r.err == nil && !r.inUse() && r.shutdownIf("Its files are moved.", r.standsStillLocked) {
 					return m.waiting(ctx, id)
 				}
 			default: // still being set up

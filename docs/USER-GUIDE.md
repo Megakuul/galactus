@@ -861,6 +861,10 @@ projects on it and, when you open one, its sessions, the largest first. You can:
 - **move** a session (**...**) or all of a project to another disk. Nothing is lost.
 - **Free space now:** deletes the caches on that disk and the files of closed
   sessions. Those with work that is nowhere else keep theirs. The next builds take longer.
+- **Make room in it** (**...** beside a session): delete its caches and temporary files, or its
+  generated assets that Git ignores (pictures, sounds, 3D models), or **Pack and stop**: the
+  agent writes down where it is and stops, and its files go into an archive on the emptiest
+  disk. **Resume** brings everything back and it continues where it was.
 - **Remove its files** (**...** beside a session). An open session is closed first. Its
   conversation, what it delivered and its artifacts stay. If it has work that is nowhere
   else, that is listed, and it is deleted only after you tick that you want it.

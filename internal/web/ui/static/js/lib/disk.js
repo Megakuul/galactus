@@ -59,8 +59,8 @@ export const diskTitle = (d) => (d.id === 'main' ? 'Main disk' : d.name || 'Disk
 
 const STATES = { running: 'at work', idle: 'open', waiting: 'has a question', limited: 'waits for its account', paused: 'paused', failed: 'failed', closed: 'closed' };
 
-/** What stands below a session: its state, and how much of it goes by itself. */
-export const sessionParts = (x) => [STATES[x.state] || x.state, x.cache_bytes > 0 ? `${fmtBytes(x.cache_bytes)} of it caches` : ''].filter(Boolean).join(' · ');
+/** What stands below a session: its state, and what takes the space. */
+export const sessionParts = (x) => [STATES[x.state] || x.state, x.tree_bytes > 0 ? `checkout ${fmtBytes(x.tree_bytes)}` : '', x.saved_bytes > 0 ? `saved states ${fmtBytes(x.saved_bytes)}` : '', x.cache_bytes > 0 ? `caches ${fmtBytes(x.cache_bytes)}` : ''].filter(Boolean).join(' · ');
 
 /** What stands beside a project: its sessions and what they share. */
 export function projectParts(p) {
@@ -115,6 +115,28 @@ export function lossText(f) {
     keeps: 'Its conversation, what it delivered and its artifacts stay. If you write to it later it starts with a fresh working tree.',
     lost: f.lost ? `This session has work that is nowhere else: ${f.lost}. It would be lost for good.` : '',
   };
+}
+
+/** The ways to make room in a session, for a core.SessionRoom: [{action, label, hint, frees, disabled}]. */
+export function roomChoices(r) {
+  if (r.pack === 'packing' || r.pack === 'unpacking') return [];
+  const start = { action: 'start', label: 'Start it again', hint: `Puts back ${fmtBytes(r.pack_bytes)} and continues exactly where it was. It can take some minutes.`, frees: 0, disabled: false };
+  if (r.pack === 'packed') return [start];
+  if (r.pack === 'partly') return [{ action: 'pack', label: 'Go on packing', hint: 'Packing was interrupted. What is packed so far is safe.', frees: 0, disabled: false }, start];
+  const out = [
+    { action: 'clean', label: 'Delete caches and temporary files', hint: 'They are made again when they are needed, so the next build takes longer.', frees: r.clean_bytes, disabled: !r.clean_bytes },
+    { action: 'assets', label: 'Delete generated assets', hint: 'Pictures, sounds and models that Git ignores. The session has to make them again, which can cost quota.', frees: r.asset_bytes, disabled: !r.asset_bytes },
+  ];
+  if (r.state !== 'closed') out.push({ action: 'pack', label: 'Pack and stop', hint: `The agent stops, and all files go into an archive of about ${fmtBytes(r.archive_bytes)} on the emptiest disk. You can start it again later exactly where it was.`, frees: Math.max(0, r.pack_bytes - r.archive_bytes), disabled: !r.pack_bytes });
+  return out;
+}
+
+/** What is said about packing in the same place: {text, tone}, or null. */
+export function packNote(r) {
+  if (r.pack_error) return { text: `The last attempt ended: ${r.pack_error}`, tone: 'danger' };
+  if (r.pack === 'packing') return { text: 'It is being packed. You can close this window.', tone: 'info' };
+  if (r.pack === 'unpacking') return { text: 'Its files are being put back. You can close this window.', tone: 'info' };
+  return r.shared ? { text: 'Another session works in the same files, so only what belongs to this one alone can go.', tone: 'info' } : null;
 }
 
 export const workActive = (w) => w.state === 'waiting' || w.state === 'running';

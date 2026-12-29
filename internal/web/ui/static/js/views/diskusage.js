@@ -5,7 +5,7 @@ import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { busy, button, confirm, errorBox, iconButton, menu, meter, note, progress, setting, sheet, skeleton, tag, timeEl, toast, toastError } from '../ui/kit.js';
-import { cleanedText, diskTitle, freeText, lossText, moveChoices, moveText, othersRows, projectParts, sessionParts, usageRows, workActive, workText } from '../lib/disk.js';
+import { cleanedText, diskTitle, freeText, lossText, moveChoices, moveText, othersRows, packNote, projectParts, roomChoices, sessionParts, usageRows, workActive, workText } from '../lib/disk.js';
 import { fmtBytes } from '../lib/format.js';
 
 /** Sessions of a project that are shown before "Show all". */
@@ -55,6 +55,25 @@ export function diskRoom(s) {
     if (yes) await act(() => api.disk.remove(x.session_id, !!f.lost));
   };
 
+  const makeRoom = async (x) => {
+    let r;
+    try { r = await api.disk.room(x.session_id); } catch (err) { toastError(err); return; }
+    const said = packNote(r);
+    const c = await sheet({ title: 'Make room in this session' }, (close) => ({
+      body: [h('p', null, h('b', null, x.title)), said ? note(said.text, { tone: said.tone }) : null,
+        h('div', { class: 'list' }, roomChoices(r).map((o) => h('div', { class: 'dr-row' },
+          h('div', { class: 'grow' }, h('div', { class: 'dr-name' }, o.label), h('div', { class: 'xs muted' }, o.hint)),
+          button(o.disabled ? 'Nothing' : o.frees ? `Frees ${fmtBytes(o.frees)}` : o.label.split(' ')[0], { size: 'sm', disabled: o.disabled, title: o.label, onclick: () => close(o) }))))],
+      foot: [button('Close', { kind: 'ghost', onclick: () => close(null) })],
+    }));
+    if (!c) return;
+    try {
+      const done = await api.disk.makeRoom(x.session_id, c.action);
+      toast(c.action === 'pack' ? 'It is being stopped and packed.' : c.action === 'start' ? 'Its files are being put back.' : cleanedText(done));
+      await load(true);
+    } catch (err) { toastError(err); }
+  };
+
   const moves = (what) => moveChoices(usage.disks, what).map((c) => ({ icon: 'database', label: `Move to ${diskTitle(c.disk)}`, hint: c.hint, disabled: !c.fits, run: () => move(what, c.disk) }));
   const actions = (title, items) => {
     const b = iconButton('more', `Actions for ${title}`, { onclick: () => menu(b, items(), { title }) });
@@ -67,6 +86,7 @@ export function diskRoom(s) {
       h('div', { class: 'xs muted' }, sessionParts(x))),
     h('span', { class: 'dr-size' }, fmtBytes(x.bytes)),
     actions(x.title, () => [...moves({ ...x, project_id: p.project_id }), 'sep',
+      { icon: 'archive', label: 'Make room in it', hint: 'Caches, generated assets, or pack it', run: () => makeRoom(x) },
       { icon: 'trash', label: 'Remove its files', hint: 'You see first what is lost', danger: true, run: () => remove(x) }]));
 
   const projectPart = (d, p) => {

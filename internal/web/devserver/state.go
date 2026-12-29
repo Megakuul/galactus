@@ -167,6 +167,7 @@ type server struct {
 	followUp     core.FollowUpSettings
 	checks       []core.DeliveryCheck
 	disk         core.DiskSettings
+	roomGone     map[string]bool // what room was made of in a session, by session/action
 	diskCaches   uint64
 	diskWork     []core.DiskWork
 	diskMoved    map[string]bool // sessions on the second disk

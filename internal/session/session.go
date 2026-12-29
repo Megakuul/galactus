@@ -265,7 +265,8 @@ type Manager struct {
 	unpushed []string
 	// moves holds the sessions of handoffs under way: the one being left
 	// and, until its runtime exists, the one taking over.
-	moves map[string]moveSide
+	moves  map[string]moveSide
+	rescue rescue // packed sessions (rescue.go)
 	// resyncMu: one start of a resync at a time (resync.go).
 	resyncMu sync.Mutex
 	// starting holds the starts under way that a client may ask for again.
@@ -414,6 +415,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		m.wg.Add(1)
 		go m.watchAccounts(probePoll, probeStartDelay)
 	}
+	m.resumePacks()
 	for _, id := range pending {
 		m.wg.Add(1)
 		go m.resume(id)
@@ -450,6 +452,10 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if meta, err := m.loadMeta(ctx, s.ID); err == nil {
+			if meta.Pack != nil {
+				m.rescue.set(s.ID, meta.Pack)
+				continue // paused, and nothing can run in it
+			}
 			if meta.IdeaID != "" && time.Since(s.CreatedAt) < unrecordedMaxAge {
 				m.assignIdea(ctx, s, meta)
 			}
@@ -557,13 +563,16 @@ func (m *Manager) Get(ctx context.Context, id string) (core.Session, error) {
 	if r := m.lookup(id); r != nil {
 		return r.session(), nil
 	}
-	return m.deps.Store.GetSession(ctx, id)
+	s, err := m.deps.Store.GetSession(ctx, id)
+	s.Packed = err == nil && m.packed(id) != nil
+	return s, err
 }
 
 func (m *Manager) List(ctx context.Context, projectID string) ([]core.Session, error) {
 	all, err := m.deps.Store.ListSessions(ctx, projectID)
 	m.capacity.mark(all)
 	m.diskHolds.mark(all)
+	m.rescue.mark(all)
 	return all, err
 }
 
@@ -947,6 +956,9 @@ func (m *Manager) Close(ctx context.Context, sessionID string) error {
 		// does, and tells the session it worked for.
 		return errClosing
 	}
+	if m.packed(sessionID) != nil {
+		return fmt.Errorf("this session is packed, so whether its work is saved cannot be told; resume it first: %w", core.ErrConflict)
+	}
 	return m.close(ctx, sessionID, "session closed", true)
 }
 
@@ -1099,6 +1111,10 @@ func (m *Manager) active(ctx context.Context, id string) (*run, error) {
 		return nil, errClosing
 	}
 	r := m.runs[id]
+	if r == nil && m.packed(id) != nil {
+		m.mu.Unlock()
+		return nil, errPacked
+	}
 	if r == nil {
 		r = &run{m: m, id: id, ready: make(chan struct{})}
 		side := m.moves[id]
@@ -1189,6 +1205,8 @@ func (m *Manager) record(ctx context.Context, sessionID string, kind core.EventK
 // sessionMeta is what the manager must remember about a session beyond
 // core.Session.
 type sessionMeta struct {
+	// Pack: its files are in an archive (rescue.go).
+	Pack *packRecord `json:"pack,omitempty"`
 	// Prompter is the user who asked for what the session is doing, "" for
 	// nobody in particular: commits are made as them (gitident.go).
 	Prompter string `json:"prompter,omitempty"`

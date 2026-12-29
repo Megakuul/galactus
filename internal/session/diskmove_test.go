@@ -167,6 +167,57 @@ func TestFullDiskWhileSessionsWork(t *testing.T) {
 	}
 }
 
+// No disk is short, but one is much fuller: things move once nobody works.
+func TestEvenOut(t *testing.T) {
+	requireGit(t)
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	rest := h.start(core.StartSession{Prompt: "say:rest"})
+	h.waitState(rest.ID, core.SessionIdle)
+	if err := os.WriteFile(filepath.Join(h.base(rest.ID), "home", "big"), make([]byte, 20<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(h.root, "markers", "go")
+	works := h.start(core.StartSession{Prompt: "sh:until_[_-e_" + marker + "_];do_sleep_0.02;done say:over"})
+	h.waitState(works.ID, core.SessionRunning)
+	extra := h.addDisk()
+	g := disk.New(h.store, h.bus, h.cfg.DataDir, nil)
+	g.Free = func(p string) (free, total uint64, err error) {
+		if p == h.cfg.DataDir {
+			return 20 << 30, 37 << 30, nil
+		}
+		return 55 << 30, 99 << 30, nil
+	}
+	if err := g.Configure(ctx, core.DiskSettings{WarnGB: 2, StopGB: 1}); err != nil {
+		t.Fatal(err)
+	}
+	room := diskroom.New(diskroom.Deps{Guard: g, Disks: h.m.disks, Projects: roomProjects{h.projects}, Sessions: h.m, KV: h.store, DataDir: h.cfg.DataDir,
+		WhileArtifactsRest: func(do func() error) error { return do() }, Same: func(string, string) bool { return false }})
+	g.Places = room.Places
+	look := func() {
+		run, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		ended := make(chan struct{})
+		go func() { defer close(ended); room.Run(run) }()
+		for h.m.disks.On(h.base(rest.ID)) != extra && run.Err() == nil {
+			time.Sleep(20 * time.Millisecond)
+		}
+		stop()
+		<-ended
+	}
+	look()
+	if h.isLink(h.base(rest.ID)) {
+		t.Fatal("moved while a session works")
+	}
+	h.marker("", "go")
+	h.waitState(works.ID, core.SessionIdle)
+	look()
+	if h.m.disks.On(h.base(rest.ID)) != extra {
+		t.Errorf("not moved: %+v", room.Work())
+	}
+	h.send(rest.ID, "say:goes_on")
+	h.waitEvent(rest.ID, 0, core.EventAssistant, "goes on")
+}
+
 // Files of a session are deleted on request, unsaved work only with a yes.
 func TestDeleteFiles(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})

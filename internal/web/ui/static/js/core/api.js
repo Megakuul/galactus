@@ -537,6 +537,10 @@ export const disk = {
   files: (session) => get(`/disk/sessions/${e(session)}`),
   /** discard: also work that is nowhere else. */
   remove: (session, discard) => again(`/disk/sessions/${e(session)}/remove`, { discard }),
+  /** What each way to make room in a session frees: a core.SessionRoom. */
+  room: (session) => get(`/disk/sessions/${e(session)}/room`),
+  /** action: 'clean' | 'assets' | 'pack' | 'start'. {freed_bytes}; packing and starting go on afterwards. */
+  makeRoom: (session, action) => again(`/disk/sessions/${e(session)}/room`, { action }),
 };
 
 export const questions = {

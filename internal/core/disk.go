@@ -169,6 +169,9 @@ type DiskSession struct {
 	Bytes     uint64       `json:"bytes"`
 	// CacheBytes is how much of it are caches, which go when it is closed.
 	CacheBytes uint64 `json:"cache_bytes"`
+	// TreeBytes is its working tree, SavedBytes the copy of its commits.
+	TreeBytes  uint64 `json:"tree_bytes,omitempty"`
+	SavedBytes uint64 `json:"saved_bytes,omitempty"`
 }
 
 // What DiskWork.Kind can be.

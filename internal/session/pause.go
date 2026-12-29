@@ -251,6 +251,9 @@ func (r *run) settlePauseLocked(detail string) {
 // account was at its limit goes back to waiting for the limit to lift. On a
 // session that waits for a limit it means "try now".
 func (m *Manager) Resume(ctx context.Context, sessionID string) error {
+	if m.packed(sessionID) != nil {
+		return m.unpack(sessionID) // which resumes it then
+	}
 	r, err := m.active(ctx, sessionID)
 	if err != nil {
 		return err

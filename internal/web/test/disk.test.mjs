@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanedText, diskBanner, freeText, gbChoices, lossText, moveChoices, usageRows, workText } from '../ui/static/js/lib/disk.js';
+import { cleanedText, diskBanner, freeText, gbChoices, lossText, moveChoices, packNote, roomChoices, usageRows, workText } from '../ui/static/js/lib/disk.js';
 
 const GB = 2 ** 30;
 
@@ -69,6 +69,16 @@ test('before anything is deleted it says how much it frees and what is lost', ()
   const t = lossText({ bytes: GB, state: 'running', lost: '2 commits' });
   assert.match(t.gives, /1 GiB.*closed first/);
   assert.match(t.lost, /2 commits.*for good/);
+});
+
+test('each way to make room in a session says before what it frees', () => {
+  const r = { state: 'idle', clean_bytes: GB, asset_bytes: 0, pack_bytes: 4 * GB, archive_bytes: GB };
+  assert.deepEqual(roomChoices(r).map((c) => [c.action, c.frees, c.disabled]), [['clean', GB, false], ['assets', 0, true], ['pack', 3 * GB, false]]);
+  assert.deepEqual(roomChoices({ ...r, state: 'closed' }).map((c) => c.action), ['clean', 'assets']);
+  assert.deepEqual(roomChoices({ ...r, pack: 'packed' }).map((c) => c.action), ['start']);
+  assert.deepEqual(roomChoices({ ...r, pack: 'packing' }), []);
+  assert.match(packNote({ ...r, pack: 'partly', pack_error: 'no room' }).text, /no room/);
+  assert.equal(packNote(r), null);
 });
 
 test('work under way shows how far it is, and then what it gave', () => {
