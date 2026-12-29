@@ -909,6 +909,9 @@ real server:** all of it.
 - **Old events in files** (D192): `TestArchiveEvents` (3000 events; every way of reading gives the same
   before and after, the file shrinks, cut off in the middle, disk missing, deleted with its session).
   Never tried: the 4.7 GB database of the real server, so its later size is an estimate.
+- **Saved states share objects** (D193): `TestSnapshotShares` (fresh, committed, repacked on both sides,
+  a full copy from before, an object that is gone; SHA-1 and SHA-256). Never tried: the snapshots of the
+  real server, so how much of their 8.7 GB it frees is not known.
 
 ### The server's own page and its disks (D91): what was run
 

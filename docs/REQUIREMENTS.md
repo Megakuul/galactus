@@ -661,7 +661,8 @@ project.
   disk is full nothing new starts (D83, D91, D139, D164). Before a disk overflows all the same, the
   sessions that write to it are held and continue by themselves (D190). The warning leads to
   these actions and says what Galactus is doing. The database holds only recent session
-  events; older ones are in files on any disk and shown as before (D192).
+  events; older ones are in files on any disk and shown as before (D192). Saved states
+  of sessions take no space for what the project's repository has (D193).
 - **Proof:** Fill the main disk while a session works: everything goes to the second one, the
   session finishes its turn and answers the message that waited. Fill the second disk: a
   warning names it, its caches are deleted, and new work goes to the other one.

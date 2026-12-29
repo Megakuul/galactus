@@ -154,6 +154,9 @@ func (s *Service) gitEnv(ctx context.Context, auth string) (env []string, token 
 		{"protocol.ext.allow", "never"},
 		{"credential.helper", ""},
 		{"init.defaultBranch", "main"},
+		// Snapshots rely on what is in repo.git (share.go), so what nothing
+		// refers to any more is kept, in one pack.
+		{"gc.pruneExpire", "never"},
 		// A stalled transfer on a poor connection is abandoned instead of
 		// holding the project lock for curl's default of forever.
 		{"http.lowSpeedLimit", "1000"},

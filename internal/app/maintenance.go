@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math/rand/v2"
 	"time"
 
@@ -18,6 +20,8 @@ const (
 	DefaultMaintenanceDelay   = 5 * time.Minute
 
 	jobLogPruneInterval = 6 * time.Hour
+
+	shareInterval = 6 * time.Hour
 
 	// archiveAfter is the age at which events leave the database, except the
 	// archiveKeep newest of a session.
@@ -62,6 +66,7 @@ func (a *App) startMaintenance(ctx context.Context) {
 		})
 	}
 	tasks = append(tasks, task{name: "old events", every: archiveInterval, run: a.archiveEvents})
+	tasks = append(tasks, task{name: "saved states", every: shareInterval, run: a.shareSnapshots})
 	for _, t := range tasks {
 		a.bg.Add(1)
 		go func() {
@@ -112,6 +117,22 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d + time.Duration(rand.Int64N(2*spread+1)-spread)
+}
+
+// shareSnapshots takes from the saved states of sessions what the repository
+// of their project has as well (decision D193).
+func (a *App) shareSnapshots(ctx context.Context) ([]any, error) {
+	projects, err := a.Store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, p := range projects {
+		if err := a.Projects.ShareSnapshots(ctx, p.ID); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", p.Slug, err))
+		}
+	}
+	return nil, errors.Join(errs...)
 }
 
 // archiveEvents moves what sessions said and did before yesterday out of the

@@ -295,5 +295,6 @@ func (s *Service) replaceRepo(ctx context.Context, old, next core.Project, fresh
 		os.Rename(aside, repo)
 		return err
 	}
+	s.forgetShared(old)
 	return nil
 }

@@ -27,12 +27,13 @@ package project
 //     multi-pack-index), .keep, .promisor and temporary files never are. The
 //     snapshot is kept between calls and only new files are copied, so a
 //     push costs what changed, not the whole history; files that vanished
-//     from the checkout are dropped from it.
+//     from the checkout are dropped from it. What repo.git has is not copied
+//     but seen through it (share.go).
 //   - git then works on the snapshot only: update-ref there verifies the
 //     claimed commit exists in the copy, and repo.git fetches from the
 //     snapshot. Its upload-pack and the connectivity check see nothing but
-//     objects that were in the checkout's own files, so whatever the agent
-//     planted, the most it can make Galactus collect is data it already had.
+//     objects that were in the checkout's own files or are in repo.git, so whatever the agent
+//     planted, the most it can make Galactus collect is data it or its project already had.
 //
 // The same snapshot is the object store of CheckoutStatus's view, together
 // with repo.git's objects (ours) as alternate.
@@ -109,19 +110,40 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	if err != nil {
 		return "", fmt.Errorf("session objects: %w", err)
 	}
+	if err := s.shareWithRepo(p, snap); err != nil {
+		return "", err
+	}
+	known, now := loadShared(snap), shared{Repo: map[string]int64{}, Kept: map[string]time.Time{}}
 	// Packs last: git in the session may be repacking, and an object that is
 	// gone as a file by then is in a pack.
 	slices.SortFunc(top, func(a, b string) int { return cmp.Compare(len(a), len(b)) })
+	loose := map[string][]string{}
+	var oids []string
+	for _, d := range top {
+		if len(d) != 2 || !isHexStr(d) {
+			continue
+		}
+		names, err := agentfile.Names(root, src+"/"+d, maxDirEntries)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		for _, n := range names {
+			if format.isOID(d + n) {
+				loose[d] = append(loose[d], n)
+				oids = append(oids, d+n)
+			}
+		}
+	}
+	missing, err := s.notInRepo(ctx, p, oids)
+	if err != nil {
+		return "", err
+	}
 	for _, d := range top {
 		switch {
 		case len(d) == 2 && isHexStr(d):
-			names, err := agentfile.Names(root, src+"/"+d, maxDirEntries)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return "", err
-			}
 			keep := map[string]bool{}
-			for _, n := range names {
-				if len(n) == format.hexLen()-2 && isHexStr(n) {
+			for _, n := range loose[d] {
+				if missing[d+n] {
 					keep[n] = true
 					if err := copyObjectFile(ctx, root, src+"/"+d+"/"+n, filepath.Join(dst, d, n), false); err != nil {
 						return "", err
@@ -140,6 +162,28 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 				if !ok || !strings.HasPrefix(base, "pack-") || !format.isOID(base[5:]) {
 					continue
 				}
+				name := src + "/pack/" + base
+				fi, err := root.Lstat(name + ".pack")
+				if err != nil || !fi.Mode().IsRegular() {
+					continue // repacked meanwhile, or not git's
+				}
+				if size, ok := known.Repo[base]; ok && size == fi.Size() {
+					now.Repo[base] = size
+					continue
+				}
+				at := known.Kept[base]
+				if time.Since(at) > keptFor {
+					in, err := s.packInRepo(ctx, p, root, format, base, name)
+					if err != nil {
+						return "", err
+					}
+					if in {
+						now.Repo[base] = fi.Size()
+						continue
+					}
+					at = time.Now()
+				}
+				now.Kept[base] = at
 				// The pack before its index: git ignores a pack without one.
 				if err := copyObjectFile(ctx, root, src+"/pack/"+base+".pack", filepath.Join(dst, "pack", base+".pack"), true); err != nil {
 					return "", err
@@ -151,6 +195,9 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 			}
 			pruneExcept(filepath.Join(dst, "pack"), keep)
 		}
+	}
+	if err := now.save(snap); err != nil {
+		return "", err
 	}
 	return snap, nil
 }
@@ -396,7 +443,15 @@ func (s *Service) collect(ctx context.Context, p core.Project, dir, branch strin
 	}
 	// The objects are the agent's: a small one can unpack to any size.
 	opts := gitOpts{memory: viewMemory, waitDelay: 5 * time.Second}
-	if _, err := s.gitWith(ctx, snap, opts, "update-ref", "refs/heads/session", sha); err != nil {
+	_, err = s.gitWith(ctx, snap, opts, "update-ref", "refs/heads/session", sha)
+	if err != nil && ctx.Err() == nil {
+		// Something it shared may be gone from repo.git; the checkout has it.
+		os.Remove(filepath.Join(snap, sharedFile))
+		if snap, err = s.snapshot(ctx, p, root, dir); err == nil {
+			_, err = s.gitWith(ctx, snap, opts, "update-ref", "refs/heads/session", sha)
+		}
+	}
+	if err != nil {
 		return "", fmt.Errorf("collect %s from session: the branch points at %s, which the checkout's own objects do not contain", branch, shortSHA(sha))
 	}
 	repo := s.repoDir(p)
