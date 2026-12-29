@@ -45,6 +45,17 @@ func TestPack(t *testing.T) {
 		} else if _, serr := os.Stat(tree); err != nil || !os.IsNotExist(serr) {
 			t.Fatalf("%v, %v", err, serr)
 		}
+		if cutOff { // starting it breaks off in the middle of a file, and it is packed again
+			c, cancel := context.WithCancel(ctx)
+			err := Unpack(&afterFile{Context: c, stop: cancel, path: filepath.Join(tree, "a", "1")}, archive, dirs)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("not cut off: %v", err)
+			}
+			os.WriteFile(filepath.Join(tree, "a", unpacking), []byte("ha"), 0o600)
+			if err := Pack(ctx, dirs, archive); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := Unpack(ctx, archive, dirs); err != nil {
 			t.Fatal(err)
 		}
@@ -54,6 +65,20 @@ func TestPack(t *testing.T) {
 		}
 		os.Chmod(filepath.Join(tree, "a", "ro"), 0o700)
 	}
+}
+
+// afterFile ends once a file is there.
+type afterFile struct {
+	context.Context
+	stop func()
+	path string
+}
+
+func (c *afterFile) Err() error {
+	if _, err := os.Lstat(c.path); err == nil {
+		c.stop()
+	}
+	return c.Context.Err()
 }
 
 // afterPart ends once a part is written.

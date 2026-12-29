@@ -321,8 +321,12 @@ func (m *Manager) packFiles(ctx context.Context, id string) error {
 // packStill packs the files of a session nothing runs in.
 func (m *Manager) packStill(ctx context.Context, s core.Session) error {
 	id := s.ID
-	rec := m.packed(id)
-	if rec == nil {
+	var rec *packRecord
+	if old := m.packed(id); old != nil { // goes on
+		again := *old
+		again.Starting = false
+		rec = &again
+	} else {
 		rec = &packRecord{At: time.Now()}
 		if d, ok := m.deps.Projects.(disposer); ok && !m.shared(ctx, s) {
 			if tree, _ := d.TreeDirs(ctx, s.ProjectID, s.Checkout()); storage.Check(tree) == nil {
@@ -344,9 +348,11 @@ func (m *Manager) packStill(ctx context.Context, s core.Session) error {
 		}
 	}
 	dirs := m.packedDirs(id, rec)
-	for _, d := range dirs {
-		if storage.Check(d) == nil {
-			rec.Bytes += storage.Size(ctx, d)
+	if m.packed(id) == nil {
+		for _, d := range dirs {
+			if storage.Check(d) == nil {
+				rec.Bytes += storage.Size(ctx, d)
+			}
 		}
 	}
 	// From here on nothing starts in it until it is unpacked, also after a restart.
@@ -441,6 +447,12 @@ func (m *Manager) unpackFiles(ctx context.Context, id string, rec *packRecord) e
 		}
 	}
 	if err := storage.Unpack(ctx, m.packDir(id), dirs); err != nil {
+		if rec.Done && ctx.Err() == nil { // the archive has all of it, and the room may be needed
+			for _, d := range dirs {
+				_, rerr := m.disks.Remove(ctx, d)
+				err = errors.Join(err, rerr)
+			}
+		}
 		return err
 	}
 	if err := m.savePack(context.WithoutCancel(ctx), id, nil); err != nil {

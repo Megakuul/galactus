@@ -100,6 +100,8 @@ func Pack(ctx context.Context, dirs map[string]string, dir string) error {
 			switch {
 			case fi.IsDir():
 				return nil
+			case e.Name() == unpacking:
+				return removeFile(p)
 			case fi.Mode()&fs.ModeSymlink == 0 && !fi.Mode().IsRegular():
 				return nil // sockets
 			}
@@ -281,6 +283,9 @@ func compareFile(ctx context.Context, r *tar.Reader, name, p string) error {
 	}
 }
 
+// unpacking is the name of a file while Unpack writes it.
+const unpacking = ".galactus-unpacking"
+
 func removeFile(p string) error {
 	err := os.Remove(p)
 	if errors.Is(err, fs.ErrPermission) {
@@ -349,12 +354,19 @@ func Unpack(ctx context.Context, dir string, dirs map[string]string) error {
 			if h.Typeflag == tar.TypeSymlink {
 				return os.Symlink(h.Linkname, dst)
 			}
-			f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			// Complete or not there: half a file would be packed as a newer
+			// one if somebody packs again after this was cut off.
+			tmp := filepath.Join(filepath.Dir(dst), unpacking)
+			f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 			if err != nil {
 				return err
 			}
 			_, err = copySparse(f, r)
-			return errors.Join(err, f.Chmod(fs.FileMode(h.Mode).Perm()), f.Close(), os.Chtimes(dst, h.ModTime, h.ModTime))
+			if err := errors.Join(err, f.Chmod(fs.FileMode(h.Mode).Perm()), f.Close(), os.Chtimes(tmp, h.ModTime, h.ModTime)); err != nil {
+				os.Remove(tmp)
+				return err
+			}
+			return os.Rename(tmp, dst)
 		})
 		if err != nil {
 			return err
