@@ -23,8 +23,8 @@ and why something is as it is to `DECISIONS.md`.
 - **Disks do not run full any more while another has room** (D191): repositories, snapshots,
   sessions and caches move by themselves while sessions work, and people see and do it under
   Fleet > This server. Tested with a main disk that says it is full, sessions at work
-  and stand-ins (`VERIFIED.md`). Open: measuring the real server after the update; before it
-  the main disk had 7.3 of 37 GB free, the second 51 of 99 GB (2026-12-29). Attachments, logs, the database and the Nix store stay on the
+  and stand-ins (`VERIFIED.md`). Seen on the real server on 2026-12-29: the
+  update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, logs, the database and the Nix store stay on the
   main disk. A session with a background task that never ends is waited for up to 6 hours.
 
 - **Finished sessions close by themselves** 10 minutes after their check says that everything

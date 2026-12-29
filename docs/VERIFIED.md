@@ -31,7 +31,9 @@ taken back.
   the disks, a move with its progress, removing files with work that is nowhere else.
 - Measured on the real server, read from a session. Before: on 2026-12-29 at 15:36 UTC the main disk
   had 8.1 of 37 GB free and the second one 55 of 99 GB; at 16:40 UTC 7.3 and 51 GB. That is below the
-  9 GB at which Galactus begins to move. After: see `STATUS.md` until it was measured.
+  9 GB at which Galactus begins to move. After: with the update
+  live, 7.1 GB free at 16:55, 10.4 at 16:58, 12.5 at 16:59, where it stopped (the goal is 12); the second
+  disk went from 55 to 49 GB. The session that measured kept running. Which files moved was not looked at.
 - Not run: a restore of a state backup with moved repositories, a real phone, a disk that breaks
   in the middle of a move, a disk enlarged at a real provider.
 

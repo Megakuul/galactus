@@ -665,7 +665,7 @@ project.
   session finishes its turn and answers the message that waited. Fill the second disk: a
   warning names it, its caches are deleted, and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
-  the guard was not seen acting.
+  files moved to it by themselves on 2026-12-29 when the main one got short.
 
 ## R7 Machines (nodes)
 
