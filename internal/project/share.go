@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,8 +39,16 @@ const (
 
 // shared is what a snapshot knows about the packs of its checkout.
 type shared struct {
-	Repo map[string]int64     `json:"repo"` // all objects are in repo.git; size of the pack
-	Kept map[string]time.Time `json:"kept"` // copied, and when it was compared
+	Repo map[string]int64 `json:"repo"` // all objects are in repo.git; size of the pack
+	Kept map[string]kept  `json:"kept"`
+}
+
+// kept is a pack of the checkout of which repo.git lacks something.
+type kept struct {
+	At time.Time `json:"at"` // when it was compared
+	// Own is the snapshot's pack with what is lacking; the whole pack under
+	// its own name if that could not be made.
+	Own string `json:"own"`
 }
 
 func loadShared(snap string) shared {
@@ -51,7 +60,7 @@ func loadShared(snap string) shared {
 		x.Repo = map[string]int64{}
 	}
 	if x.Kept == nil {
-		x.Kept = map[string]time.Time{}
+		x.Kept = map[string]kept{}
 	}
 	return x
 }
@@ -102,24 +111,24 @@ func (s *Service) notInRepo(ctx context.Context, p core.Project, oids []string) 
 	return out, lines.Err()
 }
 
-// packInRepo reports whether repo.git has every object of a pack of the
-// checkout, by its index; the pack itself is not read, so nothing is copied
-// first. An index that lies costs the session its own objects only.
-func (s *Service) packInRepo(ctx context.Context, p core.Project, root *os.Root, format objectFormat, base, name string) (bool, error) {
+// packMissing returns the objects of a pack of the checkout that repo.git does
+// not have, by its index; the pack itself is not read, so nothing is copied
+// first. all: it cannot be told, so all of them count. An index that lies
+// costs the session its own objects only.
+func (s *Service) packMissing(ctx context.Context, p core.Project, root *os.Root, format objectFormat, base, name string) (oids []string, all bool, err error) {
 	if a, err := os.Stat(filepath.Join(s.objectsDir(p), "pack", base+".pack")); err == nil {
 		if b, err := root.Lstat(name + ".pack"); err == nil && a.Size() == b.Size() {
-			return true, nil
+			return nil, false, nil
 		}
 	}
 	idx, err := agentfile.Read(root, name+".idx", maxPackIndex)
 	if err != nil {
-		return false, nil // copied like any other
+		return nil, true, nil
 	}
 	list, err := s.gitBytes(ctx, s.repoDir(p), gitOpts{stdin: idx, memory: viewMemory, waitDelay: 5 * time.Second}, "show-index", "--object-format="+string(format))
 	if err != nil {
-		return false, ctx.Err()
+		return nil, true, ctx.Err()
 	}
-	var oids []string
 	lines := bufio.NewScanner(strings.NewReader(string(list)))
 	for lines.Scan() {
 		if f := strings.Fields(lines.Text()); len(f) >= 2 && format.isOID(f[1]) {
@@ -127,10 +136,19 @@ func (s *Service) packInRepo(ctx context.Context, p core.Project, root *os.Root,
 		}
 	}
 	if err := lines.Err(); err != nil || len(oids) == 0 {
-		return false, err
+		return nil, true, err
 	}
 	missing, err := s.notInRepo(ctx, p, oids)
-	return err == nil && len(missing) == 0, err
+	return slices.DeleteFunc(oids, func(oid string) bool { return !missing[oid] }), false, err
+}
+
+// packOnly makes a pack of these objects, which are in a pack the snapshot has
+// a copy of, and returns its name.
+func (s *Service) packOnly(ctx context.Context, snap string, oids []string) (string, error) {
+	o := gitOpts{stdin: []byte(strings.Join(oids, "\n") + "\n"), memory: viewMemory, waitDelay: 5 * time.Second}
+	// Without a search for new deltas; those that are there are kept.
+	id, err := s.gitWith(ctx, snap, o, "pack-objects", "-q", "--window=0", filepath.Join("objects", "pack", "pack"))
+	return "pack-" + id, err
 }
 
 // ShareSnapshots brings the snapshots made before they shared anything up to

@@ -113,7 +113,7 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	if err := s.shareWithRepo(p, snap); err != nil {
 		return "", err
 	}
-	known, now := loadShared(snap), shared{Repo: map[string]int64{}, Kept: map[string]time.Time{}}
+	known, now := loadShared(snap), shared{Repo: map[string]int64{}, Kept: map[string]kept{}}
 	// Packs last: git in the session may be repacking, and an object that is
 	// gone as a file by then is in a pack.
 	slices.SortFunc(top, func(a, b string) int { return cmp.Compare(len(a), len(b)) })
@@ -171,19 +171,27 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 					now.Repo[base] = size
 					continue
 				}
-				at := known.Kept[base]
-				if time.Since(at) > keptFor {
-					in, err := s.packInRepo(ctx, p, root, format, base, name)
-					if err != nil {
+				have := known.Kept[base]
+				if _, err := os.Stat(filepath.Join(dst, "pack", have.Own+".pack")); err != nil {
+					have = kept{}
+				}
+				var lacks []string
+				if time.Since(have.At) > keptFor {
+					var all bool
+					if lacks, all, err = s.packMissing(ctx, p, root, format, base, name); err != nil {
 						return "", err
 					}
-					if in {
+					if len(lacks) == 0 && !all {
 						now.Repo[base] = fi.Size()
 						continue
 					}
-					at = time.Now()
+					have.At = time.Now()
 				}
-				now.Kept[base] = at
+				if have.Own != "" && have.Own != base {
+					now.Kept[base] = have
+					keep[have.Own+".pack"], keep[have.Own+".idx"] = true, true
+					continue
+				}
 				// The pack before its index: git ignores a pack without one.
 				if err := copyObjectFile(ctx, root, src+"/pack/"+base+".pack", filepath.Join(dst, "pack", base+".pack"), true); err != nil {
 					return "", err
@@ -191,7 +199,18 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 				if err := copyObjectFile(ctx, root, src+"/pack/"+base+".idx", filepath.Join(dst, "pack", base+".idx"), true); err != nil {
 					return "", err
 				}
-				keep[base+".pack"], keep[base+".idx"] = true, true
+				have.Own = base
+				if len(lacks) > 0 {
+					if own, err := s.packOnly(ctx, snap, lacks); err == nil {
+						have.Own = own
+					} else if ctx.Err() != nil {
+						return "", err
+					} else {
+						s.warn("project: a saved state keeps a whole pack", "snapshot", snap, "err", err)
+					}
+				}
+				now.Kept[base] = have
+				keep[have.Own+".pack"], keep[have.Own+".idx"] = true, true
 			}
 			pruneExcept(filepath.Join(dst, "pack"), keep)
 		}

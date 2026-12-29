@@ -71,6 +71,26 @@ func testSnapshotShares(t *testing.T) {
 		t.Errorf("after a repack %d are copied", n)
 	}
 
+	// A pack with the whole history and one commit that was not delivered.
+	next := commitIn(t, dir, "next", map[string]string{"x": "x\n"})
+	gitT(t, dir, "repack", "-adq")
+	lacking := func() {
+		t.Helper()
+		status()
+		packs, _ := filepath.Glob(filepath.Join(snap, "objects", "pack", "*.idx"))
+		if len(packs) != 1 {
+			t.Fatalf("packs: %v", packs)
+		}
+		if n := strings.Count(gitT(t, snap, "verify-pack", "-v", packs[0])+"\n", "\n"); n > 8 {
+			t.Errorf("it holds more than the three objects of the commit: %d lines", n)
+		}
+	}
+	lacking()
+	lacking() // nothing changed
+	os.Remove(filepath.Join(snap, sharedFile))
+	lacking()
+	tip(next)
+
 	// From before anything was shared.
 	os.RemoveAll(filepath.Join(snap, "objects"))
 	os.Remove(filepath.Join(snap, sharedFile))
