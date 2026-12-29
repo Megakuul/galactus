@@ -128,7 +128,7 @@ function sessionsPanel(panel, project, s, ctx) {
   const view = h('div', { class: 'sess-panel' }, none, host, doneBtn);
   const row = (x) => h('a', { class: 'row', href: `/sessions/${x.id}` }, h('span', { class: 'sess-row-mark' }), h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })), h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'row-pill' })));
   const paintRow = (el, x) => {
-    const sig = `${x.state}|${!!x.waits_for_room}|${x.title}|${x.updated_at}`;
+    const sig = `${x.state}|${!!x.waits_for_room}${!!x.waits_for_disk}|${x.title}|${x.updated_at}`;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: atWork(x) }));

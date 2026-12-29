@@ -90,6 +90,17 @@ func privateMemory(pid int) uint64 {
 	return kib << 10
 }
 
+// written is what a process and its children that have ended wrote.
+func written(pid int) (n uint64) {
+	b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/io", pid))
+	for line := range strings.Lines(string(b)) {
+		if v, ok := strings.CutPrefix(line, "write_bytes: "); ok {
+			n, _ = strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+		}
+	}
+	return n
+}
+
 // Usage says what the process and everything it started take.
 func (p *Process) Usage(l *Processes) Usage {
 	var u Usage
@@ -103,6 +114,7 @@ func (p *Process) Usage(l *Processes) Usage {
 	for _, pid := range l.tree(root) {
 		mem[pid] = privateMemory(pid)
 		u.MemoryBytes += mem[pid]
+		u.WrittenBytes += written(pid)
 	}
 	program, above := root, []int{root}
 	if p.wrapped {

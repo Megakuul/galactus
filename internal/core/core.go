@@ -688,6 +688,9 @@ type Session struct {
 	// WaitsForRoom: its message is in the queue until the server carries one
 	// more session at work. State is running meanwhile. Never stored.
 	WaitsForRoom bool `json:"waits_for_room,omitempty"`
+	// WaitsForDisk: it waits for space on a disk of the server, not for
+	// memory. Set together with WaitsForRoom.
+	WaitsForDisk bool `json:"waits_for_disk,omitempty"`
 }
 
 // AtWork: an agent is working on it now.

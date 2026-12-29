@@ -833,9 +833,17 @@ run it on a machine. The session itself goes on.
 Every disk that holds sessions, projects or logs is watched. With less than 6 GB
 free, a bar on every page names it. With less than 3 GB, nothing new goes to that
 disk, and if it is the main one, no new session, idea, delegate or handoff starts
-until there is room again; sessions at
-work go on, get a note in their timeline, and their agent is asked to clean up
-after itself. An administrator changes both levels under **Settings > Cleanup**.
+until there is room again. Sessions at work are told below the first level, and
+their agent is asked to clean up after itself.
+
+Sessions are **held** before a disk overflows: when it would be full within three
+minutes at the speed it fills, those that write to it, and below 3 GB all with
+files on it. The agent stops between two commands, the session says **Waits for
+disk space** and why, messages stay in its queue, and it continues by itself when
+there is room. 1 GB of the main disk is always kept back for Galactus's own
+cleanup and its database.
+
+An administrator changes both levels under **Settings > Cleanup**.
 Already below the first level, caches nobody uses are deleted by themselves, those
 of a project at work as soon as nothing runs in it.
 

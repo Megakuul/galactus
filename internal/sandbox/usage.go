@@ -7,6 +7,8 @@ type Usage struct {
 	// MemoryBytes is memory nobody else could have: anonymous pages, those
 	// swapped out included. Page cache is not counted.
 	MemoryBytes uint64
+	// WrittenBytes is what they wrote to disks since they started.
+	WrittenBytes uint64
 	// Commands are what the program was made to start, such as the commands of
 	// an agent's shell tool, each with everything it started itself.
 	Commands []Command

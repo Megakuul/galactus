@@ -289,6 +289,7 @@ type Manager struct {
 	reading    readers              // files being checked
 	own        ownAddrs
 	capacity   *capacity
+	diskHolds  diskHolds
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -562,6 +563,7 @@ func (m *Manager) Get(ctx context.Context, id string) (core.Session, error) {
 func (m *Manager) List(ctx context.Context, projectID string) ([]core.Session, error) {
 	all, err := m.deps.Store.ListSessions(ctx, projectID)
 	m.capacity.mark(all)
+	m.diskHolds.mark(all)
 	return all, err
 }
 

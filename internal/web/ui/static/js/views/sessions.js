@@ -29,7 +29,7 @@ function rowFor(s) {
 
 function paintRow(el, s, activeID) {
   const unseen = s.state === 'idle' && !seen.has(s.id, s.updated_at);
-  const sig = `${s.state}|${!!s.waits_for_room}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
+  const sig = `${s.state}|${!!s.waits_for_room}${!!s.waits_for_disk}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
   el.classList.toggle('is-active', s.id === activeID);
   if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
   if (el.dataset.sig === sig) return;

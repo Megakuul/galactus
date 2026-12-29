@@ -978,3 +978,10 @@ recorded runs. [b] Suites over the limit: one session shortens, the others add n
 a merge only what it can affect. [b] Unreliable tests per project and machine. Tested with
 stand-ins, D189. "Still run every check" is in no text of Galactus: Claude Code adds such a
 reminder after slow commands; the rules now say which tests it means. [ ] Not seen: a real session of Claw with it.
+
+### Asked on 2026-12-29 (the disk filled up all the same)
+"The main disk of the server filled to 0 bytes on 2026-12-29 although the disk guard (D83) and the spreading over disks (D91) exist. Fix what they miss." In this order, one commit each: "1. Hold before overflow", "2. Balance. Everything large can live on any disk", "3. Grow" the file system when its device grew, "4. Manual rescue" in Fleet > This server, "5. The database. Old session events are moved out", "6. Saved states of sessions of one project share their objects with the project's repository". "By hand, projects/claw/snapshots was moved to the second disk and linked; adopt that link, do not break it." Later the same day: "dont do 500 tests release this as fast as possible".
+
+**Audit:** [b] First, because it would have cost data within a day: the cleanup of the disks
+deleted what was moved and linked by hand; it knows every such link now. [b] 1, hold (D190).
+[ ] 2, balance. [ ] 3, grow. [ ] 4, rescue. [ ] 5, database. [ ] 6, shared objects.

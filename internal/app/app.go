@@ -348,7 +348,9 @@ func (a *App) build() error {
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
-	a.Disk.OnFull = a.Sessions.TellDiskFull
+	a.Disk.OnShort = a.Sessions.TellDiskFull
+	a.Disk.Hold = a.Sessions.HoldDisk
+	a.Disk.Reserve, a.Disk.ReserveBytes = filepath.Join(cfg.DataDir, ".reserve"), 1<<30
 	a.Sessions.KeepFree(a.Disk.Keep)
 	a.Disk.OnLow = func(dir string) {
 		go func() {

@@ -39,13 +39,13 @@ func TestDiskFull(t *testing.T) {
 	}
 
 	h.m.TellDiskFull(core.DiskSpace{FreeBytes: 1 << 30})
-	h.waitEvent(busy.ID, 0, core.EventState, "nearly full (1.0 GB free)")
+	h.waitEvent(busy.ID, 0, core.EventState, "filling up (1.0 GB free)")
 	if err := h.m.Interrupt(ctx, busy.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.waitEvent(busy.ID, 0, core.EventUser, "Note from Galactus: the disk")
 	for _, e := range h.events(idle.ID) {
-		if strings.Contains(string(e.Data), "nearly full") {
+		if strings.Contains(string(e.Data), "filling up") {
 			t.Error("a session at rest was woken")
 		}
 	}
@@ -66,13 +66,13 @@ func TestFurtherDiskFull(t *testing.T) {
 		t.Fatal("the session is not on the further disk")
 	}
 	h.m.TellDiskFull(core.DiskSpace{Dir: disk, Name: "/dev/sdb", FreeBytes: 1 << 30})
-	h.waitEvent(on.ID, 0, core.EventState, "(/dev/sdb) is nearly full (1.0 GB free)")
+	h.waitEvent(on.ID, 0, core.EventState, "(/dev/sdb) is filling up (1.0 GB free)")
 	if err := h.m.Interrupt(ctx, on.ID); err != nil {
 		t.Fatal(err)
 	}
 	h.waitEvent(on.ID, 0, core.EventUser, "the disk with your files on the server (/dev/sdb)")
 	for _, e := range h.events(other.ID) {
-		if strings.Contains(string(e.Data), "nearly full") {
+		if strings.Contains(string(e.Data), "filling up") {
 			t.Error("a session on another disk was told")
 		}
 	}

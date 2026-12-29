@@ -652,7 +652,8 @@ project.
 - **Behaves:** Every disk in use is watched. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,
   or it is full, it reaches the phone and Discord and stands on Home. Only when the main
-  disk is full nothing new starts (D83, D91, D139, D164).
+  disk is full nothing new starts (D83, D91, D139, D164). Before a disk overflows, the
+  sessions that write to it are held and continue by themselves (D190).
 - **Proof:** Fill the second disk: a warning names it, its caches are deleted,
   and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;

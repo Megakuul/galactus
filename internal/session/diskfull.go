@@ -2,18 +2,17 @@ package session
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/megakuul/galactus/internal/core"
 )
 
-const diskFullPrompt = "Note from Galactus: the disk of the server you run on is nearly full (%.1f GB free). If it fills up, every session stops. " +
-	"Until there is room again no new session, idea, delegate or handoff starts. Do not download or build anything in this sandbox; use `galactus run` for that. " +
+const diskFullPrompt = "Note from Galactus: the disk of the server you run on is filling up (%.1f GB free). If it goes on, Galactus stops you and the others until there is room, and nothing new starts. " +
+	"Do not download or build anything in this sandbox; use `galactus run` for that. " +
 	"Delete what you do not need any more: caches and downloads in your home directory and build outputs in the working tree that git ignores. " +
 	diskFullRest
 
 // furtherFullPrompt is for the sessions with files on a further disk.
-const furtherFullPrompt = "Note from Galactus: the disk with your files on the server (%s) is nearly full (%.1f GB free). If it fills up, you and the other sessions on it can write nothing any more. " +
+const furtherFullPrompt = "Note from Galactus: the disk with your files on the server (%s) is filling up (%.1f GB free). If it goes on, Galactus stops you and the others on it until there is room. " +
 	"Do not download or build anything in this sandbox; use `galactus run` for that. " +
 	"Delete what you do not need any more: caches and downloads in your home directory and build outputs in the working tree that git ignores. " +
 	diskFullRest
@@ -23,8 +22,7 @@ const diskFullRest = "Leave alone what you did not make. Then go on with your wo
 // usesDisk reports whether the session has files on a disk
 // (core.DiskSpace.Dir). The database is on the main one, so all do there.
 func (r *run) usesDisk(disk string) bool {
-	return disk == "" || slices.ContainsFunc([]string{r.base, r.dir, r.m.projectCache(r.s.ProjectID)},
-		func(dir string) bool { return r.m.disks.On(dir) == disk })
+	return disk == "" || r.filesOn(disk)
 }
 
 // TellDiskFull tells every session at work that a disk it uses is nearly
@@ -53,10 +51,10 @@ func (m *Manager) TellDiskFull(st core.DiskSpace) {
 		if !works || !r.usesDisk(st.Dir) {
 			continue
 		}
-		note := fmt.Sprintf("the server's disk is nearly full (%.1f GB free): nothing new starts until there is room, and the agent is asked to clean up after itself", free)
+		note := fmt.Sprintf("the server's disk is filling up (%.1f GB free), and the agent is asked to clean up after itself", free)
 		prompt := fmt.Sprintf(diskFullPrompt, free)
 		if st.Dir != "" {
-			note = fmt.Sprintf("the disk with this session's files (%s) is nearly full (%.1f GB free), and the agent is asked to clean up after itself", st.Name, free)
+			note = fmt.Sprintf("the disk with this session's files (%s) is filling up (%.1f GB free), and the agent is asked to clean up after itself", st.Name, free)
 			prompt = fmt.Sprintf(furtherFullPrompt, st.Name, free)
 		}
 		r.note(note, nil)
