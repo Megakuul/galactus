@@ -34,7 +34,10 @@ taken back.
   9 GB at which Galactus begins to move. After: with the update
   live, 7.1 GB free at 16:55, 10.4 at 16:58, 12.5 at 16:59, where it stopped (the goal is 12); the second
   disk went from 55 to 49 GB. The session that measured kept running. Which files moved was not looked at.
-- Not run: a restore of a state backup with moved repositories, a real phone, a disk that breaks
+- Backup and restore: restic with the paths and exclusions of the state backup, over a data
+  directory whose repository, snapshot and session are links to another disk. After a restore all
+  three were back and in place, caches were left out. Made by hand, not with the real backup.
+- Not run: a restore of the real server's state backup, a real phone, a disk that breaks
   in the middle of a move, a disk enlarged at a real provider.
 
 ### What was seen, per person (D185): what was run

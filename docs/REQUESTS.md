@@ -992,5 +992,5 @@ deleted what was moved and linked by hand; it knows every such link now. [b] 1, 
 **Audit:** [b] All of it (D191), tested as `VERIFIED.md` says. [b] The isolation is as before: a session sees
 only its own directories, wherever they are. Not as asked: shared caches of a project at work are replaced by
 empty ones instead of moved, snapshots and chat copies are deleted and made again where there is
-room. Not moved: attachments, logs, the database, the Nix store. [ ] Not seen: a restore with moved
-repositories.
+room. Not moved: attachments, logs, the database, the Nix store. [x] The real server relieved itself on 2026-12-29.
+[ ] Not seen: a restore of the real server's backup.
