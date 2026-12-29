@@ -140,7 +140,7 @@ function needCard(n, ctx) {
   }
   if (n.kind === 'trouble') {
     const t = n.trouble;
-    const [label, action] = { service: ['Service failing', 'Open cluster'], backup: ['Backup', 'Backups'], update: ['Update failed', 'Open server'], disk: ['Disk', 'Limits and cleanup'] }[t.kind] || ['Trouble', 'Open'];
+    const [label, action] = { service: ['Service failing', 'Open cluster'], backup: ['Backup', 'Backups'], update: ['Update failed', 'Open server'], disk: ['Disk', 'Make room'] }[t.kind] || ['Trouble', 'Open'];
     return h('article', { class: 'card card-stripe need', dataset: { tone: t.kind === 'disk' && !t.severe ? 'warning' : 'danger', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, label), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(t.since, { prefix: 'since ' }))),
       h('div', { class: 'need-title' }, t.title),

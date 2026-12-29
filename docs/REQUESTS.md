@@ -978,3 +978,12 @@ recorded runs. [b] Suites over the limit: one session shortens, the others add n
 a merge only what it can affect. [b] Unreliable tests per project and machine. Tested with
 stand-ins, D189. "Still run every check" is in no text of Galactus: Claude Code adds such a
 reminder after slow commands; the rules now say which tests it means. [ ] Not seen: a real session of Claw with it.
+
+### Written down as an idea, started 2026-12-29 (full disks)
+"Galactus must keep its server's disks from running full by itself, and the user must be able to fix a full disk in the console. Logging in to the server, running commands there or bringing all sessions to rest first is not an acceptable solution." By itself: new repositories, snapshots and chat copies where there is room; existing data moved "early enough that nothing stops", "never by waiting until a whole project is at rest"; nothing lost; an enlarged disk used "without a restart or a command"; also from an almost full main disk. In the console, on a phone: each disk "by project and session, with sizes, largest first"; move, free now, remove; "Work that exists nowhere else is deleted only after an explicit confirmation"; the warning "leads straight to these actions".
+
+**Audit:** [b] All of it (D190), tested as `VERIFIED.md` says. [b] The isolation is as before: a session sees
+only its own directories, wherever they are. Not as asked: shared caches of a project at work are replaced by
+empty ones instead of moved, snapshots and chat copies are deleted and made again where there is
+room. Not moved: attachments, logs, the database, the Nix store. [ ] Not seen: a restore with moved
+repositories.

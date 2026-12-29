@@ -1346,7 +1346,7 @@ export function mount(root, params, ctx) {
   enrol(params.query);
 
   return {
-    update(next) { if (next.id !== selected) show(next.id, true); enrol(next.query); },
+    update(next) { if (next.id !== selected) show(next.id, true); else if (next.id === SERVER_ID && serverDetail.toHash) serverDetail.toHash(); enrol(next.query); },
     dispose() { s.dispose(); },
   };
 }

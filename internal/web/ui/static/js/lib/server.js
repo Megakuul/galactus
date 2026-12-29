@@ -5,7 +5,7 @@ import { fmtBytes, isZeroTime, plural } from './format.js';
 /** What stands for a disk: its device, else where it is mounted. */
 export const diskName = (d) => [d.device || d.mount || 'Disk', d.model].filter(Boolean).join(' · ');
 
-export const diskPurpose = (d) => ({ system: 'System, database and sessions', storage: 'Sessions, working trees, caches and artifacts' }[d.use] || 'Not used');
+export const diskPurpose = (d) => ({ system: 'System, database and sessions', storage: 'Projects, sessions, caches and artifacts' }[d.use] || 'Not used');
 
 /** Percent of a disk in use, -1 if it is not known. */
 export const diskPercent = (d) => (d.use !== 'unused' && d.total_bytes ? ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100 : -1);

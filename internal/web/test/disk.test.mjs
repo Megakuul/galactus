@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanedText, diskBanner, gbChoices, usageRows } from '../ui/static/js/lib/disk.js';
+import { cleanedText, diskBanner, freeText, gbChoices, lossText, moveChoices, usageRows, workText } from '../ui/static/js/lib/disk.js';
 
 const GB = 2 ** 30;
 
@@ -46,4 +46,35 @@ test('cleaning says what it freed and who kept theirs', () => {
   assert.equal(cleanedText({ freed_bytes: 2 * GB, at_work: 0 }), 'Freed 2 GiB.');
   assert.equal(cleanedText({ freed_bytes: 0, at_work: 1 }), 'There was nothing to delete. One session is at work and kept theirs.');
   assert.match(cleanedText({ freed_bytes: GB, at_work: 3 }), /3 sessions are at work/);
+});
+
+test('the banner says what Galactus is doing about it, once', () => {
+  const b = { level: 'low', free_bytes: 5 * GB, total_bytes: 40 * GB, doing: 'Galactus is moving files.' };
+  assert.match(diskBanner(b).text, /left\. Galactus is moving files\.$/);
+  assert.equal(diskBanner({ ...b, further: [{ ...b, name: 'sdb' }] }).text.split('is moving files').length, 2);
+});
+
+test('something can be moved to each disk it is not on, if it fits', () => {
+  const disk = (id, free, bytes) => ({ id, name: id, free_bytes: free * GB, projects: [{ project_id: 'p', bytes: bytes * GB, sessions: [{ session_id: 's', bytes: bytes * GB / 2 }] }] });
+  const disks = [disk('main', 1, 4), { ...disk('b', 9, 0), projects: [] }, { ...disk('c', 3, 0), projects: [] }];
+  const project = moveChoices(disks, { project_id: 'p' });
+  assert.deepEqual(project.map((c) => [c.disk.id, c.bytes / GB, c.fits]), [['b', 4, true], ['c', 4, false]]);
+  assert.match(project[1].hint, /Too little room/);
+  assert.deepEqual(moveChoices(disks, { project_id: 'p', session_id: 's' }).map((c) => c.fits), [true, true]);
+});
+
+test('before anything is deleted it says how much it frees and what is lost', () => {
+  assert.match(freeText({ cache_bytes: 2 * GB, finished_bytes: GB }).message, /up to 3 GiB/);
+  assert.equal(lossText({ bytes: GB, state: 'closed' }).lost, '');
+  const t = lossText({ bytes: GB, state: 'running', lost: '2 commits' });
+  assert.match(t.gives, /1 GiB.*closed first/);
+  assert.match(t.lost, /2 commits.*for good/);
+});
+
+test('work under way shows how far it is, and then what it gave', () => {
+  const w = { kind: 'move', state: 'running', session_id: 's', title: 'Fix', from: 'Main disk', to: 'sdb', bytes: 4 * GB, done_bytes: GB };
+  assert.equal(workText(w).fraction, 0.25);
+  assert.match(workText(w).text, /1 GiB of 4 GiB · Main disk to sdb/);
+  assert.match(workText({ ...w, state: 'done', freed_bytes: 4 * GB, auto: true }).text, /^Freed 4 GiB.*by itself/);
+  assert.equal(workText({ ...w, state: 'waiting', detail: 'Copied.' }).fraction, null);
 });

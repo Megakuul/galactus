@@ -222,8 +222,13 @@ at the server's disks and takes those that are free:
 - a disk with an ext4 or xfs file system that has no file in it, as providers
   deliver volumes, is used as it is.
 
-Each is mounted at `/var/lib/galactus-disks/<UUID>`. Sessions, working trees,
-artifacts and the caches of projects are spread over them. A disk with
+Each is mounted at `/var/lib/galactus-disks/<UUID>`. Repositories, sessions,
+working trees, artifacts and the caches of projects are spread over them, and
+when one gets short Galactus moves files to another by itself while the sessions
+go on (D190). Only the system, the database, attachments and the logs stay on the
+main disk. When you enlarge a disk at the provider, its new space is used within
+five minutes, without a restart or a command. That does not hold for the main
+disk, which has partitions. A disk with
 partitions, files or data of an unknown format, a removable one, and the disk
 of another Galactus installation are left as they are. **Fleet > This server** says why, and shows a command
 that empties the disk if you want it used.
@@ -238,9 +243,13 @@ The warning about a full disk, and the level below which nothing new starts
 there. A further disk with less than 4 GB free gets no new sessions.
 
 A blank disk you attach for something else is taken too, so list it in
-`ignoreDisks` first. Before you detach a disk for good, close the sessions; one
-whose files were on it cannot continue, everything else keeps working. Before
-you set `useAllDisks = false`, close them as well.
+`ignoreDisks` first. Before you detach a disk for good or set
+`useAllDisks = false`, move what is on it to another one: **Fleet > This server**
+lists every project on each disk with **Move all of it to**. A disk that fails takes the
+repositories, sessions and artifacts on it along. What was pushed to GitHub is
+there, the rest is in the state backup, which covers the further disks too
+(without the caches). While that backup reads, nothing is moved to the main disk,
+so that it misses nothing.
 
 ### First install
 

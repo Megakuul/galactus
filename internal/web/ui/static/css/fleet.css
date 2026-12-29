@@ -241,3 +241,31 @@
 }
 .cap-card .kv { margin: 0; }
 .node-job-meta a { max-width: 100%; }
+
+/* ----------------------------------------------- what uses the server's disks */
+
+.st-disk-title { margin-top: var(--s-6); font-size: var(--fs-md); font-weight: 600; }
+.dr { margin-top: var(--s-3); }
+.dr-doing { margin-top: var(--s-2); }
+.dr-head { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-3) 0; }
+.dr-list { border-top: 1px solid var(--line); }
+.dr-list > * + * { border-top: 1px solid var(--line); }
+.dr-project > summary { display: flex; align-items: center; gap: var(--s-2); min-height: var(--touch); padding: var(--s-2) 0; list-style: none; cursor: pointer; border-radius: var(--r-sm); }
+.dr-project > summary::-webkit-details-marker { display: none; }
+.dr-project > summary > .icon { width: 16px; height: 16px; flex: none; color: var(--text-3); transition: transform var(--dur-1); }
+.dr-project[open] > summary > .icon { transform: rotate(90deg); }
+.dr-name { display: block; font-weight: 550; overflow-wrap: anywhere; color: var(--text); }
+.dr-parts { display: block; }
+.dr-size { flex: none; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.dr-sessions { padding: 0 0 var(--s-3) var(--s-6); }
+.dr-row { display: flex; align-items: center; gap: var(--s-2); min-height: var(--touch); padding: var(--s-1) 0; }
+.dr-row > .grow, .dr-project > summary > .grow { min-width: 0; }
+.dr-sessions .dr-name { font-weight: 450; }
+.dr-other { padding-left: var(--s-6); }
+.dr-all { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+.dr-work + .dr-work { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.dr-work-top { display: flex; align-items: flex-start; gap: var(--s-2); font-weight: 550; }
+.dr-work-top .grow { min-width: 0; overflow-wrap: anywhere; }
+.dr-work .progress { margin: var(--s-2) 0; }
+.dr-sure { display: flex; align-items: center; gap: var(--s-3); min-height: var(--touch); cursor: pointer; }
+.dr-sure input { width: 20px; height: 20px; flex: none; accent-color: var(--danger); }

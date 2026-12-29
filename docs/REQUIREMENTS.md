@@ -648,13 +648,21 @@ project.
 
 ### R6.6 A full disk stops nothing
 
-- **Wants:** Warned in time, and all disks are used.
-- **Behaves:** Every disk in use is watched. When one runs short the console names
+- **Wants:** Warned in time, and all disks are used. "Galactus must keep its server's disks
+  from running full by itself, and the user must be able to fix a full disk in the console."
+  Never by logging in to the server, running commands there or bringing all sessions to rest.
+- **Behaves:** Every disk in use is watched. Well before one is short, files on it move to a disk
+  with room while the sessions work, each at work between two of its turns; an interrupted
+  move loses nothing, and an enlarged disk is used by itself (D190). The console lists for each
+  disk what uses it by project and session and moves, frees or removes it, saying before
+  what that gives and takes. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,
   or it is full, it reaches the phone and Discord and stands on Home. Only when the main
-  disk is full nothing new starts (D83, D91, D139, D164).
-- **Proof:** Fill the second disk: a warning names it, its caches are deleted,
-  and new work goes to the other one.
+  disk is full nothing new starts (D83, D91, D139, D164). The warning leads to these actions and
+  says what Galactus is doing.
+- **Proof:** Fill the main disk while a session works: everything goes to the second one, the
+  session finishes its turn and answers the message that waited. Fill the second disk: a
+  warning names it, its caches are deleted, and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
   the guard was not seen acting.
 

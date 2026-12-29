@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-28. Keep this file short: what was tried
+What is true now; last updated 2026-12-29. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -19,6 +19,12 @@ and why something is as it is to `DECISIONS.md`.
   caught up with `main`. Updates that fail were tested with fake servers only.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
+
+- **Disks do not run full any more while another has room** (D190): repositories, snapshots,
+  sessions and caches move by themselves while sessions work, and people see and do it under
+  Fleet > This server. Tested with a main disk that says it is full, sessions at work
+  and stand-ins (`VERIFIED.md`). Attachments, logs, the database and the Nix store stay on the
+  main disk. A session with a background task that never ends is waited for up to 6 hours.
 
 - **Finished sessions close by themselves** 10 minutes after their check says that everything
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with

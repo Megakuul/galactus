@@ -521,14 +521,22 @@ export const sessions = {
 export const trouble = (o) => optional(list('/trouble', o), []);
 
 export const disk = {
-  /** Free space on the server: {settings: {warn_gb, stop_gb}, level: 'ok'|'low'|'full'|'unknown', free_bytes, total_bytes}. */
+  /** Free space on the server: {settings: {warn_gb, stop_gb}, level: 'ok'|'low'|'full'|'unknown', free_bytes, total_bytes, doing, further}. */
   status: (o) => optional(get('/disk', o), null),
   /** Any of the settings; the others stay. */
   configure: (settings) => put('/disk', settings),
-  /** What uses the disk: {kinds: [{kind, bytes}], measured_at, measuring}. refresh measures again. */
+  /** What uses the disks: {kinds: [{kind, bytes}], disks: [core.DiskShare], work: [core.DiskWork], measured_at, measuring}. refresh measures again. */
   usage: (refresh) => get('/disk/usage' + qs({ refresh: refresh ? 1 : '' })),
   /** Deletes the caches nobody uses: {freed_bytes, at_work}. */
   clean: () => again('/disk/clean'),
+  /** Moves a session, or with an empty session_id a whole project, to a disk: {project_id, session_id, to}. This and the next answer with the work under way. */
+  move: (m) => again('/disk/move', m),
+  /** Deletes the caches and the files of closed sessions on a disk. */
+  free: (id) => again('/disk/free', { disk: id }),
+  /** What removing the files of a session gives and takes: {state, bytes, lost}. */
+  files: (session) => get(`/disk/sessions/${e(session)}`),
+  /** discard: also work that is nowhere else. */
+  remove: (session, discard) => again(`/disk/sessions/${e(session)}/remove`, { discard }),
 };
 
 export const questions = {

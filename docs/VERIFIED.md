@@ -13,6 +13,25 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Data moves between the disks (D190): what was run
+
+- `internal/session` `TestFullDiskWhileSessionsWork`: the main disk says 242 MB of 37 GB are free,
+  one session is in a turn, one waits for its user, one is closed, and a message waits for the one
+  at work. What rests moves at once; the one at work changes over after its turn, then gets the
+  message, sees what its first turn wrote and goes on. Fake agent without a sandbox, real directories.
+- `internal/project`: a repository goes to another disk and back while four readers run git in it all the time.
+- `internal/storage`: moves with links, sparse files and modes, cut off at each step, and what an
+  older version makes of it.
+- `checks.vm-disks` (KVM): an ext4 and an xfs disk are enlarged while a file on them is open; the
+  space is there after the next look, without a restart of the service.
+- The parts of `internal/session` that need bubblewrap do not run in the containers of the nodes.
+  They ran in a session, from a test binary built on a node, all passed. `TMPDIR` must not be
+  `/tmp` for that: the session's own `/tmp` shows through, and four tests report a leak.
+- The console against the demo server in headless Chromium, 390 and 1280 wide: from the bar to
+  the disks, a move with its progress, removing files with work that is nowhere else.
+- Not run: a restore of a state backup with moved repositories, a real phone, a disk that breaks
+  in the middle of a move, a disk enlarged at a real provider.
+
 ### What was seen, per person (D185): what was run
 
 - Three separate headless Chromiums as one user against the demo server: a session opened in

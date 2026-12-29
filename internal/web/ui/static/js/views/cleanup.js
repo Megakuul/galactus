@@ -7,7 +7,7 @@ import * as data from '../core/data.js';
 import { cleanupText, dayChoices, waitChoices } from '../lib/cleanup.js';
 import { gbChoices } from '../lib/disk.js';
 import { fmtBytes } from '../lib/format.js';
-import { section, setting, select, toggle, skeleton, errorBox, note, toastError } from '../ui/kit.js';
+import { button, section, setting, select, toggle, skeleton, errorBox, note, toastError } from '../ui/kit.js';
 
 export function cleanup(s) {
   const sec = section('Cleanup', { id: 'cleanup' });
@@ -63,9 +63,10 @@ export function cleanup(s) {
     const further = d.further || [];
     const room = (x) => h('span', { class: 'muted' }, x.level === 'unknown' ? 'Unknown' : `${fmtBytes(x.free_bytes)} of ${fmtBytes(x.total_bytes)} free`);
     fill(space, h('div', { class: 'list boxed st-group' },
-      setting('Disk of the server', further.length ? 'Where the database, the repositories, the logs and some sessions are.' : 'Where all sessions, projects and logs are.', room(d)),
-      further.map((x) => setting(`Disk ${x.name}`, 'Holds sessions, working trees, caches or artifacts.', room(x))),
-      limit('warn_gb', 'Warn below', `Every page of the console says so, and caches nobody uses are deleted${further.length ? ' on that disk' : ''}.`, d.settings),
+      setting('What uses the disks', 'By project and session, with what you can do about it.', button('Make room', { size: 'sm', icon: 'database', href: '/nodes/@server#disks' })),
+      setting('Disk of the server', further.length ? 'Where the database, the logs and part of the projects are.' : 'Where all sessions, projects and logs are.', room(d)),
+      further.map((x) => setting(`Disk ${x.name}`, 'Holds repositories, sessions, working trees, caches or artifacts.', room(x))),
+      limit('warn_gb', 'Warn below', `Every page of the console says so, and caches nobody uses are deleted${further.length ? ' on that disk. Files are moved to a disk with room well before' : ''}.`, d.settings),
       limit('stop_gb', 'Stop below', further.length ? 'On the first disk: no new session or idea starts. On the others: nothing new is put there. Sessions at work with files on it are told.' : 'No new session or idea starts, and those at work are told.', d.settings)));
   };
   const load = async () => {

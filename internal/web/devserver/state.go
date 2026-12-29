@@ -168,6 +168,9 @@ type server struct {
 	checks       []core.DeliveryCheck
 	disk         core.DiskSettings
 	diskCaches   uint64
+	diskWork     []core.DiskWork
+	diskMoved    map[string]bool // sessions on the second disk
+	diskGone     map[string]bool // sessions whose files were removed
 	autoIdeas    core.AutoIdeaSettings
 	autoIdeasGen int // ends the starter of earlier settings
 
@@ -224,6 +227,8 @@ func newServer(opt options) *server {
 		checks:      demoChecks(),
 		disk:        core.DefaultDiskSettings,
 		diskCaches:  4 << 30,
+		diskMoved:   map[string]bool{},
+		diskGone:    map[string]bool{},
 		accounts:    map[string]*core.Account{},
 		nodes:       map[string]*core.Node{},
 		nodeBase:    map[string]float64{},

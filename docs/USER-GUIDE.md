@@ -836,13 +836,29 @@ disk, and if it is the main one, no new session, idea, delegate or handoff start
 until there is room again; sessions at
 work go on, get a note in their timeline, and their agent is asked to clean up
 after itself. An administrator changes both levels under **Settings > Cleanup**.
-Already below the first level, caches nobody uses are deleted by themselves, those
-of a project at work as soon as nothing runs in it.
 
-**Settings > About** shows administrators what uses the disk: sessions, caches,
-projects, logs, and the system with everything else. **Clean caches now** deletes
-the caches of all sessions and projects where nothing runs at the moment. That
-loses nothing, but the next build there takes longer.
+You rarely see that bar if the server has a second disk: with less than 9 GB free
+Galactus begins to move files to the disk with the most room, until 12 GB are free
+(one and a half times and twice the first level). It works while your sessions do. A
+session at work is copied first and changes over between two of its turns, which
+takes a moment; you can go on writing to it. Nothing is lost if the server restarts
+in between. Below the first level caches nobody uses are deleted as well, and those of
+a project at work are replaced when no other room is left.
+
+**Make room** in the bar leads to **Fleet > This server > Disks** (administrators and maintainers; the same is
+in **Settings > About**). It says what Galactus is doing about it, and lists for each disk the
+projects on it and, when you open one, its sessions, the largest first. You can:
+
+- **move** a session (**...**) or all of a project to another disk. Nothing is lost.
+- **Free space now:** deletes the caches on that disk and the files of closed
+  sessions. Those with work that is nowhere else keep theirs. The next builds take longer.
+- **Remove its files** (**...** beside a session). An open session is closed first. Its
+  conversation, what it delivered and its artifacts stay. If it has work that is nowhere
+  else, that is listed, and it is deleted only after you tick that you want it.
+
+Each says before how much it frees, and shows its progress and result above the disks.
+If you enlarge the second disk at the provider, Galactus uses the new space within
+five minutes. **Clean caches now**, under the disks, deletes unused caches on all of them.
 
 ## 6. Questions and the inbox
 

@@ -1,6 +1,6 @@
 # NixOS VM test of nix/disks.sh and the units around it (nix/module.nix): which
 # disks Galactus takes, that it leaves every disk with something on it exactly
-# as it was, that a disk added later reaches the running service, and that all
+# as it was, that a disk added or enlarged later reaches the running service, and that all
 # is found again after a restart.
 {
   pkgs,
@@ -104,6 +104,23 @@ pkgs.testers.runNixOSTest {
         for d in ["/dev/vdd", "/dev/vdf"]:
             assert r[d]["state"] == "used", (d, r[d])
             write(r[d]["mount"])
+        assert pid == server.succeed("systemctl show -p MainPID --value galactus.service").strip()
+
+    with subtest("a disk that is enlarged gives its space while it is in use"):
+        blocks = server.send_monitor_command("info block")
+        for dev, image in [("/dev/vdb", "empty0"), ("/dev/vdh", "empty6")]:
+            drive = next(line.split(" ")[0].rstrip(":") for line in blocks.splitlines() if image + ".qcow2" in line)
+            m = r[dev]["mount"]
+            kib = f"df --output=size {m} | tail -n 1"
+            old = int(server.succeed(kib))
+            server.succeed(f"sleep 600 > {m}/galactus/open & echo $! > /run/open-{image}")
+            print(server.send_monitor_command(f"block_resize {drive} 900M"))
+            server.wait_until_succeeds(f"test $(blockdev --getsize64 {dev}) = {900 << 20}", timeout=30)
+            server.succeed("systemctl start galactus-disks.service")
+            new = int(server.succeed(kib))
+            assert new > old + 400 * 1024, (dev, old, new)
+            assert report()[dev]["size"] == 900 << 20, report()[dev]
+            server.succeed(f"kill $(cat /run/open-{image})")
         assert pid == server.succeed("systemctl show -p MainPID --value galactus.service").strip()
 
     with subtest("after a restart everything is where it was"):

@@ -6,7 +6,8 @@ import { backupTag } from '../lib/backups.js';
 import { fmtBytes } from '../lib/format.js';
 import * as data from '../core/data.js';
 import { SETTINGS_SECTIONS } from '../lib/settings.js';
-import { diskUsage } from './diskusage.js';
+import { can } from '../core/me.js';
+import { diskRoom, diskUsage } from './diskusage.js';
 import { users } from './users.js';
 import { guard } from './guard.js';
 import { integrations } from './integrations.js';
@@ -56,6 +57,6 @@ function about(s) {
       meta.node_url ? h('div', { class: 'st-node' }, h('span', { class: 'label' }, 'Node URL'), copyField(meta.node_url, { label: 'Copy node URL' }), h('p', { class: 'st-foot' }, 'The address machines use to join the fleet.')) : null);
   });
   data.need('meta').catch(() => {});
-  sec.append(diskUsage(s));
+  if (can('instance.manage')) sec.append(h('h3', { class: 'st-disk-title' }, 'What uses the disks'), diskRoom(s), diskUsage(s));
   return sec;
 }

@@ -1,7 +1,7 @@
 # Takes the disks nobody uses for Galactus (decision D91) and says in
 # DIR/report.json what became of each disk. Run by the NixOS module as root, at
-# boot and every few minutes, so that a disk that is added is used without a
-# restart.
+# boot and every few minutes, so that a disk that is added, or one that is
+# enlarged, is used without a restart.
 #
 #   galactus-disks DIR USER GROUP [IGNORED DEVICE...]
 #
@@ -112,14 +112,24 @@ adopt() {
 	echo "galactus-disks: using $dev at $mount"
 }
 
-prepare() {
-	# A volume can have grown. An older kernel or a full disk is no reason not
-	# to use it as it is.
-	if [ "$2" = ext4 ]; then
-		resize2fs "$1" || true
-	else
-		xfs_growfs "$mount" || true
+# grow DEVICE TYPE DIR: gives the file system mounted there the space of a disk
+# that was enlarged; it stays in use meanwhile. An older kernel or a full disk
+# is no reason not to use it as it is. Without a change it does nothing.
+grow() {
+	local out rescan=/sys/class/block/${1##*/}/device/rescan
+	# A SCSI disk is asked for its size only when somebody wants to know.
+	if [ -w "$rescan" ]; then
+		echo 1 >"$rescan" || true
 	fi
+	if [ "$2" = ext4 ]; then
+		out=$(resize2fs "$1" 2>&1) || echo "galactus-disks: $1 cannot be enlarged: $out"
+	else
+		out=$(xfs_growfs "$3" 2>&1) || echo "galactus-disks: $1 cannot be enlarged: $out"
+	fi
+}
+
+prepare() {
+	grow "$1" "$2" "$mount"
 	[ -e "$mount/$mark" ] || echo "$id" >"$mount/$mark" || return 1
 	install -d -m 0700 -o "$user" -g "$group" "$mount/galactus"
 }
@@ -132,6 +142,10 @@ handle() {
 	while IFS= read -r m; do
 		if [[ $m == "$dir"/* ]]; then
 			state=used mount=$m
+			type=$(findmnt -n -o FSTYPE --mountpoint "$m") || type=''
+			case $type in
+			ext4 | xfs) grow "$dev" "$type" "$m" ;;
+			esac
 			return
 		fi
 	done <<<"$mounts"
@@ -208,8 +222,9 @@ while IFS= read -r disk; do
 	state='' note='' mount='' erase=''
 	# One disk that fails must not keep the others from being used.
 	handle "$disk" || unused "Looking at it failed; see the log of galactus-disks.service."
-	report=$(jq -c --argjson disk "$disk" --arg state "$state" --arg note "$note" --arg mount "$mount" --arg erase "$erase" \
-		'. + [{device: $disk.name, model: (($disk.model // "") | gsub("^ +| +$"; "")), size: $disk.size, state: $state, mount: $mount, note: $note, erase: $erase}]' <<<"$report")
+	size=$(blockdev --getsize64 "$(jq -r .name <<<"$disk")") || size=$(jq -r .size <<<"$disk")
+	report=$(jq -c --argjson disk "$disk" --argjson size "$size" --arg state "$state" --arg note "$note" --arg mount "$mount" --arg erase "$erase" \
+		'. + [{device: $disk.name, model: (($disk.model // "") | gsub("^ +| +$"; "")), size: $size, state: $state, mount: $mount, note: $note, erase: $erase}]' <<<"$report")
 done < <(lsblk --json --bytes --paths --exclude 1,2,7,11,43 --output NAME,TYPE,SIZE,MODEL,MOUNTPOINTS,RO,RM,TRAN |
 	jq -c '.blockdevices[] | select(.type == "disk" and .size > 0 and (.name | test("^/dev/(zram|nbd|mtd|drbd)") | not))')
 echo "$report" >"$dir/report.json.new"

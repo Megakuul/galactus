@@ -8,7 +8,7 @@ import { button, copyField, empty, errorBox, label, meter, note, pill, section, 
 import { fmtBytes, fmtBytesOf, fmtPercent } from '../lib/format.js';
 import { diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, loadTexts, serverState, sessionsText, since } from '../lib/server.js';
 import { commitURL, runningText, shortRev, updateState } from '../lib/server-update.js';
-import { diskUsage } from './diskusage.js';
+import { diskRoom, diskUsage } from './diskusage.js';
 
 /** The server in place of a node's ID. No node can be called this. */
 export const SERVER_ID = '@server';
@@ -162,18 +162,33 @@ export function serverDetail(s, host, spark, focus) {
 
   const updates = updatePart();
 
-  const disks = section('Disks');
-  const list = h('div');
-  disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs. When one of them gets short, a warning names it and its unused caches are deleted.'), h('div', { class: 'card' }, list));
+  const disks = section('Disks', { id: 'disks' });
+  const list = h('div', { class: 'card', hidden: true });
+  disks.append(h('p', { class: 'small muted fleet-lead' }, 'What is new goes to the disk with the most room. When a disk gets short, Galactus moves files to another one by itself while the sessions go on. The system, the database and the logs stay where they are.'), diskRoom(s), list);
 
-  const usage = section('What uses them');
-  usage.append(diskUsage(s, 'All disks together'), h('p', { class: 'small muted server-usage-note' }, 'Finished sessions are closed and their files deleted by themselves: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
+  const usage = section('All disks together');
+  usage.append(diskUsage(s), h('p', { class: 'small muted server-usage-note' }, 'Finished sessions are closed and their files deleted by themselves, and you are warned below a limit: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
 
   const el = h('div', null,
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
       h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
-    load, work, updates, h('div', { class: 'detail-cols' }, disks, usage));
+    load, disks, usage, work, updates);
+
+  // A link to a part of the page (the warning about a full disk) stays there
+  // while the parts above it load, until the user moves.
+  const toHash = () => {
+    const at = location.hash && el.querySelector(`[id="${CSS.escape(location.hash.slice(1))}"]`);
+    if (!at) return;
+    at.scrollIntoView({ block: 'start' });
+    if (typeof ResizeObserver !== 'function') return;
+    const follow = new ResizeObserver(() => at.scrollIntoView({ block: 'start' }));
+    const stop = () => { follow.disconnect(); clearTimeout(t); };
+    const t = setTimeout(stop, 3000);
+    follow.observe(el);
+    for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) s.listen(window, ev, stop, { passive: true });
+    s.add(stop);
+  };
 
   let metaSig = '';
   const paint = () => {
@@ -194,16 +209,21 @@ export function serverDetail(s, host, spark, focus) {
     updates.update(st);
     cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
     mem.set(fmtPercent(memoryPercent(st)), fmtBytesOf(st.memory_used_bytes, st.memory_bytes, { sep: ' of ' }) + (st.swap_bytes ? ` · swap ${fmtBytesOf(st.swap_used_bytes, st.swap_bytes, { sep: ' of ' })}` : ''));
-    reconcile(list, st.disks, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));
+    // Those in use are above, with what is on them.
+    const unused = st.disks.filter((d) => d.use === 'unused');
+    list.hidden = !unused.length;
+    reconcile(list, unused, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));
   };
   const gate = () => {
-    if (data.server.value) { if (!host.contains(el)) { fill(host, el); if (focus) title.focus({ preventScroll: true }); } paint(); return; }
+    if (data.server.value) { if (!host.contains(el)) { fill(host, el); paint(); if (focus) title.focus({ preventScroll: true }); toHash(); return; } paint(); return; }
     const st = data.stateOf('server').value;
     if (st.status !== 'error') fill(host, h('div', { class: 'detail-loading' }, skeleton({ rows: 5 })));
     else if (isMissing(st.error)) fill(host, note('This version of the server says nothing about itself.'));
     else if (st.error && st.error.status === 403) fill(host, empty('lock', 'Only for administrators', '', button('Back to the fleet', { href: '/nodes' })));
     else fill(host, errorBox(st.error, () => { data.need('server').catch(() => {}); }, 'The state of the server could not be loaded'));
   };
+  serverDetail.toHash = toHash;
+  s.add(() => { serverDetail.toHash = null; });
   s.on(data.server, gate);
   s.on(data.stateOf('server'), gate);
   gate();

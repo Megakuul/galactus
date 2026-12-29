@@ -133,7 +133,7 @@ function buildChrome() {
   const offline = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('offline'), h('span'));
 
   // Below its limits the disk stops everybody's work, so every page says so.
-  const diskBar = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('database'), h('span'), can('settings.manage') ? h('a', { href: '/settings#cleanup' }, 'Limits and cleanup') : null);
+  const diskBar = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('database'), h('span'), can('instance.manage') ? h('a', { href: '/nodes/@server#disks' }, 'Make room') : null);
   s.on(data.disk, (d) => {
     const b = diskBanner(d);
     diskBar.hidden = !b;
