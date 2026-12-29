@@ -653,7 +653,7 @@ project.
   Never by logging in to the server, running commands there or bringing all sessions to rest.
 - **Behaves:** Every disk in use is watched. Well before one is short, files on it move to a disk
   with room while the sessions work, each at work between two of its turns; an interrupted
-  move loses nothing, and an enlarged disk is used by itself (D191). The console lists for each
+  move loses nothing, and an enlarged disk is used by itself, the one with the system too (D191, D194). The console lists for each
   disk what uses it by project and session and moves, frees or removes it, saying before
   what that gives and takes. When one runs short the console names
   it on every page and caches are deleted; if that was not enough within five minutes,

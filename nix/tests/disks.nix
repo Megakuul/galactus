@@ -20,7 +20,7 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 1536;
     # Without KVM one core takes longer to boot than the driver waits.
     virtualisation.cores = 4;
-    virtualisation.emptyDiskImages = lib.genList (_: 400) 8;
+    virtualisation.emptyDiskImages = lib.genList (_: 400) 9;
     environment.systemPackages = [
       pkgs.jq
       pkgs.xfsprogs
@@ -70,6 +70,9 @@ pkgs.testers.runNixOSTest {
         "pvcreate /dev/vdg",
         # h: xfs, empty.
         "mkfs.xfs -q /dev/vdh",
+        # j: the database's, a partition that is smaller than its disk.
+        "parted -s /dev/vdj mklabel gpt mkpart a 1MiB 150MiB && udevadm settle && mkfs.ext4 -q /dev/vdj1",
+        "mkdir -p /var/lib/galactus && mount /dev/vdj1 /var/lib/galactus",
         "udevadm settle; sync",
     )
     foreign = ["/dev/vdd", "/dev/vde", "/dev/vdf", "/dev/vdg", "/dev/vdi"]
@@ -119,9 +122,15 @@ pkgs.testers.runNixOSTest {
             server.succeed("systemctl start galactus-disks.service")
             new = int(server.succeed(kib))
             assert new > old + 400 * 1024, (dev, old, new)
-            assert report()[dev]["size"] == 900 << 20, report()[dev]
+            now = report()[dev]
+            assert now["size"] == 900 << 20 and now["grown_to"] > now["grown_from"] + (400 << 20), now
             server.succeed(f"kill $(cat /run/open-{image})")
         assert pid == server.succeed("systemctl show -p MainPID --value galactus.service").strip()
+        # The data directory is in a partition that ended before its disk.
+        assert report()["/dev/vdj"]["grown_to"] > 300 << 20, report()["/dev/vdj"]
+        again = report()
+        server.succeed("systemctl start galactus-disks.service")
+        assert report() == again, "said again although nothing grew"
 
     with subtest("after a restart everything is where it was"):
         server.succeed("sync")

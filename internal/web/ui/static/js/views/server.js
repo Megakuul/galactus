@@ -75,11 +75,12 @@ function diskRow(d) {
   row.update = (x) => {
     const unused = x.use === 'unused';
     m.update(unused ? 0 : diskPercent(x), { valueText: unused ? fmtBytes(x.total_bytes) : `${fmtBytes(x.free_bytes)} free of ${fmtBytes(x.total_bytes)}`, tone: unused ? 'muted' : undefined });
-    const next = JSON.stringify([x.use, x.mount, x.note, x.erase]);
+    const next = JSON.stringify([x.use, x.mount, x.note, x.erase, x.grown]);
     if (next === sig) return;
     sig = next;
     fill(tags, tag(diskPurpose(x), { tone: unused ? 'warning' : undefined }), x.mount && x.device ? tag(x.mount) : null);
-    fill(more, unused ? h('p', { class: 'small muted' }, x.note, x.erase ? ' To give it to Galactus, run this as root on the server. It deletes everything on that disk; Galactus takes it within five minutes.' : null) : null,
+    fill(more, unused ? h('p', { class: 'small muted' }, x.note, x.erase ? ' To give it to Galactus, run this as root on the server. It deletes everything on that disk; Galactus takes it within five minutes.' : null) : x.note ? h('p', { class: 'small muted' }, x.note) : null,
+      x.grown ? h('p', { class: 'small muted' }, `The disk grew: Galactus took the new space from ${fmtBytes(x.grown.from_bytes)} to ${fmtBytes(x.grown.to_bytes)} by itself, `, timeEl(x.grown.at), '.') : null,
       x.erase ? copyField(x.erase, { wrap: true, label: 'Copy the command' }) : null);
   };
   row.update(d);

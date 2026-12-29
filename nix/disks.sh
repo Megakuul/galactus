@@ -5,6 +5,10 @@
 #
 #   galactus-disks DIR USER GROUP [IGNORED DEVICE...]
 #
+# A disk that grew, as volumes at a provider do, gets its file system enlarged
+# while it is in use (decision D194), the one with the system as well.
+# DATA_DIR names the directory with the database.
+#
 # Taken are disks that are blank, which get an ext4 file system, and disks with
 # an ext4 or xfs file system that has no file in it, as providers deliver
 # volumes. Everything else is left as it is: nothing here ever deletes a file.
@@ -112,26 +116,78 @@ adopt() {
 	echo "galactus-disks: using $dev at $mount"
 }
 
-# grow DEVICE TYPE DIR: gives the file system mounted there the space of a disk
-# that was enlarged; it stays in use meanwhile. An older kernel or a full disk
-# is no reason not to use it as it is. Without a change it does nothing.
-grow() {
-	local out rescan=/sys/class/block/${1##*/}/device/rescan
-	# A SCSI disk is asked for its size only when somebody wants to know.
-	if [ -w "$rescan" ]; then
-		echo 1 >"$rescan" || true
-	fi
+prepare() {
+	# A volume can have grown while it was not used. An older kernel or a full
+	# disk is no reason not to use it as it is.
 	if [ "$2" = ext4 ]; then
-		out=$(resize2fs "$1" 2>&1) || echo "galactus-disks: $1 cannot be enlarged: $out"
+		resize2fs "$1" || true
 	else
-		out=$(xfs_growfs "$3" 2>&1) || echo "galactus-disks: $1 cannot be enlarged: $out"
+		xfs_growfs "$mount" || true
+	fi
+	[ -e "$mount/$mark" ] || echo "$id" >"$mount/$mark" || return 1
+	install -d -m 0700 -o "$user" -g "$group" "$mount/galactus"
+}
+
+# grow DISK MOUNT: enlarges the file system mounted there, and the partition it
+# is in if that is the last one of the disk, to all of the disk. Nothing moves
+# and nothing is unmounted; what cannot be done that way is only said.
+grow() {
+	local disk=$1 at=$2 source type size before after part rc=0
+	[[ $ignored != *" $disk "* ]] || return 0
+	source=$(findmnt -nvo SOURCE -M "$at") && type=$(findmnt -nvo FSTYPE -M "$at") || return 0
+	source=$(readlink -f "$source")
+	before=$(findmnt -bnvo SIZE -M "$at") || return 0
+	# The kernel hears of a larger disk by itself or when it is asked.
+	if [ -w "/sys/class/block/${disk##*/}/device/rescan" ]; then
+		echo 1 >"/sys/class/block/${disk##*/}/device/rescan" || true
+	fi
+	size=$(blockdev --getsize64 "$disk") || return 0
+	# A file system needs some of the space itself, at most about a tenth.
+	[ $((size - size / 10)) -gt "$before" ] || [ "$source" = "$disk" ] || return 0
+	if [ "$source" != "$disk" ]; then
+		part=$(cat "/sys/class/block/${source##*/}/partition" 2>/dev/null) || part=''
+		if [ -z "$part" ] || [ "$(lsblk -dnpo PKNAME "$source")" != "$disk" ]; then
+			return 0 # LVM, encryption: whoever set it up knows how
+		fi
+		# 1 says that the partition cannot grow: it is not the last, or full.
+		growpart "$disk" "$part" >/dev/null || rc=$?
+		if [ $rc -gt 1 ]; then
+			note="The disk is larger than its partition, which could not be enlarged; see the log of galactus-disks.service."
+			return
+		fi
+		udevadm settle --timeout=10 || true
+	fi
+	size=$(blockdev --getsize64 "$source") || return 0
+	rc=0
+	case $type in
+	ext4) resize2fs "$source" >/dev/null 2>&1 || rc=$? ;;
+	xfs) xfs_growfs "$at" >/dev/null 2>&1 || rc=$? ;;
+	*) [ $((size - size / 10)) -le "$before" ] || note="The disk is larger than its $type file system, which Galactus does not enlarge." ;;
+	esac
+	if [ $rc != 0 ]; then
+		note="The disk is larger than its file system, which could not be enlarged; see the log of galactus-disks.service."
+		echo "galactus-disks: enlarging $source at $at failed ($rc)" >&2
+		return
+	fi
+	after=$(findmnt -bnvo SIZE -M "$at") || return 0
+	if [ "$after" -gt $((before + before / 100)) ]; then
+		echo "galactus-disks: $source at $at grew from $before to $after bytes"
+		echo "$disk $before $after $(date +%s)" >>"$dir/.grown"
 	fi
 }
 
-prepare() {
-	grow "$1" "$2" "$mount"
-	[ -e "$mount/$mark" ] || echo "$id" >"$mount/$mark" || return 1
-	install -d -m 0700 -o "$user" -g "$group" "$mount/galactus"
+# growSystem DISK: the same for what the system and the database are on.
+growSystem() {
+	local at p done=" "
+	for p in / /nix/store "${DATA_DIR:-/}"; do
+		at=$(findmnt -nvo TARGET -T "$p" | tail -n 1) || continue
+		[[ $done != *" $at "* ]] || continue
+		done+="$at "
+		# Whether it is on this disk, whatever lies between.
+		if lsblk -snlpo NAME "$(findmnt -nvo SOURCE -M "$at" | tail -n 1)" 2>/dev/null | grep -qxF "$1"; then
+			grow "$1" "$at"
+		fi
+	done
 }
 
 # handle: decides about one disk, described by lsblk's JSON.
@@ -142,15 +198,13 @@ handle() {
 	while IFS= read -r m; do
 		if [[ $m == "$dir"/* ]]; then
 			state=used mount=$m
-			type=$(findmnt -n -o FSTYPE --mountpoint "$m") || type=''
-			case $type in
-			ext4 | xfs) grow "$dev" "$type" "$m" ;;
-			esac
+			grow "$dev" "$m"
 			return
 		fi
 	done <<<"$mounts"
 	if [ -n "$mounts" ]; then
 		state=system mount=$(head -n 1 <<<"$mounts")
+		growSystem "$dev"
 		return
 	fi
 	if [[ $ignored == *" $dev "* ]]; then
@@ -223,8 +277,11 @@ while IFS= read -r disk; do
 	# One disk that fails must not keep the others from being used.
 	handle "$disk" || unused "Looking at it failed; see the log of galactus-disks.service."
 	size=$(blockdev --getsize64 "$(jq -r .name <<<"$disk")") || size=$(jq -r .size <<<"$disk")
-	report=$(jq -c --argjson disk "$disk" --argjson size "$size" --arg state "$state" --arg note "$note" --arg mount "$mount" --arg erase "$erase" \
-		'. + [{device: $disk.name, model: (($disk.model // "") | gsub("^ +| +$"; "")), size: $size, state: $state, mount: $mount, note: $note, erase: $erase}]' <<<"$report")
+	# "device from to when" of the last time it grew.
+	grown=$(grep "^$(jq -r .name <<<"$disk") " "$dir/.grown" 2>/dev/null | tail -n 1) || grown=''
+	report=$(jq -c --arg grown "$grown" --argjson disk "$disk" --argjson size "$size" --arg state "$state" --arg note "$note" --arg mount "$mount" --arg erase "$erase" \
+		'. + [{device: $disk.name, model: (($disk.model // "") | gsub("^ +| +$"; "")), size: $size, state: $state, mount: $mount, note: $note, erase: $erase}
+			+ ($grown | split(" ") | if length == 4 then {grown_from: (.[1] | tonumber), grown_to: (.[2] | tonumber), grown_at: (.[3] | tonumber)} else {} end)]' <<<"$report")
 done < <(lsblk --json --bytes --paths --exclude 1,2,7,11,43 --output NAME,TYPE,SIZE,MODEL,MOUNTPOINTS,RO,RM,TRAN |
 	jq -c '.blockdevices[] | select(.type == "disk" and .size > 0 and (.name | test("^/dev/(zram|nbd|mtd|drbd)") | not))')
 echo "$report" >"$dir/report.json.new"

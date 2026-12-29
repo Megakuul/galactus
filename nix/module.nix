@@ -157,9 +157,11 @@ let
     name = "galactus-disks";
     runtimeInputs = with pkgs; [
       coreutils
+      cloud-utils.guest # growpart
       diffutils
       e2fsprogs
       findutils
+      gnugrep
       gnused
       jq
       config.systemd.package
@@ -1219,6 +1221,7 @@ in
             ]
             ++ cfg.storage.ignoreDisks
           );
+          Environment = "DATA_DIR=${cfg.dataDir}";
           TimeoutStartSec = "15min";
         };
       };

@@ -148,6 +148,14 @@ type ServerDisk struct {
 	// Erase is the command that empties an unused disk, after which Galactus
 	// takes it. Empty where that would not help or is not advisable.
 	Erase string `json:"erase,omitempty"`
+	// Grown is when its file system was last enlarged because the disk grew.
+	Grown *DiskGrowth `json:"grown,omitempty"`
+}
+
+type DiskGrowth struct {
+	FromBytes uint64    `json:"from_bytes"`
+	ToBytes   uint64    `json:"to_bytes"`
+	At        time.Time `json:"at"`
 }
 
 // ServerMonitor reports on the machine galactusd runs on.

@@ -94,3 +94,15 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("a broken file: %+v", u)
 	}
 }
+
+func TestGrownDisk(t *testing.T) {
+	var d core.ServerDisk
+	reported{GrownFrom: 40, GrownTo: 100, GrownAt: time.Now().Add(-growthShown - time.Hour).Unix()}.tell(&d)
+	if d.Grown != nil {
+		t.Error("said forever")
+	}
+	reported{GrownFrom: 40, GrownTo: 100, GrownAt: time.Now().Unix()}.tell(&d)
+	if d.Grown == nil || d.Grown.FromBytes != 40 || d.Grown.ToBytes != 100 {
+		t.Errorf("%+v", d)
+	}
+}

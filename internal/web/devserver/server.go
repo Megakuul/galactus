@@ -24,7 +24,8 @@ func (s *server) serverStatus() core.ServerStatus {
 		Load: [3]float64{0.84, 0.71, 0.66}, MemoryBytes: 4 * gib, SwapBytes: 2 * gib, SwapUsedBytes: gib / 3,
 		Disks: []core.ServerDisk{
 			{Use: core.ServerDiskSystem, Device: "/dev/sda", Model: "QEMU HARDDISK", Mount: "/var/lib/galactus", TotalBytes: 37 * gib, FreeBytes: 14 * gib},
-			{Use: core.ServerDiskStorage, Device: "/dev/sdb", Model: "Volume", Mount: "/var/lib/galactus-disks/0b6e5a0e-5d0f-4a55-9b1c-6c1c5f0f2a11", TotalBytes: 40 * gib, FreeBytes: 31 * gib},
+			{Use: core.ServerDiskStorage, Device: "/dev/sdb", Model: "Volume", Mount: "/var/lib/galactus-disks/0b6e5a0e-5d0f-4a55-9b1c-6c1c5f0f2a11", TotalBytes: 98 * gib, FreeBytes: 86 * gib,
+				Grown: &core.DiskGrowth{FromBytes: 39 * gib, ToBytes: 98 * gib, At: now.Add(-3 * time.Hour)}},
 			{Use: core.ServerDiskUnused, Device: "/dev/sdc", Model: "Volume", TotalBytes: 20 * gib, Note: "It has files on it.",
 				Erase: "wipefs --all /dev/disk/by-id/scsi-0HC_Volume_104 && dd if=/dev/zero of=/dev/disk/by-id/scsi-0HC_Volume_104 bs=1M count=16 conv=fsync"},
 		},

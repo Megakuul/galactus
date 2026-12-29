@@ -906,6 +906,9 @@ real server:** all of it.
   how much, read from `/proc/<pid>/io`, in the real sandbox; where it cannot be read, all
   sessions with files on the disk count. A session somebody works in through a terminal is not held.
 - **Links made by hand** survive the cleanup (`TestSweepKeepsLinksMadeByHand`).
+- **The disk with the system grows** (D194): `checks.vm-disks` with the data directory in a partition
+  that is smaller than its disk, and what the console is told of each that grew. Not run: a volume
+  enlarged at a provider, and the real system disk.
 - **Old events in files** (D192): `TestArchiveEvents` (3000 events; every way of reading gives the same
   before and after, the file shrinks, cut off in the middle, disk missing, deleted with its session).
   Never tried: the 4.7 GB database of the real server, so its later size is an estimate.

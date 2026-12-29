@@ -184,6 +184,21 @@ type reported struct {
 	Mount string `json:"mount"`
 	Note  string `json:"note"`
 	Erase string `json:"erase"`
+	// The last time its file system was enlarged, GrownAt in Unix seconds.
+	GrownFrom uint64 `json:"grown_from"`
+	GrownTo   uint64 `json:"grown_to"`
+	GrownAt   int64  `json:"grown_at"`
+}
+
+// growthShown is how long the console says that a disk grew.
+const growthShown = 30 * 24 * time.Hour
+
+// tell adds what is said about a disk in use.
+func (r reported) tell(d *core.ServerDisk) {
+	d.Device, d.Model, d.Note = r.Device, r.Model, r.Note
+	if at := time.Unix(r.GrownAt, 0); r.GrownAt > 0 && time.Since(at) < growthShown {
+		d.Grown = &core.DiskGrowth{FromBytes: r.GrownFrom, ToBytes: r.GrownTo, At: at}
+	}
 }
 
 func (m *Monitor) report() (out []reported) {
@@ -228,13 +243,13 @@ func (m *Monitor) listDisks() []core.ServerDisk {
 	// With a single disk that has the system on it there is no doubt which.
 	if i := slices.IndexFunc(report, func(r reported) bool { return r.State == "system" }); i >= 0 && len(out) == 1 &&
 		!slices.ContainsFunc(report[i+1:], func(r reported) bool { return r.State == "system" }) {
-		out[0].Device, out[0].Model = report[i].Device, report[i].Model
+		report[i].tell(&out[0])
 	}
 	for _, p := range m.disks.Extra() {
 		d := core.ServerDisk{Use: core.ServerDiskStorage, Mount: filepath.Dir(p)}
 		for _, r := range report {
 			if r.State == "used" && r.Mount == d.Mount {
-				d.Device, d.Model = r.Device, r.Model
+				r.tell(&d)
 			}
 		}
 		add(d, p)

@@ -866,7 +866,7 @@ projects on it and, when you open one, its sessions, the largest first. You can:
   else, that is listed, and it is deleted only after you tick that you want it.
 
 Each says before how much it frees, and shows its progress and result above the disks.
-If you enlarge the second disk at the provider, Galactus uses the new space within
+If you enlarge a disk at the provider, the one with the system as well, Galactus uses the new space within
 five minutes. **Clean caches now**, under the disks, deletes unused caches on all of them.
 
 ## 6. Questions and the inbox
