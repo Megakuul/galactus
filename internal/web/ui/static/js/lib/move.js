@@ -33,7 +33,7 @@ export function staysBehind(look, runs = []) {
   const clusters = look.clusters && look.clusters.length ? look.clusters : runs;
   return [
     look.sessions ? `The conversations of ${count(look.sessions, 'session')}. What they committed is in the file, on branches.` : '',
-    ...(look.unsaved || []).map((u) => `${count(u.files, 'uncommitted file')} of the session “${u.title || u.session_id}”.`),
+    ...(look.unsaved || []).map((u) => u.packed ? `The files and commits of the packed session “${u.title || u.session_id}”. Resume it first to take its commits along.` : `${count(u.files, 'uncommitted file')} of the session “${u.title || u.session_id}”.`),
     look.secrets && look.secrets.length ? `The values of its secrets, to be entered again: ${look.secrets.join(', ')}.` : '',
     clusters.length ? `The application on ${clusters.join(', ')}. It goes on running there, and its data stays.` : '',
     'Your model accounts, machines and who the project is shared with.',

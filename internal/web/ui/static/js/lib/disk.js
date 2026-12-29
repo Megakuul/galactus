@@ -127,7 +127,7 @@ export function roomChoices(r) {
     { action: 'clean', label: 'Delete caches and temporary files', hint: 'They are made again when they are needed, so the next build takes longer.', frees: r.clean_bytes, disabled: !r.clean_bytes },
     { action: 'assets', label: 'Delete generated assets', hint: 'Pictures, sounds and models that Git ignores. The session has to make them again, which can cost quota.', frees: r.asset_bytes, disabled: !r.asset_bytes },
   ];
-  if (r.state !== 'closed') out.push({ action: 'pack', label: 'Pack and stop', hint: `The agent stops, and all files go into an archive of about ${fmtBytes(r.archive_bytes)} on the emptiest disk. You can start it again later exactly where it was.`, frees: Math.max(0, r.pack_bytes - r.archive_bytes), disabled: !r.pack_bytes });
+  if (r.state !== 'closed') out.push({ action: 'pack', label: 'Pack and stop', hint: `The agent stops, and its files go into an archive of about ${fmtBytes(r.archive_bytes)} on the emptiest disk, build outputs too. Only the caches of its tools are deleted; they are made again. You can start it again later exactly where it was.`, frees: Math.max(0, r.pack_bytes - r.archive_bytes), disabled: !r.pack_bytes });
   return out;
 }
 

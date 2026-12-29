@@ -246,6 +246,9 @@ func (m *Manager) FilesLost(ctx context.Context, id string) (string, error) {
 	if m.shared(ctx, s) {
 		return "", nil // another session has the working tree, and keeps it
 	}
+	if m.rescue.state(id) != core.PackNone {
+		return "it is packed, and its archive is the only place with its working tree and with commits that are not on the default branch", nil
+	}
 	f, ok := m.deps.Projects.(finisher)
 	if !ok {
 		return "whether it holds unsaved work cannot be told", nil
@@ -284,6 +287,13 @@ func (m *Manager) DeleteFiles(ctx context.Context, id string, discard bool) erro
 	if err := refuse(); err != nil {
 		return err
 	}
+	if m.rescue.state(id) != core.PackNone {
+		// Nothing packs or unpacks it meanwhile.
+		if err := m.beginPack(id, core.PackPacking); err != nil {
+			return err
+		}
+		defer m.endPackLater(id)
+	}
 	if err := m.closeWith(ctx, id, "session closed: somebody had its files deleted to make room", false, map[string]any{}); err != nil {
 		return err
 	}
@@ -302,6 +312,12 @@ func (m *Manager) DeleteFiles(ctx context.Context, id string, discard bool) erro
 			return err
 		} else if kept != "" {
 			return fmt.Errorf("%w: the working tree was kept: %s", core.ErrConflict, kept)
+		}
+		if m.packed(id) != nil {
+			if err := m.savePack(ctx, id, nil); err != nil {
+				return err
+			}
+			m.dropPack(ctx, id)
 		}
 		return m.removeFiles(ctx, id)
 	})

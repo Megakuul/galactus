@@ -132,6 +132,7 @@ func (m *Manager) SessionRoom(ctx context.Context, id string) (core.SessionRoom,
 		}
 	}
 	files := storage.Size(ctx, base)
+	home := max(0, files-out.CleanBytes)
 	var tree, saved int64
 	if d, ok := m.deps.Projects.(disposer); ok && !out.Shared {
 		temp, assets, err := d.Disposable(ctx, s.ProjectID, s.Checkout())
@@ -142,13 +143,13 @@ func (m *Manager) SessionRoom(ctx context.Context, id string) (core.SessionRoom,
 		out.AssetBytes = assets
 		tree, saved = storage.Size(ctx, dir), storage.Size(ctx, snap)
 		if s.State != core.SessionClosed { // text shrinks to a third, what Git and pictures keep hardly
-			out.ArchiveBytes = max(0, tree-temp-assets)*3/4 + assets
+			out.ArchiveBytes = max(0, tree-assets)*3/4 + assets
 		}
 		out.CleanBytes += temp
 	}
 	if s.State != core.SessionClosed {
 		out.PackBytes = files + tree + saved
-		out.ArchiveBytes += max(0, files-out.CleanBytes) / 3
+		out.ArchiveBytes += home / 3
 	}
 	return out, ctx.Err()
 }
@@ -336,15 +337,10 @@ func (m *Manager) packStill(ctx context.Context, s core.Session) error {
 				}
 			}
 		}
-		// What can be made again is not worth packing, and a full disk needs
-		// the room.
+		// The caches of its home are made again by themselves. The working tree
+		// is packed as it is, so that it continues exactly where it was.
 		if _, err := m.cleanCaches(ctx, id, false); err != nil {
 			return err
-		}
-		if d, ok := m.deps.Projects.(disposer); ok && rec.Tree != "" {
-			if _, err := d.Dispose(ctx, s.ProjectID, s.Checkout(), false); err != nil {
-				return err
-			}
 		}
 	}
 	dirs := m.packedDirs(id, rec)

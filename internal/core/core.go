@@ -285,6 +285,8 @@ type UnsavedSession struct {
 	SessionID string `json:"session_id"`
 	Title     string `json:"title"`
 	Files     int    `json:"files"`
+	// Packed: its files are only in its archive, also what it committed.
+	Packed bool `json:"packed,omitempty"`
 }
 
 // ImportProject says what a file cannot say about the new project.

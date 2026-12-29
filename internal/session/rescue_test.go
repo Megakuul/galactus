@@ -11,6 +11,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 func (p *fakeProjects) Disposable(context.Context, string, string) (temp, assets int64, err error) {
@@ -84,4 +85,25 @@ func TestPackSession(t *testing.T) {
 	if r, err := h.m.SessionRoom(ctx, s.ID); err != nil || r.PackBytes == 0 || r.ArchiveBytes >= r.PackBytes || r.Pack != core.PackNone {
 		t.Errorf("%+v, %v", r, err)
 	}
+
+	// Its archive is all there is of its work: gone only with a yes, and at once.
+	h.waitState(s.ID, core.SessionIdle)
+	if _, err := h.m.StorageDo(ctx, s.ID, core.StoragePack); err != nil {
+		t.Fatal(err)
+	}
+	state(core.PackPacked)
+	if err := h.m.DeleteFiles(ctx, s.ID, false); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "packed") {
+		t.Errorf("not refused: %v", err)
+	}
+	if storage.Check(h.m.packDir(s.ID)) != nil {
+		t.Error("the archive is gone although it was refused")
+	}
+	if err := h.m.DeleteFiles(ctx, s.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(h.cfg.DataDir, "packed")); len(left) > 0 {
+		t.Errorf("the archive is left: %v", left)
+	}
+	h.send(s.ID, "say:afresh")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "afresh")
 }

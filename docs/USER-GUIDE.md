@@ -864,10 +864,11 @@ projects on it and, when you open one, its sessions, the largest first. You can:
 - **Make room in it** (**...** beside a session): delete its caches and temporary files, or its
   generated assets that Git ignores (pictures, sounds, 3D models), or **Pack and stop**: the
   agent writes down where it is and stops, and its files go into an archive on the emptiest
-  disk. **Resume** brings everything back and it continues where it was.
+  disk, build outputs too. Only the caches of its tools are deleted. **Resume** brings everything back and it continues where it was.
 - **Remove its files** (**...** beside a session). An open session is closed first. Its
   conversation, what it delivered and its artifacts stay. If it has work that is nowhere
-  else, that is listed, and it is deleted only after you tick that you want it.
+  else, that is listed, and it is deleted only after you tick that you want it. A packed
+  session always counts as such: its archive goes with it.
 
 Each says before how much it frees, and shows its progress and result above the disks.
 If you enlarge a disk at the provider, the one with the system as well, Galactus uses the new space within

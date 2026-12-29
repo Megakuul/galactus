@@ -139,11 +139,27 @@ func (a *App) gather(ctx context.Context, id string, infra bool) (exported, []co
 		}
 	}
 	look.Sessions = len(sessions)
+	packed := map[string]bool{}
+	if a.Sessions != nil {
+		now, err := a.Sessions.List(ctx, id)
+		if err != nil {
+			return fail(err)
+		}
+		for _, s := range now {
+			if s.Packed {
+				packed[s.ID] = true
+				look.Unsaved = append(look.Unsaved, core.UnsavedSession{SessionID: s.ID, Title: s.Title, Packed: true})
+			}
+		}
+	}
 	unsaved, err := a.Projects.UnsavedFiles(ctx, id)
 	if err != nil {
 		return fail(err)
 	}
 	for _, u := range unsaved {
+		if packed[u.SessionID] {
+			continue
+		}
 		look.Unsaved = append(look.Unsaved, core.UnsavedSession{SessionID: u.SessionID, Title: title[u.SessionID], Files: u.Files})
 	}
 
@@ -409,6 +425,10 @@ func (a *App) ImportProject(ctx context.Context, src io.Reader, in core.ImportPr
 		note("It ran on %s and still does. The data there does not move; its backups have it.", strings.Join(c, ", "))
 	}
 	for _, u := range m.LeftOut.Unsaved {
+		if u.Packed {
+			note("The session %q was packed, so its files and commits were not in the file.", cmp.Or(u.Title, u.SessionID))
+			continue
+		}
 		note("%d uncommitted file(s) of the session %q were not in the file.", u.Files, cmp.Or(u.Title, u.SessionID))
 	}
 	a.log.Info("project imported", "project", id, "ideas", out.Ideas, "questions", out.Questions)

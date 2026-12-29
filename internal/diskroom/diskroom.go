@@ -674,7 +674,8 @@ func (s *Service) even(ctx context.Context, rooms []room) bool {
 	}
 	for _, x := range sessions {
 		// Asked again for each move: somebody who begins to work gets the disks.
-		if x.State != core.SessionClosed && (x.State == core.SessionWaiting || !s.d.Sessions.StandsStill(x.ID)) {
+		// One that waits for an answer writes nothing; units keeps its files here.
+		if x.State != core.SessionClosed && x.State != core.SessionWaiting && !s.d.Sessions.StandsStill(x.ID) {
 			return false
 		}
 	}
@@ -1041,7 +1042,7 @@ func (s *Service) bytesOf(sessions []core.Session, id string) (n uint64) {
 	measured, _ := s.d.Guard.Measured()
 	for _, m := range measured {
 		switch m.Label {
-		case labelSession, labelHome:
+		case labelSession, labelHome, labelPacked:
 			if m.Session == id && storage.Check(s.path(m.Place)) == nil {
 				n += m.Bytes
 			}
