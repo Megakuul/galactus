@@ -53,7 +53,7 @@ export function ownActions(state) {
 
 /** What became of an idea that came to nothing, or whose undoing did. */
 export function ownOutcome(i) {
-  if (i.state === 'undoing') return 'It is in the product until its session has delivered that.';
+  if (i.state === 'undoing') return 'It is in the product until its session has delivered that. If it opened a pull request, that is once you merge it.';
   const said = i.said ? ` ${i.session_id || i.undo_session ? 'Its session: ' : ''}${i.said}` : '';
   if (i.state === 'undo-failed') return `It is still in the product: nothing was delivered that undoes it.${said}`;
   return i.state === 'stopped' ? said.trim() : '';
