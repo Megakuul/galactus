@@ -16,11 +16,16 @@ taken back.
 ### 3D models with Blender, pictures by Codex only (D198): what was run
 
 - Real, 2026-12-31: an agent that knew nothing but `galactus blender --help` built a main battle
-  tank with it on `linus.laptop.nix`, judging the renders after every round: @@TANK@@
+  tank with it on `linus.laptop.nix`, judging the renders after every round: four rounds, from grey
+  shapes to camouflage, wear and dirt in textures of 4096 pixels. 146,998 triangles, turret and gun with their origins on their axes,
+  no fault noted. It looks like a real tank from all six sides and close up; weak are the bumps of the surface and large plain
+  plates. A round without textures took 2.5 minutes, with 2048 pixels 5, with 4096 16. The fifth
+  round was cut off by a restart. Not tried: the tank in a game, the turret turned.
 - What that trial and two test boxes changed in the command: the pictures took four minutes, because
   Blender kept 16 threads while the job's limit had gone down to 4 cores, and because of the way it
   removed noise and drew shadows; now half a minute to a minute on the same busy laptop. The model fills the picture,
-  the view from below shows the model instead of the ground, close-ups never look past it.
+  the view from below shows the model instead of the ground, close-ups never look past it. From the agent's report: `--near` for named parts, `--quick`, the
+  textures as a picture, clay in even light, fewer samples where they change nothing, and what `bake` does in the help.
 - `TestLookInBlender`, `TestShrinkInBlender` with Blender on `linus.laptop.nix`: materials made of
   nodes survive as textures, a loose part and a material without a texture are named.
 - `internal/session` with a fake agent (`TestWithdrawObsolete`): open questions about picture quotas, accounts

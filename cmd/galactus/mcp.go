@@ -1062,6 +1062,8 @@ func mcpTools() []*mcpTool {
 				{name: "file", typ: "string", pos: 1, required: true, desc: "A Python script in the working tree that builds the model and writes it into os.environ[\"OUT\"], or a finished model (.glb, .fbx, .obj, .stl, .usdz, .blend) that is only looked at."},
 				{name: "args", typ: "array", rest: true, desc: "Arguments for the script, in sys.argv after \"--\"."},
 				{name: "out", typ: "string", flag: "out", desc: "Directory in the working tree for what the script writes. Default: .visuals/blender/SCRIPT, which git ignores."},
+				{name: "near", typ: "string", flag: "near", desc: "Names of up to six objects, with commas, that are also drawn from close up, e.g. \"turret,gun\"."},
+				{name: "quick", typ: "boolean", flag: "quick", desc: "Draw only the six sides and what near names: for rounds about the shapes."},
 				{name: "on", typ: "string", flag: "on", desc: "Name of the machine to work on. Default: the fastest free Linux machine."},
 				{name: "queue_timeout", typ: "string", flag: "queue-timeout", desc: "Give up when no machine is free after this long, e.g. \"5m\". Default 10m."},
 			},

@@ -17,6 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from galactus_blender import use_cores
 
 OUT, *MODELS = sys.argv[sys.argv.index("--") + 1:]
+NEAR = [n.strip().lower() for n in os.environ.get("LOOK_NEAR", "").split(",") if n.strip()][:6]
+QUICK = os.environ.get("LOOK_QUICK") == "true"
 SIDE = 620
 COUNT = itertools.count(1)
 # Where the camera is, seen from the model: its front looks towards -Y.
@@ -121,14 +123,43 @@ def stage(lo, hi):
     sun.rotation_euler = (math.radians(48), 0, math.radians(35))
     cam = bpy.data.objects.new("look-cam", bpy.data.cameras.new("look-cam"))
     cam.data.lens = 70
-    cam.data.clip_start, cam.data.clip_end = size * 0.005, size * 30
-    bpy.ops.mesh.primitive_plane_add(size=size * 6, location=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - size * 0.0005))
+    cam.data.clip_start, cam.data.clip_end = size * 0.005, size * 90
+    bpy.ops.mesh.primitive_plane_add(size=size * 60, location=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - size * 0.0005))
     ground = bpy.context.object
     ground.data.materials.append(material("look-ground", floor))  # a shadow catcher takes twice as long
     for o in (sun, cam):
         sc.collection.objects.link(o)
     sc.camera = cam
     return cam, ground, Vector(((lo + hi) / 2).tolist()), size
+
+
+def plainly():
+    """Even white light, in which shapes read better than under a sky; returns what takes that back."""
+    t = bpy.context.scene.world.node_tree
+    bg = next(n for n in t.nodes if n.type == "BACKGROUND")
+    was = [l.from_socket for l in bg.inputs["Color"].links]
+    for l in list(bg.inputs["Color"].links):
+        t.links.remove(l)
+    old = tuple(bg.inputs["Color"].default_value)
+    bg.inputs["Color"].default_value = (0.7, 0.7, 0.7, 1)
+
+    def undo():
+        bg.inputs["Color"].default_value = old
+        for s in was:
+            t.links.new(s, bg.inputs["Color"])
+    return undo
+
+
+def flat(img):
+    """A texture as one more picture of a sheet."""
+    c = img.copy()
+    c.scale(SIDE, SIDE)
+    px = np.empty(SIDE * SIDE * 4, np.float32)
+    c.pixels.foreach_get(px)
+    bpy.data.images.remove(c)
+    px = px.reshape(SIDE, SIDE, 4)
+    px[..., 3] = 1
+    return px
 
 
 def shoot(cam, lo, hi, mid, points, direction, part=None):
@@ -171,6 +202,7 @@ def sheet(shots, path):
     rows = []
     for i in range(0, len(shots), 3):
         row = [np.pad(p[..., :3] * p[..., 3:] + 0.6 * (1 - p[..., 3:]), ((0, 8), (0, 8), (0, 0)), constant_values=1) for p in shots[i:i + 3]]
+        row += [np.ones_like(row[0])] * (3 - len(row) if len(shots) > 3 else 0)
         rows.append(np.hstack(row))
     px = np.vstack(rows[::-1])  # Blender counts lines from below
     h, w = px.shape[:2]
@@ -225,14 +257,36 @@ def look(path):
 
     write([shoot(cam, lo, hi, mid, points, d) for _, d in AROUND], "around")
     front, rear = AROUND[0][1], AROUND[3][1]
+    unknown = []
+    if NEAR:
+        near = []
+        for want in NEAR:
+            found = [i for i, o in enumerate(objs) if want in o.name.lower()]
+            if not found:
+                unknown.append(want)
+                continue
+            spot = parts[next((i for i in found if objs[i].name.lower() == want), found[0])]
+            # From the side of the model it is at, or the rest hides it.
+            at = ((spot[0] + spot[1]) / 2 - np.array(mid)) / np.maximum(hi - lo, 1e-6)
+            y = 1 if at[1] > 0 else -1
+            aside = (math.copysign(1.2, at[0]), 0.6 * y, 0.25) if abs(at[0]) > 0.2 else (-0.75 * y, y, 0.42)
+            near.append(shoot(cam, lo, hi, mid, spot[3], aside))
+        if near:
+            write(near, "near")
+    if QUICK:
+        return report(path, parts, objs, mats, images, hi - lo, moves, ["no object is called: " + ", ".join(unknown)] if unknown else [], pictures)
     shots = [shoot(cam, lo, hi, mid, points, front, (0.7, 0.12, 0.6)), shoot(cam, lo, hi, mid, points, front, (0.8, 0.5, 0.4)), shoot(cam, lo, hi, mid, points, rear, (0.35, 0.88, 0.6))]
     layer = bpy.context.view_layer
     layer.material_override = material("look-clay", clay)
     ground.hide_render = True
+    light = plainly()
     bare = [shoot(cam, lo, hi, mid, points, d) for d in (front, rear, (0.8, -1, -0.5))]
     ground.hide_render = False
     layer.material_override = None
+    light()
     write(shots + bare, "details")
+    if images:
+        write([flat(i) for i in sorted(images, key=lambda i: i.name)[:6]], "textures")
     if moves and last > first:
         frames = []
         for i in range(6):
@@ -240,7 +294,7 @@ def look(path):
             frames.append(shoot(cam, lo, hi, mid, points, front))
         write(frames, "moves")
 
-    notes = []
+    notes = ["no object is called: " + ", ".join(unknown)] if unknown else []
     red = max(float(((p[..., 0] > 0.6) & (p[..., 1] < 0.25) & (p[..., 3] > 0.5)).sum() / max((p[..., 3] > 0.5).sum(), 1)) for p in bare[:2])
     if red > 0.002:
         notes.append(f"{red * 100:.1f} % of what one sees are backs of faces (red in the clay pictures): a game leaves them out. Recalculate the normals to the outside, give open sheets a thickness")
@@ -254,13 +308,17 @@ def look(path):
         notes.append("it has no material")
     if abs(float(lo[2])) > size * 0.02:
         notes.append(f"its lowest point is at height {float(lo[2]):.2f}, not on the ground")
+    return report(path, parts, objs, mats, images, hi - lo, moves, notes, pictures)
+
+
+def report(path, parts, objs, mats, images, size, moves, notes, pictures):
     return {"file": os.path.basename(path), "triangles": sum(p[2] for p in parts), "objects": len(objs), "materials": len(mats), "textures": len(images),
-            "largest_texture": max([max(i.size) for i in images], default=0), "size": [round(float(v), 3) for v in hi - lo], "moves": moves, "notes": notes, "pictures": pictures}
+            "largest_texture": max([max(i.size) for i in images], default=0), "size": [round(float(v), 3) for v in size], "moves": moves, "notes": notes, "pictures": pictures}
 
 
 reports = []
 for model in MODELS:
-    print(f"looking at {os.path.basename(model)}: 12 pictures, 18 if it moves", flush=True)
+    print(f"looking at {os.path.basename(model)}", flush=True)
     reports.append(look(model))
 with open(os.path.join(OUT, "report.json"), "w") as f:
     json.dump(reports, f)

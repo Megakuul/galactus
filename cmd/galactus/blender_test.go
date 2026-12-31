@@ -51,7 +51,7 @@ bpy.ops.export_scene.gltf(filepath=os.environ["OUT"] + "/box.glb", export_apply=
 	blender := func(args ...string) {
 		t.Helper()
 		c := exec.Command("blender", append([]string{"-b", "-noaudio", "--factory-startup", "--python-exit-code", "3", "-P"}, args...)...)
-		c.Env = append(os.Environ(), "OUT="+out, "SCRIPTS="+scripts)
+		c.Env = append(os.Environ(), "OUT="+out, "SCRIPTS="+scripts, "LOOK_NEAR=arm,wing")
 		if b, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, b[max(0, len(b)-3000):])
 		}
@@ -67,14 +67,14 @@ bpy.ops.export_scene.gltf(filepath=os.environ["OUT"] + "/box.glb", export_apply=
 		t.Fatalf("%s: %v", b, err)
 	}
 	r, notes := rs[0], strings.Join(rs[0].Notes, "\n")
-	if r.Objects != 3 || r.Textures < 3 || r.Largest != 256 || len(r.Pictures) != 2 {
+	if r.Objects != 3 || r.Textures < 3 || r.Largest != 256 || len(r.Pictures) != 4 {
 		t.Errorf("%+v", r)
 	}
-	if !strings.Contains(notes, "not touching the rest: lost") || !strings.Contains(notes, "1 of 2 materials have no texture") || strings.Contains(notes, "backs of faces") {
+	if !strings.Contains(notes, "not touching the rest: lost") || !strings.Contains(notes, "1 of 2 materials have no texture") || !strings.Contains(notes, "no object is called: wing") || strings.Contains(notes, "backs of faces") {
 		t.Errorf("notes: %s", notes)
 	}
 	for _, p := range r.Pictures {
-		if m, err := readImage(filepath.Join(look, p)); err != nil || m.Bounds().Dx() < 1800 {
+		if m, err := readImage(filepath.Join(look, p)); err != nil || m.Bounds().Dx() < 600 {
 			t.Errorf("%s: %v", p, err)
 		}
 	}

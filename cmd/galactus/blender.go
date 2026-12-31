@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 	"github.com/megakuul/galactus/internal/proto"
 )
 
-const blenderUsage = `usage: galactus blender [--out DIR] [--on NODE] SCRIPT.py [ARG...]
-       galactus blender [--on NODE] MODEL
+const blenderUsage = `usage: galactus blender [--out DIR] [--near NAMES] [--quick] SCRIPT.py [ARG...]
+       galactus blender [--near NAMES] [--quick] MODEL
 
 Runs a Python script in Blender on one of the user's Linux machines, without a
 window, and brings back what it made. Nothing has to be installed: Blender comes
@@ -42,10 +43,29 @@ git ignores (.visuals too) does not reach the machine, except the script itself.
   bpy.ops.export_scene.gltf(filepath=os.environ["OUT"] + "/tank.glb",
       export_apply=True, export_image_format="JPEG")
 
-bake(objects, name, size=2048, samples=32, occlusion=True) gives the objects one
+bake(objects, name, size=2048, samples=16, occlusion=True) gives the objects one
 material with textures for colour, normals, roughness, metal and occlusion. An
 export takes images along and no other nodes: without bake all noise, wear and
-dirt is gone from the GLB.
+dirt is gone from the GLB. What to know about it:
+  - Each material needs a Principled BSDF. Modifiers are applied.
+  - Objects that share a mesh share their place in the texture. For a track, a chain or
+    a fence bake one link and join copies of it afterwards: that saves most of it.
+  - Delete faces nobody ever sees first (sunk into others, undersides): they take
+    texture from the rest. Parts smaller than a pixel take the colour beside them.
+  - Occlusion is that of the pose at the time. Bake what moves apart from the rest, or
+    the turret leaves its shadow on the deck.
+  - It takes most of the time. Leave it out while the shapes are not right, then use size
+    1024 or 2048 and samples 4; the full size only at the end.
+
+THE PICTURES: NAME-around.jpg (six sides), NAME-details.jpg (three close-ups; clay
+from front, back and below, with red where one sees the back of a face, which games
+leave out: a hole), NAME-textures.jpg (a normal map of one plain blue means that
+bumps are too weak to see), NAME-moves.jpg for an animation.
+  --near turret,gun   also NAME-near.jpg: these objects from close up, up to six, by
+                      name or a part of it. Look at each important part that way.
+  --quick             only around and near, for rounds about the shapes.
+A round takes one or two minutes, with a bake at 2048 about five, at 4096 a quarter of an
+hour or more: run it in the background and do something else meanwhile.
 
 HOW A GOOD MODEL COMES ABOUT. The first result is a draft. Plan for five or more
 rounds, and look at every picture of each:
@@ -73,7 +93,8 @@ rounds, and look at every picture of each:
   7. Load it in the game or page itself: scale, direction, light, frame rate.
 
 WHAT MOVES gets an object of its own, with a name and its origin on the axis
-(turret, gun, each wheel), parented to what carries it; code turns it. Give several
+(turret, gun, each wheel), parented to what carries it; code turns it. Turn it in a
+test render too: nothing may cut into the rest. Give several
 bake calls together no more textures than the place can carry. Characters need an
 armature; keep their arms and legs away from the body. Animations in the GLB are
 drawn too.
@@ -114,6 +135,8 @@ type lookReport struct {
 func (a *app) cmdBlender(args []string) int {
 	fset := a.flags("blender", blenderUsage)
 	out := fset.String("out", "", "`DIR` in the working tree for what the script writes (default: .visuals/blender/SCRIPT)")
+	near := fset.String("near", "", "also draw these objects from close up: `NAMES` with commas")
+	quick := fset.Bool("quick", false, "draw only the six sides and what --near names")
 	node := fset.String("on", "", "work on this machine: `NODE` name or ID (default: the fastest free one)")
 	queueTimeout := fset.Duration("queue-timeout", 10*time.Minute, "give up with exit 75 if no machine is free after this long")
 	asJSON := fset.Bool("json", false, "print JSON")
@@ -222,7 +245,7 @@ func (a *app) cmdBlender(args []string) int {
 		return a.fail(err)
 	}
 	req := wire.RunRequest{
-		Argv:           append([]string{"sh", "-c", blenderCommand, "blender", filepath.ToSlash(toCargo), base, mode, filepath.ToSlash(path)}, pos[1:]...),
+		Argv:           append([]string{"sh", "-c", blenderCommand, "blender", filepath.ToSlash(toCargo), base, mode, filepath.ToSlash(path), *near, strconv.FormatBool(*quick)}, pos[1:]...),
 		Cwd:            cwd,
 		Toolchain:      proto.ToolchainNone,
 		QueueTimeoutMS: max(queueTimeout.Milliseconds(), 1),
@@ -271,7 +294,7 @@ func (a *app) cmdBlender(args []string) int {
 	}
 	switch {
 	case len(pictures) > 0:
-		fmt.Fprintf(a.stderr, "galactus: open these now. around: front left, front, left side; back right, back, top. details: three close-ups; the same model in clay from front, back and below. Name the three things that look worst, fix them, run it again: %s\n", strings.Join(pictures, " "))
+		fmt.Fprintf(a.stderr, "galactus: open these now. around: front left, front, left side; back right, back, top. details: three close-ups; the same model in clay from front, back and below, red where a face is seen from behind. Name the three things that look worst, fix them, run it again: %s\n", strings.Join(pictures, " "))
 	case len(made) == 0:
 		fmt.Fprintf(a.stderr, "galactus blender: the script wrote nothing into os.environ[\"OUT\"]; its output is in %s\n", show(filepath.Join(looks, "log.txt")))
 	}
@@ -311,10 +334,12 @@ func moveInto(from, to string) ([]string, error) {
 
 // blenderCommand writes an archive with the results to stdout. $1 is the
 // directory with the scripts of Galactus and the input $2 in in/; $3 says what to
-// do with it, $4 is where the tree has the script, and the rest are its arguments.
+// do with it, $4 is where the tree has the script, $5 and $6 are --near and --quick, and
+// the rest are its arguments.
 const blenderCommand = `command -v nix >/dev/null || { echo "blender: this machine has no Nix, from which Blender comes" >&2; exit 69; }
 cargo=$PWD/$1 in=$PWD/$1/in/$2 mode=$3 path=$4
-shift 4
+export LOOK_NEAR="$5" LOOK_QUICK="$6"
+shift 6
 d=$(mktemp -d) || exit 1
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/out/files" "$d/out/look"

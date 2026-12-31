@@ -4,6 +4,7 @@
 # GLB, only images do. bake draws them into textures the model takes along.
 import os
 import tempfile
+import time
 
 import bpy
 
@@ -78,7 +79,7 @@ def _show(mat, channel):
     return undo
 
 
-def bake(objects, name="baked", size=2048, samples=32, occlusion=True):
+def bake(objects, name="baked", size=2048, samples=16, occlusion=True):
     """Gives all objects together one material with textures of size x size
     pixels: colour, normals, and occlusion, roughness and metal in one. Call it
     last, before the export. Every material needs a Principled BSDF. Modifiers
@@ -136,8 +137,12 @@ def bake(objects, name="baked", size=2048, samples=32, occlusion=True):
         undo = [_show(m, channel) for m in mats] if kind == "EMIT" else []
         print(f"bake: {channel}, {size} pixels, {len(objs)} objects", flush=True)
         _select(objs)
+        # Only occlusion is noisy; the rest needs a few samples for smooth edges.
+        sc.cycles.samples = samples if kind == "AO" else min(samples, 6)
+        began = time.time()
         use_cores()
         bpy.ops.object.bake(type=kind, use_clear=True)
+        print(f"bake: {channel} took {time.time() - began:.0f} s", flush=True)
         for u in undo:
             u()
         for m, n in targets:
@@ -165,6 +170,7 @@ def bake(objects, name="baked", size=2048, samples=32, occlusion=True):
     mat = bpy.data.materials.new(name)
     if not mat.node_tree:
         mat.use_nodes = True
+    mat.use_backface_culling = True  # else games draw every face twice
     t, p = mat.node_tree, _principled(mat)
 
     def texture(img):
