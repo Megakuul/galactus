@@ -25,6 +25,8 @@ type world struct {
 	history    string
 	undone     string
 	deliveries []core.Delivered
+	proposed   map[string]bool
+	merged     bool
 }
 
 func (w *world) KVGet(_ context.Context, _, k string) ([]byte, error) {
@@ -83,8 +85,17 @@ func (w *world) CodeStates(context.Context, string, string, int) ([]core.CodeSta
 func (w *world) Deliveries(context.Context, string, int) ([]core.Delivered, error) {
 	return w.deliveries, nil
 }
-func (w *world) Merged(context.Context, string, []string) (bool, error)     { return false, nil }
+func (w *world) Merged(context.Context, string, []string) (bool, error)     { return w.merged, nil }
 func (w *world) PullClosed(context.Context, string, []string) (bool, error) { return w.prClosed, nil }
+
+func (w *world) Reached(context.Context, string) (shipped, proposed map[string]bool, err error) {
+	shipped = map[string]bool{}
+	for _, d := range w.deliveries {
+		shipped[d.SessionID] = true
+	}
+	return shipped, w.proposed, nil
+}
+func (w *world) LastSaid(context.Context, string) string { return "It got no better." }
 
 func (w *world) start(project string, own core.OwnWork) core.Session {
 	x := core.Session{ID: core.NewID(), ProjectID: project, Own: own, State: core.SessionRunning, CreatedAt: w.now, UpdatedAt: w.now}
@@ -227,13 +238,17 @@ func TestRounds(t *testing.T) {
 
 	// What was delivered can be undone, once.
 	h.refused(h.s.Refuse(h.ctx, "p", b.ID, ""), core.ErrConflict)
-	_, err = h.s.Undo(h.ctx, "p", b.ID, "it flickers")
+	u, err := h.s.Undo(h.ctx, "p", b.ID, "it flickers")
 	h.ok(err)
 	if !strings.Contains(h.undone, "commit c2, after c1") {
 		t.Errorf("what to undo: %q", h.undone)
 	}
 	_, err = h.s.Undo(h.ctx, "p", b.ID, "")
 	h.refused(err, core.ErrConflict)
+	h.is(b.ID, core.OwnUndoing)
+	h.deliveries = append(h.deliveries, core.Delivered{SessionID: u.ID, Commit: "c10"})
+	h.set(u.ID, core.SessionIdle)
+	h.is(b.ID, core.OwnUndone)
 	h.round()
 	if !strings.Contains(h.history, "Load faster (undone") {
 		t.Errorf("the undone idea is not named:\n%s", h.history)
@@ -280,6 +295,109 @@ func TestWaitingForTheUser(t *testing.T) {
 	h.set(h.ideas[1].SessionID, core.SessionIdle)
 	h.state(core.OnwardBuilding)
 	h.world.now = h.world.now.Add(7 * time.Hour)
+	h.state(core.OnwardDue)
+}
+
+func (h *harness) is(id string, want core.OwnIdeaState) core.OwnIdeaView {
+	h.Helper()
+	o, err := h.s.Status(h.ctx, "p")
+	h.ok(err)
+	for _, i := range o.Ideas {
+		if i.ID == id {
+			if i.State != want {
+				h.Fatalf("%s is %s, want %s", i.Title, i.State, want)
+			}
+			return i
+		}
+	}
+	h.Fatalf("no idea %s", id)
+	return core.OwnIdeaView{}
+}
+
+// Sessions that found their idea no better stop without a delivery, as they
+// are told. They take no place, and nobody is told that they wait for the user.
+func TestCameToNothing(t *testing.T) {
+	h := setup(t)
+	r := h.round()
+	a, b := h.idea(r, "A"), h.idea(r, "B")
+	c, err := h.s.AddOwnIdea(h.ctx, r, core.OwnIdeaInput{Text: "C", Reason: "x", After: []string{b.ID}})
+	h.ok(err)
+	h.end(r, core.RoundResult{Found: "f"})
+	h.build(a.ID, core.IdeaWorking, core.SessionIdle)
+	h.build(b.ID, core.IdeaWorking, core.SessionIdle)
+	h.state(core.OnwardBuilding)
+	h.world.now = h.world.now.Add(30 * 24 * time.Hour)
+	if i := h.is(a.ID, core.OwnStopped); i.Said != "It got no better." {
+		t.Errorf("what it saw: %q", i.Said)
+	}
+	h.is(c.ID, core.OwnStopped) // it builds on b
+	r = h.round()
+	if !strings.Contains(h.history, "What came of it: It got no better.") {
+		t.Errorf("the next round is not told:\n%s", h.history)
+	}
+	for _, text := range []string{"D", "E", "F"} {
+		h.idea(r, text)
+	}
+}
+
+// Undone is only what is gone. Until then it is not proposed again either,
+// and when undoing it came to nothing, it can be tried again or kept.
+func TestUndoComesToNothing(t *testing.T) {
+	h := setup(t)
+	r := h.round()
+	a := h.idea(r, "Smoke grenades")
+	h.end(r, core.RoundResult{Found: "f"})
+	h.build(a.ID, core.IdeaFinished, core.SessionClosed)
+	undo := func() string {
+		x, err := h.s.Undo(h.ctx, "p", a.ID, "no smoke")
+		h.ok(err)
+		h.is(a.ID, core.OwnUndoing)
+		h.state(core.OnwardBuilding) // the next round waits for it
+		return x.ID
+	}
+	h.set(undo(), core.SessionClosed)
+	h.is(a.ID, core.OwnUndoFailed)
+	r = h.round()
+	if !strings.Contains(h.history, "Smoke grenades (still in the product") {
+		t.Errorf("the next round is told otherwise:\n%s", h.history)
+	}
+	_, err := h.s.AddOwnIdea(h.ctx, r, core.OwnIdeaInput{Text: "Smoke grenades", Reason: "x"})
+	h.refused(err, core.ErrConflict)
+	h.end(r, core.RoundResult{Found: "f"})
+
+	// By a pull request, which is closed, and then one that is merged.
+	x := undo()
+	h.proposed = map[string]bool{x: true}
+	h.set(x, core.SessionClosed)
+	h.is(a.ID, core.OwnUndoing)
+	h.prClosed, h.world.now = true, h.world.now.Add(time.Hour)
+	h.is(a.ID, core.OwnUndoFailed)
+	h.prClosed, h.merged = false, true
+	x = undo()
+	h.proposed[x] = true
+	h.set(x, core.SessionClosed)
+	h.is(a.ID, core.OwnUndone)
+
+	// Kept after all.
+	b := h.idea(r, "Night mode")
+	h.build(b.ID, core.IdeaFinished, core.SessionClosed)
+	y, err := h.s.Undo(h.ctx, "p", b.ID, "")
+	h.ok(err)
+	h.set(y.ID, core.SessionClosed)
+	h.is(b.ID, core.OwnUndoFailed)
+	h.ok(h.s.Allow(h.ctx, "p", b.ID))
+	h.is(b.ID, core.OwnDone)
+}
+
+// A page that is open does not use up the look at a finished project.
+func TestStatusKeepsWhatItSaw(t *testing.T) {
+	h := setup(t)
+	h.end(h.round(), core.RoundResult{Finished: "done"})
+	h.state(core.OnwardFinished)
+	h.world.tip, h.world.now = "c2", h.world.now.Add(24*time.Hour)
+	if o, err := h.s.Status(h.ctx, "p"); err != nil || o.State != core.OnwardDue {
+		t.Fatalf("%+v %v", o, err)
+	}
 	h.state(core.OnwardDue)
 }
 

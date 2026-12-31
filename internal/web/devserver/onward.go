@@ -98,6 +98,11 @@ func (s *server) onwardRoutes(api func(string, func(*http.Request) (any, error))
 			if k < 0 {
 				return fmt.Errorf("%w: idea", core.ErrNotFound)
 			}
+			if to == "" && o.Ideas[k].State == core.OwnUndoFailed {
+				i := &o.Ideas[k]
+				i.State, i.UndoSession, i.Why, i.Said = core.OwnDone, "", "", ""
+				return nil
+			}
 			if to == "" {
 				o.Ideas = slices.Delete(o.Ideas, k, k+1)
 				return nil
@@ -117,6 +122,6 @@ func (s *server) onwardRoutes(api func(string, func(*http.Request) (any, error))
 		})
 	}
 	idea("refuse", core.OwnRefused)
-	idea("undo", core.OwnUndone)
+	idea("undo", core.OwnUndoing)
 	idea("allow", "")
 }

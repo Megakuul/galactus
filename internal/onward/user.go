@@ -1,6 +1,7 @@
 package onward
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,12 +14,32 @@ import (
 
 // What the user sees and does.
 
-func view(s *Service, v situation, r *record) core.Onward {
-	state, reason, at, _ := s.stand(context.Background(), v, r)
+// said is why an idea, or taking it back, came to nothing. o.State is set.
+func (s *Service) said(ctx context.Context, v situation, o own) string {
+	id := o.UndoSession
+	switch {
+	case o.UndoClosed && o.Gone == "":
+		return "The pull request that would undo it was closed."
+	case o.State == core.OwnStopped && o.SessionID == "":
+		return "It builds on another idea that was not delivered."
+	case o.State == core.OwnStopped:
+		id = o.SessionID
+	case o.State != core.OwnUndoFailed:
+		return ""
+	}
+	text := []rune(s.deps.Sessions.LastSaid(ctx, v.last(id).ID))
+	if len(text) > maxShort {
+		text = append(text[:maxShort], '…')
+	}
+	return string(text)
+}
+
+func (s *Service) view(ctx context.Context, v situation, r *record, state core.OnwardState, reason string, at time.Time) core.Onward {
 	out := core.Onward{Enabled: r.On, UserID: r.User, State: state, Reason: reason, At: at, Direction: r.Direction, Ideas: []core.OwnIdeaView{}, Rounds: []core.RoundView{}}
 	for _, o := range slices.Backward(r.Ideas) {
+		o.State, _ = s.state(v, o)
 		w := o.OwnIdeaView
-		w.State, _ = s.state(v, o)
+		w.Said = s.said(ctx, v, o)
 		if len(v.line(w.SessionID)) == 0 {
 			w.SessionID = "" // deleted
 		}
@@ -46,12 +67,15 @@ func (s *Service) Status(ctx context.Context, projectID string) (core.Onward, er
 	if err != nil {
 		return core.Onward{}, err
 	}
-	if s.catchUp(ctx, v, &r) {
+	changed := s.catchUp(ctx, v, &r)
+	// Kept as well: what this look used up, the automatic start does not see.
+	state, reason, at, more := s.stand(ctx, v, &r)
+	if changed || more {
 		if err := s.save(ctx, projectID, r); err != nil {
 			return core.Onward{}, err
 		}
 	}
-	return view(s, v, &r), nil
+	return s.view(ctx, v, &r, state, reason, at), nil
 }
 
 // Set switches it on for the user of ctx, or off. Off stops a round that is at
@@ -163,8 +187,12 @@ func (s *Service) Refuse(ctx context.Context, projectID, ideaID, why string) err
 		if err != nil {
 			return err
 		}
-		switch st, _ := s.state(v, *o); st {
-		case core.OwnRefused, core.OwnUndone:
+		st, _ := s.state(v, *o)
+		if st == core.OwnStopped && v.ideas[ideaID].SessionID == "" {
+			st = core.OwnPlanned // it only waited for one that came to nothing
+		}
+		switch st {
+		case core.OwnRefused, core.OwnUndone, core.OwnUndoing, core.OwnUndoFailed:
 			o.Why = why
 			return nil
 		case core.OwnMoved:
@@ -191,7 +219,9 @@ func (s *Service) Refuse(ctx context.Context, projectID, ideaID, why string) err
 	})
 }
 
-// Undo starts a session that takes back what was delivered for an idea.
+// Undo starts a session that takes back what was delivered for an idea. From
+// now on it is not wanted; undone it is once that session delivered. When it
+// came to nothing, this starts another.
 func (s *Service) Undo(ctx context.Context, projectID, ideaID, why string) (x core.Session, err error) {
 	if why, err = reason(why); err != nil {
 		return x, err
@@ -206,9 +236,17 @@ func (s *Service) Undo(ctx context.Context, projectID, ideaID, why string) (x co
 			return err
 		}
 		switch st, _ := s.state(v, *o); {
-		case st == core.OwnUndone && len(v.line(o.UndoSession)) > 0 && v.last(o.UndoSession).State != core.SessionClosed:
-			return fmt.Errorf("%w: a session is taking it back already", core.ErrConflict)
-		case st != core.OwnDone && st != core.OwnUndone:
+		case st == core.OwnUndoing || st == core.OwnUndone:
+			return fmt.Errorf("%w: it is undone, or a session is at it", core.ErrConflict)
+		case st == core.OwnUndoFailed:
+			// Not two that take back the same.
+			if old := v.last(o.UndoSession); old.State != core.SessionClosed {
+				if err := s.deps.Sessions.Close(ctx, old.ID); err != nil {
+					return err
+				}
+			}
+			why = cmp.Or(why, o.Why)
+		case st != core.OwnDone:
 			return fmt.Errorf("%w: it is not delivered; refuse it instead", core.ErrConflict)
 		}
 		what, err := s.delivered(ctx, projectID, v, v.ideas[ideaID].SessionID)
@@ -219,7 +257,7 @@ func (s *Service) Undo(ctx context.Context, projectID, ideaID, why string) (x co
 		if x.ID == "" {
 			return err
 		}
-		o.Gone, o.Why, o.RefusedAt, o.UndoSession = core.OwnUndone, why, s.now(), x.ID
+		o.UndoClosed, o.Why, o.RefusedAt, o.UndoSession = false, why, s.now(), x.ID
 		return nil
 	})
 	return x, err
@@ -254,12 +292,20 @@ func (s *Service) delivered(ctx context.Context, projectID string, v situation, 
 }
 
 // Allow forgets that an idea was refused or undone, so that it may be proposed
-// again.
+// again. One that is still there, because undoing it came to nothing, stays.
 func (s *Service) Allow(ctx context.Context, projectID, ideaID string) error {
+	v, err := s.look(ctx, projectID)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, projectID, func(r *record) error {
 		o, err := find(r, ideaID)
 		if err != nil {
 			return err
+		}
+		if st, _ := s.state(v, *o); st == core.OwnUndoFailed {
+			o.UndoSession, o.UndoClosed, o.Why, o.RefusedAt = "", false, "", time.Time{}
+			return nil
 		}
 		if o.Gone != core.OwnRefused && o.Gone != core.OwnUndone {
 			return fmt.Errorf("%w: it was not refused", core.ErrConflict)

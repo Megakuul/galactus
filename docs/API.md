@@ -227,8 +227,8 @@ finish 401; rate limits 429 with `Retry-After`.
 | PUT | `/projects/{id}/onward/direction` | `{"text": "..."}`, how the project is to be understood -> as GET |
 | POST | `/projects/{id}/onward/look` | a round begins as soon as there is room, also after "finished" -> as GET |
 | POST | `/projects/{id}/onward/ideas/{idea}/refuse` | `{"why"?: "..."}` -> as GET. The idea is dropped, its session stopped, and it is not proposed again |
-| POST | `/projects/{id}/onward/ideas/{idea}/undo` | `{"why"?: "..."}` -> `Session`, which takes back what was delivered for it |
-| POST | `/projects/{id}/onward/ideas/{idea}/allow` | forgets that it was refused or undone -> as GET |
+| POST | `/projects/{id}/onward/ideas/{idea}/undo` | `{"why"?: "..."}` -> `Session`, which takes back what was delivered for it. The idea is `undoing` until that is on the default branch, then `undone`; `undo-failed` when it came to nothing, which allows another try |
+| POST | `/projects/{id}/onward/ideas/{idea}/allow` | forgets that it was refused or undone; one in state `undo-failed` stays in the product and is `done` again -> as GET |
 | POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed; `merged` when its pull request was merged and another idea waits for it). An idea whose sessions have all ended can be started again |
 | PUT | `/ideas/{id}` | `{"text": "...", "files": []}` -> `Idea`. `files` is all it has from now on (`idea:{id}/{name}` keeps one, see "Attached files"); absent leaves them alone. `after` likewise is all it waits for from now on. `user_id` becomes the caller. 409 once it has a session or one is being started |
 | DELETE | `/ideas/{id}` | removes the idea and its files -> `{}`; 409 as above |

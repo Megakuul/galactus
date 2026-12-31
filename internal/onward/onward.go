@@ -40,8 +40,8 @@ const (
 	// follow-up; after this long it has failed.
 	roundPatience = 2 * time.Hour
 	failPatience  = 24 * time.Hour
-	// ideaPatience is how long the session of an idea may stand still before
-	// the next round no longer waits for it.
+	// ideaPatience is how long the session of an idea may stand still without
+	// a question before the idea counts as not delivered.
 	ideaPatience = 6 * time.Hour
 	maxFails     = 3
 	retryAfter   = 6 * time.Hour
@@ -74,6 +74,8 @@ type Deps struct {
 		List(ctx context.Context, projectID string) ([]core.Session, error)
 		Close(ctx context.Context, sessionID string) error
 		Continuing(sessionID string) bool
+		// LastSaid is the last message of a session's agent.
+		LastSaid(ctx context.Context, sessionID string) string
 		StartRound(ctx context.Context, in core.StartSession, history string) (core.Session, error)
 		StartUndo(ctx context.Context, projectID, title, text, why, deliveries string) (core.Session, error)
 	}
@@ -81,6 +83,7 @@ type Deps struct {
 		Get(ctx context.Context, id string) (core.Project, error)
 		CodeStates(ctx context.Context, projectID, before string, limit int) ([]core.CodeState, error)
 		Deliveries(ctx context.Context, projectID string, limit int) ([]core.Delivered, error)
+		Reached(ctx context.Context, projectID string) (shipped, proposed map[string]bool, err error)
 		Merged(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
 		PullClosed(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
 	}
@@ -134,6 +137,8 @@ type own struct {
 	core.OwnIdeaView
 	// Gone is refused, undone or moved once that is settled.
 	Gone core.OwnIdeaState `json:"gone,omitempty"`
+	// UndoClosed: the pull request that would undo it was closed.
+	UndoClosed bool `json:"undo_closed,omitempty"`
 }
 
 func (s *Service) load(ctx context.Context, projectID string) (record, error) {
@@ -156,7 +161,7 @@ func (s *Service) save(ctx context.Context, projectID string, r record) error {
 		r.Rounds = r.Rounds[n:]
 	}
 	for i := 0; len(r.Ideas) > maxIdeas && i < len(r.Ideas); {
-		if g := r.Ideas[i].Gone; g == core.OwnRefused || g == core.OwnUndone {
+		if o := r.Ideas[i]; o.Gone == core.OwnRefused || o.UndoSession != "" {
 			i++ // never forgotten
 			continue
 		}
@@ -199,6 +204,9 @@ type situation struct {
 	sessions map[string]core.Session
 	next     map[string]string // the session that took over from one
 	asking   map[string]bool
+	// shipped and proposed are the sessions that put work onto the default
+	// branch, and that opened a pull request.
+	shipped, proposed map[string]bool
 }
 
 func (s *Service) look(ctx context.Context, projectID string) (situation, error) {
@@ -235,7 +243,20 @@ func (s *Service) look(ctx context.Context, projectID string) (situation, error)
 	for _, q := range questions {
 		v.asking[q.SessionID] = true
 	}
-	return v, nil
+	v.shipped, v.proposed, err = s.deps.Projects.Reached(ctx, projectID)
+	return v, err
+}
+
+// any reports whether one of the sessions of a line is in the set.
+func (v situation) any(set map[string]bool, id string) bool {
+	return slices.ContainsFunc(v.line(id), func(x core.Session) bool { return set[x.ID] })
+}
+
+func (v situation) ids(id string) (out []string) {
+	for _, x := range v.line(id) {
+		out = append(out, x.ID)
+	}
+	return out
 }
 
 // line is the session with this ID and those that took over from it.
@@ -257,11 +278,26 @@ func (v situation) last(id string) core.Session {
 	return core.Session{State: core.SessionClosed}
 }
 
+// stands reports whether nothing more is to be expected of a session by
+// itself: it is closed, or has stood still for so long without a question.
+func (s *Service) stands(v situation, x core.Session, patience time.Duration) bool {
+	switch x.State {
+	case core.SessionClosed:
+		return true
+	case core.SessionIdle, core.SessionFailed, core.SessionPaused:
+		return !v.asking[x.ID] && x.QueuedMessages == 0 && !s.deps.Sessions.Continuing(x.ID) && s.now().Sub(x.UpdatedAt) >= patience
+	}
+	return false
+}
+
 // state says how far one of its ideas is; busy, whether the next round waits
 // for it.
 func (s *Service) state(v situation, o own) (st core.OwnIdeaState, busy bool) {
-	if o.Gone != "" {
+	switch {
+	case o.Gone != "":
 		return o.Gone, false
+	case o.UndoSession != "":
+		return s.undoing(v, o)
 	}
 	i := v.ideas[o.ID]
 	switch v.stages[o.ID] {
@@ -269,20 +305,69 @@ func (s *Service) state(v situation, o own) (st core.OwnIdeaState, busy bool) {
 		if i.Hold {
 			return core.OwnHeld, false
 		}
-		return core.OwnPlanned, true
+		return s.waiting(v, i)
 	case core.IdeaFinished:
 		return core.OwnDone, false
 	case core.IdeaPullRequest:
 		return core.OwnPullRequest, false
 	case core.IdeaWorking:
 		x := v.last(i.SessionID)
-		if v.asking[x.ID] && !x.AtWork() {
+		switch {
+		case v.asking[x.ID] && !x.AtWork():
 			return core.OwnAsking, false
+		case !s.stands(v, x, ideaPatience):
+			return core.OwnWorking, true
+		case v.any(v.shipped, i.SessionID):
+			return core.OwnDone, false
+		case v.any(v.proposed, i.SessionID):
+			return core.OwnPullRequest, false
 		}
-		still := x.State == core.SessionIdle || x.State == core.SessionFailed || x.State == core.SessionPaused
-		return core.OwnWorking, !still || s.now().Sub(x.UpdatedAt) < ideaPatience
 	}
 	return core.OwnStopped, false
+}
+
+// waiting is the state of an idea without a session. It comes to nothing with
+// the one it builds on, and waits for the user where that one does.
+func (s *Service) waiting(v situation, i core.Idea) (core.OwnIdeaState, bool) {
+	busy := true
+	for _, id := range i.After {
+		first, ok := v.ideas[id]
+		if !ok || v.stages[id] == core.IdeaFinished {
+			continue
+		}
+		if !first.Own() {
+			busy = false
+			continue
+		}
+		st, b := s.state(v, own{OwnIdeaView: core.OwnIdeaView{ID: id}})
+		if st == core.OwnStopped {
+			return core.OwnStopped, false
+		}
+		busy = busy && b
+	}
+	return core.OwnPlanned, busy
+}
+
+// undoing is the state of an idea the user wants undone, as long as that is
+// not settled.
+func (s *Service) undoing(v situation, o own) (core.OwnIdeaState, bool) {
+	x := v.last(o.UndoSession)
+	switch {
+	case o.UndoClosed:
+		return core.OwnUndoFailed, false
+	case v.asking[x.ID] && !x.AtWork():
+		return core.OwnUndoing, false
+	case !s.stands(v, x, roundPatience):
+		return core.OwnUndoing, true
+	case v.any(v.shipped, o.UndoSession) || v.any(v.proposed, o.UndoSession):
+		return core.OwnUndoing, false
+	}
+	return core.OwnUndoFailed, false
+}
+
+// unwanted reports whether the user refused an idea or wants it undone.
+func unwanted(st core.OwnIdeaState) bool {
+	return st == core.OwnRefused || st == core.OwnUndone || st == core.OwnUndoing || st == core.OwnUndoFailed
 }
 
 // counts reports whether an idea takes one of the core.MaxOwnIdeas places.
@@ -339,6 +424,10 @@ func (s *Service) catchUp(ctx context.Context, v situation, r *record) bool {
 		if o.Gone != "" {
 			continue
 		}
+		if o.UndoSession != "" {
+			changed = s.settleUndo(ctx, v, o) || changed
+			continue
+		}
 		i, there := v.ideas[o.ID]
 		switch {
 		case !there:
@@ -352,11 +441,8 @@ func (s *Service) catchUp(ctx context.Context, v situation, r *record) bool {
 		if i.SessionID != o.SessionID || i.Text != o.Text {
 			o.SessionID, o.Text, o.Title, changed = i.SessionID, i.Text, i.Title(), true
 		}
-		if v.stages[o.ID] == core.IdeaPullRequest && s.mayAsk("pull:"+o.ID) {
-			var ids []string
-			for _, x := range v.line(o.SessionID) {
-				ids = append(ids, x.ID)
-			}
+		if st, _ := s.state(v, *o); st == core.OwnPullRequest && s.mayAsk("pull:"+o.ID) {
+			ids := v.ids(o.SessionID)
 			if closed, err := s.deps.Projects.PullClosed(ctx, v.project.ID, ids); err != nil {
 				s.deps.Log.Info("onward: asking about a pull request", "idea", o.ID, "err", err)
 			} else if closed {
@@ -369,6 +455,31 @@ func (s *Service) catchUp(ctx context.Context, v situation, r *record) bool {
 		}
 	}
 	return changed
+}
+
+// settleUndo notes that an idea is out of the product, which is so only once
+// that is delivered, or that its pull request was turned down.
+func (s *Service) settleUndo(ctx context.Context, v situation, o *own) bool {
+	if o.UndoClosed || v.last(o.UndoSession).AtWork() {
+		return false
+	}
+	done := v.any(v.shipped, o.UndoSession)
+	if !done && v.any(v.proposed, o.UndoSession) && s.mayAsk("pull:"+o.UndoSession) {
+		ids := v.ids(o.UndoSession)
+		closed, err := s.deps.Projects.PullClosed(ctx, v.project.ID, ids)
+		if err == nil && !closed {
+			done, err = s.deps.Projects.Merged(ctx, v.project.ID, ids)
+		}
+		if err != nil {
+			s.deps.Log.Info("onward: asking about a pull request", "idea", o.ID, "err", err)
+			return false
+		}
+		o.UndoClosed = closed
+	}
+	if done {
+		o.Gone = core.OwnUndone
+	}
+	return done || o.UndoClosed
 }
 
 func (r *record) begin(x core.Session) {
@@ -513,7 +624,7 @@ func (s *Service) Begin(ctx context.Context, projectID string, with core.Picked)
 	x, err = s.deps.Sessions.StartRound(core.WithActor(ctx, r.User), core.StartSession{
 		ProjectID: projectID, Agent: with.Provider, AccountID: with.ID, AccountWhy: with.Why,
 		Title: fmt.Sprintf("Going on by itself, round %d", n),
-	}, s.history(v, r))
+	}, s.history(ctx, v, r))
 	if x.ID == "" {
 		return x, err
 	}
@@ -531,7 +642,7 @@ func (s *Service) Direction(ctx context.Context, projectID string) string {
 }
 
 // history is what a round is told about those before it.
-func (s *Service) history(v situation, r record) string {
+func (s *Service) history(ctx context.Context, v situation, r record) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# What Galactus did on its own in %s\n\nTimes are UTC.\n", v.project.Name)
 	quote := func(t string) string { return "> " + strings.ReplaceAll(strings.TrimSpace(t), "\n", "\n> ") + "\n" }
@@ -552,7 +663,7 @@ func (s *Service) history(v situation, r record) string {
 
 	var gone, others []own
 	for _, o := range slices.Backward(r.Ideas) {
-		if o.State, _ = s.state(v, o); o.State == core.OwnRefused || o.State == core.OwnUndone {
+		if o.State, _ = s.state(v, o); unwanted(o.State) {
 			gone = append(gone, o)
 		} else {
 			others = append(others, o)
@@ -563,7 +674,14 @@ func (s *Service) history(v situation, r record) string {
 		b.WriteString("Nothing.\n")
 	}
 	for _, o := range gone {
-		fmt.Fprintf(&b, "- %s (%s %s)\n", o.Title, o.State, stamp(o.RefusedAt))
+		what := string(o.State)
+		switch o.State {
+		case core.OwnUndoing:
+			what = "is being undone, may still be in the product; asked for"
+		case core.OwnUndoFailed:
+			what = "still in the product, the session that was to undo it delivered nothing; asked for"
+		}
+		fmt.Fprintf(&b, "- %s (%s %s)\n", o.Title, what, stamp(o.RefusedAt))
 		if o.Why != "" {
 			b.WriteString("  The user: " + strings.Join(strings.Fields(o.Why), " ") + "\n")
 		}
@@ -579,6 +697,9 @@ func (s *Service) history(v situation, r record) string {
 			core.OwnDone: "built and delivered", core.OwnStopped: "not delivered: its session stopped", core.OwnMoved: "moved to another project by the user",
 		}[o.State]
 		fmt.Fprintf(&b, "- Round %d: %s: %s\n  Why: %s\n", o.Round, o.Title, state, strings.Join(strings.Fields(o.Reason), " "))
+		if said := s.said(ctx, v, o); said != "" {
+			b.WriteString("  What came of it: " + strings.Join(strings.Fields(said), " ") + "\n")
+		}
 	}
 	b.WriteString("\n# What earlier rounds found, newest first\n")
 	if len(r.Rounds) == 0 {
@@ -665,7 +786,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 			continue
 		}
 		switch {
-		case st == core.OwnRefused || st == core.OwnUndone:
+		case unwanted(st):
 			return none, fmt.Errorf("%w: the user did not want “%s”. Leave it", core.ErrConflict, o.Title)
 		case counts(st) || st == core.OwnHeld || st == core.OwnDone:
 			return none, fmt.Errorf("%w: “%s” is there already (%s)", core.ErrConflict, o.Title, st)

@@ -2,8 +2,10 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -53,6 +55,24 @@ func (m *Manager) StartUndo(ctx context.Context, projectID, title, text, why, de
 	}
 	return m.start(ctx, core.StartSession{ProjectID: projectID, Title: "Undo: " + title, Own: core.OwnUndo,
 		Prompt: fmt.Sprintf(undoPrompt, quoted(text), deliveries, why)}, startAs{})
+}
+
+// LastSaid is the last message the agent of a session wrote itself, "" if none.
+func (m *Manager) LastSaid(ctx context.Context, sessionID string) string {
+	evs, err := m.deps.Store.EventsOfKinds(ctx, sessionID, core.EventAssistant)
+	if err != nil {
+		return ""
+	}
+	for _, e := range slices.Backward(evs) {
+		var d struct {
+			Text   string `json:"text"`
+			Parent string `json:"parent_tool_use_id"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil && d.Parent == "" && strings.TrimSpace(d.Text) != "" {
+			return strings.TrimSpace(d.Text)
+		}
+	}
+	return ""
 }
 
 const undoPrompt = undoOpening + `

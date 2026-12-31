@@ -2130,7 +2130,7 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 ## Going on by itself (D197)
 
 - `internal/onward`: when a round is due, finished, looks again, is stuck; refused, undone and removed ideas;
-  a correction of the user outlives the next round. `internal/autoidea` `TestOwnWork`: ideas of users before own
+  a correction of the user outlives the next round. An undo that comes to nothing, a pull request for it that is closed or merged; ideas whose sessions stop without a delivery take no place. `internal/autoidea` `TestOwnWork`: ideas of users before own
   ones, own ones before rounds, nothing while it is switched off.
 - `internal/e2e` `TestGoesOnByItself`: the whole stack with a fake agent. Off at first; a round starts, hands in an idea
   with the real CLI, the idea is built and told its reason; refused, it is in the history of the

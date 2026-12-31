@@ -28,13 +28,14 @@ export function onwardState(o, now = Date.now()) {
 export const OWN_STATE = {
   planned: ['Planned', 'muted'], held: ['Kept for later', 'muted'], working: ['Being built', 'ok'], asking: ['Asks you', 'warning'],
   'pull-request': ['Pull request opened', 'warning'], done: ['Delivered', 'ok'], stopped: ['Not delivered', 'muted'], moved: ['Moved', 'muted'],
-  refused: ['Not wanted', 'muted'], undone: ['Undone', 'muted'],
+  refused: ['Not wanted', 'muted'], undoing: ['Being undone', 'ok'], 'undo-failed': ['Not undone', 'warning'], undone: ['Undone', 'muted'],
 };
 
 /** The ideas in the groups they are shown in. */
 export function ownGroups(ideas) {
   const of = (...states) => ideas.filter((i) => states.includes(i.state));
   return [
+    { id: 'undo', title: 'To be undone', ideas: of('undoing', 'undo-failed') },
     { id: 'now', title: 'Planned and being built', ideas: of('working', 'asking', 'pull-request', 'planned', 'held') },
     { id: 'done', title: 'Done', ideas: of('done') },
     { id: 'gone', title: 'Not wanted, not proposed again', ideas: of('refused', 'undone') },
@@ -42,11 +43,20 @@ export function ownGroups(ideas) {
   ].filter((g) => g.ideas.length);
 }
 
-/** What the user can do about an idea: 'refuse', 'undo', 'allow' or ''. */
-export function ownAction(state) {
-  if (['planned', 'held', 'working', 'asking', 'pull-request', 'stopped'].includes(state)) return 'refuse';
-  if (state === 'done') return 'undo';
-  return state === 'refused' || state === 'undone' ? 'allow' : '';
+/** What the user can do about an idea: 'refuse', 'undo', 'allow', 'keep'. */
+export function ownActions(state) {
+  if (['planned', 'held', 'working', 'asking', 'pull-request', 'stopped'].includes(state)) return ['refuse'];
+  if (state === 'done') return ['undo'];
+  if (state === 'undo-failed') return ['keep', 'undo'];
+  return state === 'refused' || state === 'undone' ? ['allow'] : [];
+}
+
+/** What became of an idea that came to nothing, or whose undoing did. */
+export function ownOutcome(i) {
+  if (i.state === 'undoing') return 'It is in the product until its session has delivered that.';
+  const said = i.said ? ` ${i.session_id || i.undo_session ? 'Its session: ' : ''}${i.said}` : '';
+  if (i.state === 'undo-failed') return `It is still in the product: nothing was delivered that undoes it.${said}`;
+  return i.state === 'stopped' ? said.trim() : '';
 }
 
 /** An idea's text without its title. */
@@ -59,7 +69,7 @@ export function ownBody(idea) {
 /** One line for all of it: "3 delivered, 1 planned, 2 rounds". */
 export function onwardSummary(o) {
   const n = (s) => o.ideas.filter((i) => s.includes(i.state)).length;
-  const parts = [[n(['done']), 'delivered'], [n(['working', 'asking', 'pull-request']), 'being built'], [n(['planned']), 'planned'], [n(['refused', 'undone']), 'not wanted']]
+  const parts = [[n(['done']), 'delivered'], [n(['working', 'asking', 'pull-request']), 'being built'], [n(['planned']), 'planned'], [n(['undoing', 'undo-failed']), 'to be undone'], [n(['refused', 'undone']), 'not wanted']]
     .filter(([k]) => k).map(([k, what]) => `${k} ${what}`);
   if (o.rounds.length) parts.push(plural(o.rounds.length, 'round'));
   return parts.join(', ');

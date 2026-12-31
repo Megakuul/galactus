@@ -612,7 +612,8 @@ press **Look again**, correct its text, or something changed in the project.
 
 Its ideas and sessions are marked **Galactus's own** in the lists. On the tab,
 **Not wanted** drops a plan, and **Undo** starts a session that takes back just that
-change. Either is remembered and not proposed again, unless you press **Allow
+change; the tab says "Undone" once that is delivered, and offers another try when it came to
+nothing. Either is remembered and not proposed again, unless you press **Allow
 again**. If you edit one of its ideas, it is yours.
 
 It starts only while ideas start by themselves on this server (**Ideas** > **Set up**).

@@ -5,7 +5,7 @@ import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can, mayManage, mayUse } from '../core/me.js';
-import { onwardState, onwardSummary, ownAction, ownBody, ownGroups, OWN_STATE } from '../lib/onward.js';
+import { onwardState, onwardSummary, ownActions, ownBody, ownGroups, ownOutcome, OWN_STATE } from '../lib/onward.js';
 import { autoText } from '../lib/auto-ideas.js';
 import { markdown } from '../ui/content.js';
 import { button, busy, confirm, empty, errorBox, field, note, pill, setting, sheet, skeleton, timeEl, toast, toastError, toggle } from '../ui/kit.js';
@@ -58,6 +58,7 @@ export function onwardPanel(panel, project, s) {
       return askWhy({ title: `Do without “${i.title}”?`, message: `It is not built and not proposed again.${at}`, label: 'Not wanted' });
     }],
     undo: (i) => ['Undo', 'history', () => askWhy({ title: `Undo “${i.title}”?`, message: 'A session takes this one change back and leaves everything else as it is. It is not proposed again.', label: 'Undo it' })],
+    keep: () => ['Keep it', 'check', async () => ({})],
     allow: () => ['Allow again', 'refresh', async () => ({})],
   };
 
@@ -66,19 +67,19 @@ export function onwardPanel(panel, project, s) {
     const start = i.state === 'planned' ? autoText((data.autoIdeas.value?.ideas || []).find((a) => a.idea_id === i.id)) : '';
     const foot = h('div', { class: 'idea-row-actions' });
     const session = i.undo_session || i.session_id;
-    if (session) foot.append(button(i.undo_session ? 'Session that undoes it' : 'Open session', { size: 'sm', kind: 'ghost', href: `/sessions/${session}` }));
-    const what = work ? ownAction(i.state) : '';
-    if (what) {
+    if (session) foot.append(button(i.undo_session ? 'Session that is to undo it' : 'Open session', { size: 'sm', kind: 'ghost', href: `/sessions/${session}` }));
+    for (const what of work ? ownActions(i.state) : []) {
       const [text, ic, ask] = actions[what](i);
       const b = button(text, { size: 'sm', kind: 'ghost', icon: ic });
-      b.addEventListener('click', async () => { const why = await ask(); if (why) run(b, () => api.onward[what](id, i.id, why.why)); });
+      b.addEventListener('click', async () => { const why = await ask(); if (why) run(b, () => api.onward[what === 'keep' ? 'allow' : what](id, i.id, why.why)); });
       foot.append(b);
     }
-    const body = ownBody(i);
+    const body = ownBody(i), outcome = ownOutcome(i);
     return h('div', { class: 'idea-row' },
       h('div', { class: 'grow' },
         h('div', { class: 'own-title' }, h('b', null, i.title), pill(label, tone, { dot: false })),
         h('div', { class: 'small' }, 'Because: ', i.reason),
+        outcome ? h('div', { class: 'small own-found' }, outcome) : null,
         i.why ? h('div', { class: 'small muted' }, 'You: ', i.why) : null,
         body ? h('details', { class: 'small own-more' }, h('summary', null, 'What exactly'), h('div', { class: 'idea-row-text' }, body)) : null,
         h('div', { class: 'xs faint' }, `Round ${i.round} · `, timeEl(i.at), start ? ` · ${start}` : null)),

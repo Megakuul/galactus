@@ -56,7 +56,11 @@ const (
 	OwnStopped     OwnIdeaState = "stopped" // ended without a delivery
 	OwnMoved       OwnIdeaState = "moved"   // the user moved it to another project
 	OwnRefused     OwnIdeaState = "refused"
-	OwnUndone      OwnIdeaState = "undone"
+	// Undoing: a session takes it back, or its pull request waits for the user.
+	// UndoFailed: that session ended without a delivery, so it is still there.
+	OwnUndoing    OwnIdeaState = "undoing"
+	OwnUndoFailed OwnIdeaState = "undo-failed"
+	OwnUndone     OwnIdeaState = "undone"
 )
 
 // OwnIdeaView is one idea Galactus had, and what became of it.
@@ -72,6 +76,8 @@ type OwnIdeaView struct {
 	// Why the user refused it or had it undone, if they said so, and when.
 	Why       string    `json:"why,omitempty"`
 	RefusedAt time.Time `json:"refused_at,omitzero"`
+	// Said is why nothing was delivered, mostly in the words of the session.
+	Said string `json:"said,omitempty"`
 	// UndoSession takes it back.
 	UndoSession string `json:"undo_session,omitempty"`
 }
