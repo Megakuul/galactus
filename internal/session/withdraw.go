@@ -33,27 +33,30 @@ const withdrawnAnswer = withdrawnMark + ", not answered by the user: pictures ar
 var (
 	service3DRe = regexp.MustCompile(`(?i)\b(tripo(3d)?|make3d|edit3d|(paid|external) (image-to-)?3d service)\b`)
 	// A model that came from the service is no question of using it.
-	made3DRe = regexp.MustCompile(`(?i)\b(be )?((made|built|generated|created|came|comes|come|is|are|model|models|file|files|glb) (with|by|from|in|of|von|aus) tripo(3d)?|tripo(3d)?('s)?[ -](\w+ )?(models?|modelle?|files?|glb|mesh(es)?|tank|output|exports?|version|original|textures?))\b`)
-	use3DRe  = regexp.MustCompile(`(?i)\b(use|make|build|create|generate|order|with|or|via|log ?in|logged in|credits?|pay|paid|costs?|quota|limit|accounts?|subscription|instead|wait|mit|oder|nutzen|verwenden|anmelden|guthaben|konto|kontingent|abo|warten)\b`)
-	models3D = regexp.MustCompile(`(?i)\b3d[ -]?(models?|service|modelle?)\b`)
-	budgetRe = regexp.MustCompile(`(?i)(\b(monthly|month's) (limit|credits?|budget)|\bcredits? (limit|are|is)|\b(limit|credits?|budget|kontingent|monatslimit|guthaben)\b[^.?!]{0,60}\b(reached|used up|exhausted|spent|erreicht|aufgebraucht)\b)`)
+	made3DRe  = regexp.MustCompile(`(?i)\b((be )?(made|built|generated|created|model|models|file|files|glb) (with|in) tripo(3d)?|(from|by|of|von|aus) tripo(3d)?|tripo(3d)?('s)?[ -](\w+ )?(models?|modelle?|files?|glb|mesh(es)?|tank|output|exports?|version|original|textures?))\b`)
+	costs3DRe = regexp.MustCompile(`(?i)\b(credits?|log ?in|logged in|subscription|quota|anmelden|guthaben|kontingent)\b`)
+	use3DRe   = regexp.MustCompile(`(?i)\b(use|make|build|create|generate|order|with|or|via|log ?in|logged in|credits?|pay|paid|costs?|quota|limit|accounts?|subscription|instead|wait|mit|oder|nutzen|verwenden|anmelden|guthaben|konto|kontingent|abo|warten)\b`)
+	models3D  = regexp.MustCompile(`(?i)\b3d[ -]?(models?|service|modelle?)\b`)
+	budgetRe  = regexp.MustCompile(`(?i)(\b(monthly|month's) (limit|credits?|budget)|\bcredits? (limit|are|is)|\b(limit|credits?|budget|kontingent|monatslimit|guthaben)\b[^.?!]{0,60}\b(reached|used up|exhausted|spent|erreicht|aufgebraucht)\b)`)
 
 	perRe = regexp.MustCompile(`(?i)\b(per|in (a|each|the|every)|pro|je) (scenes?|levels?|games?|maps?|rooms?|szene|spiel)\b`)
 
 	// Images of disks and containers are no pictures.
-	diskImageRe = regexp.MustCompile(`(?i)\b(docker|podman|container|oci|vm|disk|iso|cloud|system|base|registry)[ -]?(images?|image (limit|quota))\b`)
-	pictureRe   = regexp.MustCompile(`(?i)\b(pictures?|images?|bild(er|kontingent|quota)?|bilderkontingent)\b`)
-	makerRe     = regexp.MustCompile(`(?i)\b(nano ?banana|galactus imagine)\b`)
-	agyRe       = regexp.MustCompile(`(?i)\bantigravity\b`)
-	providerRe  = regexp.MustCompile(`(?i)\b(google|gemini|codex|chatgpt|openai)('s)?[ -](\w+ )?(accounts?|konto|konten|quota|kontingent|plan)\b`)
-	quotaRe     = regexp.MustCompile(`(?i)(\b(quota|accounts?|konto|konten|credits?|plan|limit|models?|modell)\b|kontingent)`)
-	makingRe    = regexp.MustCompile(`(?i)\b(make|making|generate|draw|create|get|use|erzeugen|erstellen|machen|nutzen|verwenden)\b`)
-	shortRe     = regexp.MustCompile(`(?i)(\b(used up|exhausted|r[au]n out|out of (quota|credits)|no more|no (\w+ )?(quota|credits)|(cannot|can't|can not|can no longer) (be )?(make|made|generate)|refus\w+|declines?|unavailable|aufgebraucht|verbraucht|erreicht|keine? (\w+ )?(bilder|kontingent|guthaben))\b|erschöpft|\b(quota|limit|credits)\b[^.?!]{0,60}\b(reached|left|empty|gone|until|over)\b)`)
-	limitRe     = regexp.MustCompile(`(?i)(\b(quota|limits?|credits?)\b|kontingent)`)
-	wayOutRe    = regexp.MustCompile(`(?i)\b(wait|another|other|different|second|switch|without|instead|continue|go on|carry on|proceed|resume|later|tomorrow|warten|warte|ander(e|es|en|em|er)|wechseln|ohne|weiter\w*|später|morgen)\b`)
-	selfRe      = regexp.MustCompile(`(?i)\b(i|we|ich|wir|this session)\b`)
-	// Accounts, limits and pictures of the thing that is being built.
-	productRe = regexp.MustCompile(`(?i)\b(users?|customers?|visitors?|members?|players?|apps?|websites?|pages?|shops?|sign ?ups?|upload(s|ed|ing)?|nutzer|kunden|besucher|hochladen|seite)\b`)
+	diskImageRe    = regexp.MustCompile(`(?i)\b(docker|podman|container|oci|vm|disk|iso|cloud|system|base|registry)[ -]?(images?|image (limit|quota))\b`)
+	pictureRe      = regexp.MustCompile(`(?i)\b(pictures?|images?|bild(er|kontingent|quota)?|bilderkontingent)\b`)
+	makerRe        = regexp.MustCompile(`(?i)\b(nano ?banana|galactus imagine)\b`)
+	agyRe          = regexp.MustCompile(`(?i)\bantigravity\b`)
+	providerRe     = regexp.MustCompile(`(?i)\b(google|gemini|codex|chatgpt|openai)('s)?[ -](\w+ )?(accounts?|konto|konten|quota|kontingent|plan)\b`)
+	quotaRe        = regexp.MustCompile(`(?i)(\b(quota|accounts?|konto|konten|credits?|plan|limit|models?|modell)\b|kontingent)`)
+	makingRe       = regexp.MustCompile(`(?i)\b(make|making|generate|draw|create|get|use|erzeugen|erstellen|machen|nutzen|verwenden)\b`)
+	shortRe        = regexp.MustCompile(`(?i)(\b(used up|exhausted|r[au]n out|out of (quota|credits|pictures|images)|no more|no (\w+ )?(quota|credits)|no (\w+ )?accounts? (can|is able)|(cannot|can't|can not|can no longer|could not|couldn't) (be )?(make|made|generated?)|refus\w+|declines?|unavailable|aufgebraucht|verbraucht|keine? (\w+ )?(bilder|kontingent|guthaben))\b|erschöpft|\b(quota|limit|credits|kontingent)\b[^.?!]{0,60}\b(reached|hit|left|empty|gone|until|over|erreicht)\b|\b(reached|hit)\b[^.?!]{0,30}\blimit\b)`)
+	limitRe        = regexp.MustCompile(`(?i)(\b(quota|credits)\b|kontingent)`)
+	wayOutRe       = regexp.MustCompile(`(?i)\b(wait|another|other|different|second|switch|without|instead|continue|go on|carry on|proceed|resume|later|tomorrow|warten|warte|ander(e|es|en|em|er)|wechseln|ohne|weiter\w*|später|morgen)\b`)
+	accountMakesRe = regexp.MustCompile(`(?i)\b(accounts?|konto|konten)\b[^.?!]{0,30}\b(make|generate|draw|erzeugen|machen)\b`)
+	selfRe         = regexp.MustCompile(`(?i)\b(i|we|ich|wir|this session)\b`)
+	// Quotas, sizes and pictures of the thing that is being built. That it has a
+	// page or an app says nothing: its pictures are what agents ran out of quota for.
+	productRe = regexp.MustCompile(`(?i)(\b(users?|customers?|visitors?|members?|nutzer|kunden|besucher|sign ?ups?|upload(s|ed|ing)?|hochladen)\b|\b(app|website|site|page|game|shop|gallery|seite)('s)? (show|shows|make|makes|use|uses|display|displays|offer|offers|do|behave|quota|limit)\b|\brate limit|\blimit to\b|\bsize\b|\b\d+ ?([kmg]i?b|px|pixels?|/ ?min)\b)`)
 )
 
 // obsolete reports whether a question asks how to go on without quota for
@@ -69,7 +72,7 @@ func obsolete(q core.Question) bool {
 	}
 	text := strings.Join(append([]string{q.Text}, append(slices.Clone(q.Options), q.OptionNotes...)...), "\n")
 	rest := made3DRe.ReplaceAllStringFunc(text, func(s string) string {
-		if strings.HasPrefix(strings.ToLower(s), "be ") { // "Should it be made with Tripo?"
+		if strings.HasPrefix(strings.ToLower(s), "be ") || costs3DRe.MatchString(text) { // "Should it be made with Tripo?"
 			return s
 		}
 		return ""
@@ -83,7 +86,7 @@ func obsolete(q core.Question) bool {
 		return short || makingRe.MatchString(text) && selfRe.MatchString(text) || quotaRe.MatchString(text) && !product
 	}
 	return picture && !product &&
-		(short && quotaRe.MatchString(text) || (short || limitRe.MatchString(text)) && wayOutRe.MatchString(text) || providerRe.MatchString(text) && makingRe.MatchString(text))
+		(short && quotaRe.MatchString(text) || (short || limitRe.MatchString(text)) && wayOutRe.MatchString(text) || providerRe.MatchString(text) && makingRe.MatchString(text) || accountMakesRe.MatchString(text))
 }
 
 // withdrawObsolete runs before anything else can answer or wait for a question.

@@ -30,7 +30,8 @@ taken back.
   nodes survive as textures, a loose part and a material without a texture are named.
 - `internal/session` with a fake agent (`TestWithdrawObsolete`): open questions about picture quotas, accounts
   for pictures and the login at Tripo are answered with "Withdrawn by Galactus", once, and
-  the sessions go on; other questions stay. An Antigravity session gets no turn of its own for it
+  the sessions go on; other questions stay. What agents asked in their own words is told by its wording
+  (about 50 examples in `TestObsoleteQuestions`), so one asked in an unusual way may stay open. An Antigravity session gets no turn of its own for it
   (D167); a stand-in looks after it.
 - `internal/settings`: the stored login and an older key are deleted at a start.
 - The console against the demo server in headless Chromium: Settings > Integrations without the
