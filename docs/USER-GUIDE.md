@@ -592,6 +592,33 @@ only built, the table says how to try it. Pressing the button again
 while such a session is not finished opens that one; close it to start over. For
 a large project this uses a lot of allowance.
 
+### Letting it go on by itself
+
+**On its own** on a project's page has the switch **Go on your own**. Galactus
+then develops the project further without you writing requirements, in rounds:
+
+1. It works out what you want, what the project should become and what is out of
+   scope, and writes that down on the tab. **Correct it** when it is wrong; your
+   correction counts from then on.
+2. It uses the product as you would and names what holds it back most.
+3. It writes up to three ideas of its own, improvements and new things, each with
+   its reason. They need no approval. Only what is controversial becomes a question
+   to you, and it goes on meanwhile.
+4. The ideas are built one by one like yours, but after yours, and only while the
+   accounts and machines have room. Then the next round looks at the result.
+
+"This is finished" is a possible result, with the reason. It then rests until you
+press **Look again**, correct its text, or something changed in the project.
+
+Its ideas and sessions are marked **Galactus's own** in the lists. On the tab,
+**Not wanted** drops a plan, and **Undo** starts a session that takes back just that
+change; the tab says "Undone" once that is delivered, and offers another try when it came to
+nothing. Either is remembered and not proposed again, unless you press **Allow
+again**. If you edit one of its ideas, it is yours.
+
+It starts only while ideas start by themselves on this server (**Ideas** > **Set up**).
+Switching it off stops the round and the plans; what is being built is finished.
+
 ### Side questions
 
 The speech-bubble button in a session's header (key **b**) opens a small

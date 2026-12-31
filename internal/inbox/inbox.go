@@ -382,6 +382,9 @@ func (b *Inbox) EditIdea(ctx context.Context, ideaID, userID, text string, files
 	if err != nil {
 		return core.Idea{}, err
 	}
+	if idea.Own() && idea.Text != text {
+		idea.Source, idea.Reason = "web", "" // the user's words from now on
+	}
 	idea.Text, idea.Files, idea.UserID = text, files, userID
 	if err := b.store.PutIdea(ctx, idea); err != nil {
 		return core.Idea{}, fmt.Errorf("store idea: %w", err)

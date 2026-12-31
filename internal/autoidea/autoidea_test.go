@@ -890,3 +890,79 @@ func TestIdeasThatWaitForOthers(t *testing.T) {
 		t.Fatalf("started %+v", w.starts)
 	}
 }
+
+// fakeOwn is "Go on your own" with rounds due in the projects of due.
+type fakeOwn struct {
+	on    map[string]string
+	due   []core.OwnDue
+	begun []string
+}
+
+func (o *fakeOwn) Look(context.Context) (map[string]string, []core.OwnDue, error) {
+	return o.on, o.due, nil
+}
+func (o *fakeOwn) Begin(_ context.Context, project string, _ core.Picked) (core.Session, error) {
+	o.begun = append(o.begun, project)
+	o.due = nil
+	return core.Session{ID: "round-" + project}, nil
+}
+func (o *fakeOwn) Direction(context.Context, string) string { return "A tank game" }
+
+// What Galactus thinks of itself comes after everything the user wants, waits
+// for the round it comes from, and stands still while it is switched off.
+func TestOwnWork(t *testing.T) {
+	w, s, _ := setup(t)
+	own := &fakeOwn{on: map[string]string{"p1": "u"}, due: []core.OwnDue{{ProjectID: "p1", UserID: "u"}}}
+	s.deps.Own = own
+	state := func(id string) (core.AutoIdeaState, string) {
+		t.Helper()
+		st, err := s.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, i := range append(st.Ideas, st.Rounds...) {
+			if i.IdeaID == id {
+				return i.State, i.Reason
+			}
+		}
+		t.Fatalf("%q is not in %+v", id, st)
+		return "", ""
+	}
+	want := func(id string, st core.AutoIdeaState, reason string) {
+		t.Helper()
+		if got, why := state(id); got != st || !strings.Contains(why, reason) {
+			t.Errorf("%q: %s (%s), want %s (%s)", id, got, why, st, reason)
+		}
+	}
+	ago := t0.Add(-24 * time.Hour)
+	mine := core.Idea{ID: "own", ProjectID: "p1", UserID: "u", Text: "Smoke grenades", Reason: "nowhere to hide", Source: core.IdeaSourceOwn, CreatedAt: ago}
+	users := core.Idea{ID: "users", ProjectID: "p1", UserID: "u", Text: "New tanks", Priority: core.PriorityLow, CreatedAt: t0.Add(-time.Minute)}
+	w.ideas = []core.Idea{users, mine}
+
+	want("users", core.AutoIdeaResting, "") // it starts before long
+	want("own", core.AutoIdeaQueued, "your own ideas go first")
+	want("", core.AutoIdeaQueued, "your own ideas go first") // the round
+
+	w.ideas = []core.Idea{mine}
+	want("own", core.AutoIdeaNext, "")
+	w.sessions = []core.Session{{ID: "r", ProjectID: "p1", Own: core.OwnRound, State: core.SessionRunning, CreatedAt: ago}}
+	want("own", core.AutoIdeaQueued, "still deciding")
+	w.sessions = nil
+	own.on = nil
+	want("own", core.AutoIdeaBlocked, "switched off")
+
+	own.on = map[string]string{"p1": "u"}
+	if err := s.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.starts) != 1 || w.starts[0].Own != core.OwnIdea || !strings.Contains(w.starts[0].Prompt, "nowhere to hide") || !strings.Contains(w.starts[0].Prompt, "> A tank game") {
+		t.Fatalf("started: %+v", w.starts)
+	}
+	w.sessions = nil
+	if err := s.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(own.begun) != 1 {
+		t.Errorf("rounds begun: %v", own.begun)
+	}
+}

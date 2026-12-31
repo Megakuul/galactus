@@ -143,7 +143,8 @@ type server struct {
 	questions  map[string]*core.Question
 	askTool    map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
 	ideas      map[string]*core.Idea
-	ideaEdits  map[string]bool // being changed: do not start by themselves
+	onward     map[string]*core.Onward // by project
+	ideaEdits  map[string]bool         // being changed: do not start by themselves
 	accounts   map[string]*core.Account
 	nodes      map[string]*core.Node
 	nodeBase   map[string]float64 // resting CPU percent the load simulation returns to
@@ -219,6 +220,7 @@ func newServer(opt options) *server {
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
+		onward:      map[string]*core.Onward{},
 		ideaEdits:   map[string]bool{},
 		reports:     map[string]*core.GuardReport{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,

@@ -87,7 +87,12 @@ func (m *Manager) stillAt(ctx context.Context, sessions []core.Session, kind fun
 
 // notAsked: Galactus wrote the message, so nobody asked for anything in it.
 func notAsked(text string) bool {
-	return strings.HasPrefix(text, resyncOpening) || strings.HasPrefix(text, memoryOpening)
+	for _, opening := range []string{resyncOpening, memoryOpening, roundOpening, undoOpening} {
+		if strings.HasPrefix(text, opening) {
+			return true
+		}
+	}
+	return false
 }
 
 const resyncPrompt = resyncOpening + `
@@ -155,7 +160,12 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 	fmt.Fprintf(&b, "# What was asked for in %s\n\nCollected by Galactus on %s; times are UTC. Quoted lines (>) are the words of users, or of an agent where it says so. Files they attached are not here.\n", oneLine(p.Name, 200), stamp(time.Now()))
 
 	b.WriteString("\n# Ideas\n")
+	var own []core.Idea
 	for _, i := range ideas {
+		if i.Own() || i.Reason != "" {
+			own = append(own, i)
+			continue
+		}
 		if !mayPass(i.UserID) {
 			left++
 			continue
@@ -174,8 +184,14 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 			fmt.Fprintf(&b, "Attached: %s\n", oneLine(f.Name, 200))
 		}
 	}
-	if len(ideas) == 0 {
+	if len(ideas) == len(own) {
 		b.WriteString("\nNone.\n")
+	}
+	if len(own) > 0 {
+		b.WriteString("\n# Ideas Galactus had itself\n\nNobody asked for these, so they are no requirements. Galactus sees to them.\n\n")
+		for _, i := range own {
+			fmt.Fprintf(&b, "- %s, %s: %s\n", i.ID, stamp(i.CreatedAt), oneLine(i.Text, 200))
+		}
 	}
 
 	b.WriteString("\n# Sessions, oldest first\n")
@@ -271,6 +287,11 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 		if !mayPass(d.By) {
 			left++
 			continue
+		}
+		if slices.ContainsFunc(ideas, func(i core.Idea) bool {
+			return i.SessionID == s.ID && (i.Own() || i.Reason != "") && strings.HasPrefix(strings.TrimSpace(d.Text), strings.TrimSpace(i.Text))
+		}) {
+			continue // Galactus's own words
 		}
 		text := quoted(d.Text)
 		for _, i := range ideas {

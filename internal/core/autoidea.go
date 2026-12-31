@@ -73,6 +73,9 @@ type AutoIdeaStatus struct {
 	// priority, then oldest first; empty while the
 	// automatic start is off.
 	Ideas []AutoIdea `json:"ideas"`
+	// Rounds likewise are the rounds of "Go on your own" that are to begin,
+	// without an IdeaID.
+	Rounds []AutoIdea `json:"rounds"`
 }
 
 // AutoIdeas starts sessions for ideas in the background while accounts have

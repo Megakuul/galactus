@@ -9,6 +9,7 @@ import (
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/onward"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 // keep in memory.
 var projectNamespaces = []string{
 	nsDeleting,
-	"project", "session", "chat", "session-users", "shares",
+	"project", "session", "chat", onward.Namespace, "session-users", "shares",
 	"preview.previews", "preview.reserved",
 	"discord.project_channel", "discord.archived", "discord.session_thread", "discord.thread_session",
 	"discord.question", "discord.message_question", "discord.session_seq", "discord.deployment",

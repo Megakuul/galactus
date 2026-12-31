@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### 3D models with Blender, pictures by Codex only (D197): what was run
+### 3D models with Blender, pictures by Codex only (D198): what was run
 
 - Real, 2026-12-31: an agent that knew nothing but `galactus blender --help` built a main battle
   tank with it on `linus.laptop.nix`, judging the renders after every round: @@TANK@@
@@ -1198,7 +1198,7 @@ intact. Not looked into further.
 
 ### Which Google account makes pictures (D149): what was run
 
-Removed on 2026-12-31 (D197).
+Removed on 2026-12-31 (D198).
 
 - Real, 2026-12-25, agy 1.6.2 on the installation's two Google accounts, through
   delegates: `agy usage --json` of both (now fixtures) and the status line's
@@ -1828,7 +1828,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 
 ### 3D models from an image-to-3D service (D154, D158): what was run
 
-Removed on 2026-12-31 (D197).
+Removed on 2026-12-31 (D198).
 
 - Real, 2026-12-25: Tripo's OAuth server registers a client with an ordinary https
   address to come back to, and refuses the device flow; its MCP server answers a
@@ -1874,7 +1874,7 @@ Removed on 2026-12-31 (D197).
 
 ### Working on 3D models with Tripo (D181, D183): what was run
 
-Removed on 2026-12-31 (D197).
+Removed on 2026-12-31 (D198).
 
 Real, 2026-12-26, with the owner's account, from two photos in the public domain, 255 credits by
 the list. Judged from renders in Blender, and loaded in three.js in headless Chromium.
@@ -2077,7 +2077,7 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 
 ## Pictures by Codex, and Antigravity's own settings (D169)
 
-Pictures by Antigravity are gone since 2026-12-31 (D197); Codex is the only maker.
+Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only maker.
 
 - `TestRealPicture` on 2026-12-26: a real Codex session (0.179.0, `gpt-6-luna`, ChatGPT Plus)
   in bubblewrap was given a red circle and made the same picture with a blue one, in 36
@@ -2156,3 +2156,21 @@ Pictures by Antigravity are gone since 2026-12-31 (D197); Codex is the only make
   of the rules; every command they name exists.
 - **Not tried:** a real model following the rules, a real check that uses recorded runs, the
   90 days.
+
+## Going on by itself (D197)
+
+- `internal/onward`: when a round is due, finished, looks again, is stuck; refused, undone and removed ideas;
+  a correction of the user outlives the next round. An undo that comes to nothing, a pull request for it that is closed or merged; ideas whose sessions stop without a delivery take no place. `internal/autoidea` `TestOwnWork`: ideas of users before own
+  ones, own ones before rounds, nothing while it is switched off.
+- `internal/e2e` `TestGoesOnByItself`: the whole stack with a fake agent. Off at first; a round starts, hands in an idea
+  with the real CLI, the idea is built and told its reason; refused, it is in the history of the
+  next round; that one says "finished". Sessions of users may not hand in a round.
+- The tab in headless Chromium against the demo server, 1300 and 400 wide.
+- `TestOnwardWithTheModel`, the real Claude Code on 2026-12-31: two projects from `internal/e2e/testdata/onward`,
+  19 minutes. A clumsy terminal game: the first round measured the start (1.4 to 10.5 s), found that a wrong key
+  crashes it and that gold has no use, and wrote three ideas. One was built, checked and delivered in 6 minutes;
+  the test refused the other two. The second round played the result with simulated careless and careful players and wrote
+  three new ideas (fair levels, a mole that hunts, an end screen with the best result), none of them a refused one. The
+  other project, a complete tool whose README wants nothing more: "finished", with the reason, no ideas. The control plane
+  was that of the test, with a stand-in for GitHub and made-up usage of the account.
+- **Not tried:** a real project, a round that uses a program with a window, an undo by a real model, Codex.

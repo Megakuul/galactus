@@ -371,6 +371,18 @@ export const projects = {
   resync: (id) => setting(`/projects/${e(id)}/resync`),
 };
 
+/** "Go on your own" of a project; every call resolves to where it stands (core.Onward with auto_start and waits). */
+const own = (id, idea, what) => (why = '') => post(`/projects/${e(id)}/onward/ideas/${e(idea)}/${what}`, what === 'allow' ? undefined : { why });
+export const onward = {
+  get: (id, o) => get(`/projects/${e(id)}/onward`, o),
+  set: (id, enabled) => put(`/projects/${e(id)}/onward`, { enabled }),
+  direction: (id, textBody) => put(`/projects/${e(id)}/onward/direction`, { text: textBody }),
+  look: (id) => post(`/projects/${e(id)}/onward/look`),
+  refuse: (id, idea, why) => own(id, idea, 'refuse')(why),
+  undo: (id, idea, why) => own(id, idea, 'undo')(why),
+  allow: (id, idea) => own(id, idea, 'allow')(),
+};
+
 /** An audience profile with the instructions agents are given for it: {profile, instructions}. */
 export const audiences = {
   get: (id, o) => get(`/audiences/${e(id)}`, o),

@@ -235,6 +235,7 @@ func (s *server) seed() {
 	} {
 		s.ideas[i.ID] = i
 	}
+	s.seedOnward()
 	// Shipped, and its session is still open: a fixed idea.
 	s.deliveries = append(s.deliveries, core.Delivered{ProjectID: "pathtracer", SessionID: "showcase-agy", Mode: core.DeliveryPush,
 		Commit: "5e1f0c7a92b4d6e83f10a7c95b2d4e6f8091a3b5", Branch: "main", Title: "Fix NaN pixels in the wide BVH", DeliveredAt: ago(2 * h)})

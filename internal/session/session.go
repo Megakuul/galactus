@@ -688,7 +688,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 			return core.Session{}, err
 		}
 	}
-	if !as.resync && !as.memory {
+	// ours: Galactus wrote the message and its files.
+	ours := as.resync || as.memory || in.Own != ""
+	if !ours {
 		if err := m.screenFiles(ctx, project.ID, in.Files); err != nil {
 			return core.Session{}, err
 		}
@@ -776,6 +778,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		UpdatedAt:  now,
 		Model:      model,
 		Effort:     strings.TrimSpace(in.Effort),
+		Own:        in.Own,
+	}
+	if from != nil && !delegate {
+		s.Own = from.session().Own
 	}
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
@@ -842,7 +848,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: as.resync || as.memory, own: as.resync || as.memory}
+	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours, own: ours}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)

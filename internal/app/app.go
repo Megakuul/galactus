@@ -42,6 +42,7 @@ import (
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
 	"github.com/megakuul/galactus/internal/nodes"
+	"github.com/megakuul/galactus/internal/onward"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
 	"github.com/megakuul/galactus/internal/proto"
@@ -85,6 +86,7 @@ type App struct {
 	API         *api.Server
 	Discord     *discord.Bot
 	AutoIdeas   *autoidea.Service
+	Onward      *onward.Service
 	Attachments *attach.Store
 	Host        *hoststat.Monitor
 	Disk        *disk.Guard
@@ -393,7 +395,13 @@ func (a *App) build() error {
 	}
 
 	// Before the API, which shows and configures it.
+	a.Onward = onward.New(onward.Deps{
+		Store: a.Store, Ideas: a.Inbox, Sessions: a.Sessions, Projects: a.Projects, Log: log,
+		Wake: func() { a.AutoIdeas.Wake() },
+	})
+	a.AgentAPI.SetRounds(a.Onward)
 	a.AutoIdeas = autoidea.New(autoidea.Deps{
+		Own:      a.Onward,
 		Store:    a.Store,
 		Ideas:    a.Inbox,
 		Projects: a.Projects,
@@ -478,6 +486,7 @@ func (a *App) build() error {
 		Deliver:              a.Projects.Deliver,
 		Deliveries:           a.Projects.Deliveries,
 		AutoIdeas:            a.AutoIdeas,
+		Onward:               a.Onward,
 		Backups:              a.Backups,
 		Disk:                 a.Disk,
 		DiskRoom:             a.DiskRoom,

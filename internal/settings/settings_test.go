@@ -243,7 +243,7 @@ func TestConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-// What was stored for the image-to-3D service that Galactus used until D197 goes at a start.
+// What was stored for the image-to-3D service that Galactus used until D198 goes at a start.
 func TestOldModel3DLogin(t *testing.T) {
 	s, cfg := newStore(t)
 	for _, name := range oldFiles {

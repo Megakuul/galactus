@@ -14,6 +14,9 @@
 // go first in whose project none works yet: they cannot get in each other's
 // way. A session that joins others in its project is told about them.
 //
+// Ideas Galactus had itself ("Go on your own", internal/onward) and the rounds
+// that look for them follow the same rules, after everything of the user's.
+//
 // A session whose work a restart of galactusd cut off is continued by the
 // session manager and keeps its place meanwhile.
 package autoidea
@@ -58,6 +61,32 @@ The text above is an idea the user wrote down earlier. Galactus started this ses
 - Otherwise build it, try what you built, with the tests your instructions ask for and no more, and deliver it with ` + "`galactus ship`" + ` (it pushes to the default branch or opens a pull request, as the project is set up).
 - Decisions that are the user's go to ` + "`galactus ask --no-wait`" + `; carry on with what does not depend on them. If the idea is too vague to build anything useful, ask what is meant and stop instead of guessing.`
 
+// OwnNote follows the text of an idea Galactus had itself.
+func OwnNote(reason, direction string) string {
+	var b strings.Builder
+	b.WriteString("\n\n---\nGalactus had the idea above itself: the user switched on \"Go on your own\" for this project, so that it is developed further without them writing requirements. Nobody asked for it in these words, and the user is not watching.\nWhy: " + strings.TrimSpace(reason) + "\n")
+	if direction = strings.TrimSpace(direction); direction != "" {
+		b.WriteString("\nHow Galactus understands the project, corrected by the user where they saw fit:\n> " + strings.ReplaceAll(direction, "\n", "\n> ") + "\n")
+	}
+	b.WriteString(`
+- First check that it is not done already, that it still makes sense in the project as it is now, and that the user has not turned it down. If not, say so and stop.
+- Otherwise build it, then look at the result as the user would (play it, click through it, measure it), with the tests your instructions ask for and no more. If the product is not better with it, deliver nothing: say what you saw and stop.
+- Deliver it with ` + "`galactus ship`" + ` as one change: only what belongs to this idea, with commit messages that say clearly what it does, so that the user can have it undone by itself.
+- Where it would change the direction of the project, or remove or rework something the user asked for, ask one short question with ` + "`galactus ask --no-wait`" + ` and carry on with what does not depend on it. Do not ask for approval of the rest.
+- In the documents never write it down as something the user asked for.`)
+	return b.String()
+}
+
+// Own (internal/onward) says what Galactus does on its own.
+type Own interface {
+	// Look returns who switched it on, by project, and the rounds that are
+	// to begin.
+	Look(ctx context.Context) (on map[string]string, due []core.OwnDue, err error)
+	// Begin starts a round.
+	Begin(ctx context.Context, projectID string, with core.Picked) (core.Session, error)
+	Direction(ctx context.Context, projectID string) string
+}
+
 // Deps are the collaborators. Everything but Files and Log is required.
 type Deps struct {
 	Store interface {
@@ -96,6 +125,8 @@ type Deps struct {
 		List(ctx context.Context) ([]core.Node, error)
 	}
 	Access core.Access
+	// Own: nil for none.
+	Own Own
 	// Models is the model a session gets when none is named, per provider.
 	Models map[string]string
 	// MayDrive says whether agents may be started for the user at all; the
@@ -184,11 +215,16 @@ func (s *Service) Configure(ctx context.Context, set core.AutoIdeaSettings) erro
 	if err := s.deps.Store.KVPut(ctx, kvNamespace, kvSettings, b); err != nil {
 		return err
 	}
+	s.Wake()
+	return nil
+}
+
+// Wake has it look at once.
+func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 // Run looks for work until ctx ends.
@@ -255,8 +291,13 @@ func (s *Service) Status(ctx context.Context) (core.AutoIdeaStatus, error) {
 	if err != nil {
 		return core.AutoIdeaStatus{}, err
 	}
-	out := core.AutoIdeaStatus{Settings: set, Working: p.working, Ideas: []core.AutoIdea{}}
+	out := core.AutoIdeaStatus{Settings: set, Working: p.working, Ideas: []core.AutoIdea{}, Rounds: []core.AutoIdea{}}
 	for _, it := range p.items {
+		if it.round {
+			it.IdeaID = ""
+			out.Rounds = append(out.Rounds, it.AutoIdea)
+			continue
+		}
 		out.Ideas = append(out.Ideas, it.AutoIdea)
 	}
 	return out, nil
@@ -264,6 +305,7 @@ func (s *Service) Status(ctx context.Context) (core.AutoIdeaStatus, error) {
 
 type item struct {
 	core.AutoIdea
+	round   bool // of Own; its idea has only a made up ID, the project and the user
 	idea    core.Idea
 	account core.Picked // for AutoIdeaNext
 	// beside are the sessions that work in the project right now.
@@ -273,6 +315,38 @@ type item struct {
 type plan struct {
 	working int
 	items   []item // none while switched off
+}
+
+// class orders what is planned before anything else: what the user wants, what
+// Galactus thought of, and looking for more of that.
+func class(i core.Idea, round bool, wanted map[string]bool) int {
+	switch {
+	case round:
+		return 2
+	case i.Own() && !wanted[i.ID] && i.Priority != core.PriorityHigh:
+		return 1
+	}
+	return 0
+}
+
+// wanted are the ideas an idea of the user waits for.
+func wanted(ideas []core.Idea, ahead map[string][]core.IdeaAhead) map[string]bool {
+	out := map[string]bool{}
+	var mark func(id string)
+	mark = func(id string) {
+		for _, a := range ahead[id] {
+			if !out[a.Idea.ID] {
+				out[a.Idea.ID] = true
+				mark(a.Idea.ID)
+			}
+		}
+	}
+	for _, i := range ideas {
+		if !i.Own() && !i.Hold {
+			mark(i.ID)
+		}
+	}
+	return out
 }
 
 // plan says for every idea without a session what keeps it from starting.
@@ -293,6 +367,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			auto[i.SessionID] = true
 		}
 	}
+	deciding := map[string]bool{} // a round is at work in the project
 	inProject := map[string]int{} // of those that count as p.working
 	beside := map[string][]core.Session{}
 	onAccount := map[string]int{} // whoever started them: the user's own work needs its share as well
@@ -302,7 +377,10 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		}
 		beside[x.ProjectID] = append(beside[x.ProjectID], x)
 		onAccount[x.AccountID]++ // the user's own work needs its share as well
-		if auto[x.ID] {
+		if x.Own == core.OwnRound && (x.State != core.SessionIdle || x.QueuedMessages > 0) {
+			deciding[x.ProjectID] = true
+		}
+		if auto[x.ID] || x.Own == core.OwnRound {
 			p.working++
 			inProject[x.ProjectID]++
 		}
@@ -355,9 +433,28 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	joins := func(i core.Idea) int { return min(inProject[i.ProjectID], 1) }
 	ideas = slices.Clone(ideas)
 	slices.Reverse(ideas) // the list is newest first
+	on, rounds := map[string]string{}, map[string]bool{}
+	if s.deps.Own != nil {
+		var due []core.OwnDue
+		if on, due, err = s.deps.Own.Look(ctx); err != nil {
+			// The user's ideas do not wait for this.
+			s.deps.Log.Warn("autoidea: what Galactus does on its own", "err", err)
+			on, due = map[string]string{}, nil
+		}
+		for _, d := range due {
+			id := "round:" + d.ProjectID
+			rounds[id] = true
+			ideas = append(ideas, core.Idea{ID: id, ProjectID: d.ProjectID, UserID: d.UserID})
+		}
+	}
+	need := wanted(ideas, ahead)
+	classOf := func(i core.Idea) int { return class(i, rounds[i.ID], need) }
 	slices.SortStableFunc(ideas, func(a, b core.Idea) int {
-		return cmp.Or(rank[b.ID]-rank[a.ID], joins(a)-joins(b))
+		return cmp.Or(classOf(a)-classOf(b), rank[b.ID]-rank[a.ID], joins(a)-joins(b))
 	})
+	// The user's ideas that will start before long: in a project, and anywhere
+	// for want of room.
+	soon, crowded := map[string]bool{}, false
 	for _, i := range ideas {
 		s.mu.Lock()
 		done, fail := s.started[i.ID], s.failures[i.ID]
@@ -365,7 +462,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		if i.SessionID != "" || done {
 			continue
 		}
-		it := item{idea: i, AutoIdea: core.AutoIdea{IdeaID: i.ID, ProjectID: i.ProjectID}}
+		it := item{idea: i, round: rounds[i.ID], AutoIdea: core.AutoIdea{IdeaID: i.ID, ProjectID: i.ProjectID}}
 		mark := func(st core.AutoIdeaState, reason string, at time.Time) { it.State, it.Reason, it.At = st, reason, at }
 		project, known := byID[i.ProjectID]
 		rested := i.CreatedAt.Add(time.Duration(set.WaitMinutes) * time.Minute)
@@ -376,6 +473,8 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			mark(core.AutoIdeaUnsorted, "it needs a project first", time.Time{})
 		case !known || project.Archived:
 			mark(core.AutoIdeaBlocked, "its project is archived", time.Time{})
+		case i.Own() && on[i.ProjectID] == "":
+			mark(core.AutoIdeaBlocked, "“Go on your own” is switched off for its project", time.Time{})
 		case s.deps.Ideas.IdeaInEdit(i.ID):
 			mark(core.AutoIdeaEditing, "", time.Time{})
 		case len(ahead[i.ID]) > 0:
@@ -408,6 +507,14 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				mark(core.AutoIdeaCapacity, "the server's disk is nearly full", time.Time{})
 				break
 			}
+			if i.Own() && deciding[i.ProjectID] {
+				mark(core.AutoIdeaQueued, "the round it comes from is still deciding", time.Time{})
+				break
+			}
+			if classOf(i) > 0 && (soon[i.ProjectID] || crowded) {
+				mark(core.AutoIdeaQueued, "your own ideas go first", time.Time{})
+				break
+			}
 			alone := func(core.Account) int { return 0 }
 			shared := func(a core.Account) int { return onAccount[a.ID] }
 			choose := func(others func(core.Account) int) (core.Picked, bool, time.Time, string) {
@@ -424,12 +531,15 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			}
 			switch {
 			case working >= limit:
+				crowded = true
 				mark(core.AutoIdeaQueued, "", time.Time{})
 			case inProject[i.ProjectID] >= perProject:
 				mark(core.AutoIdeaQueued, fmt.Sprintf("%d are being worked on in its project", perProject), time.Time{})
 			case !ok:
+				crowded = true
 				mark(core.AutoIdeaQueued, "the "+usageprobe.Names(agents)+" allowance to spare is needed for those", time.Time{})
 			case full != "":
+				crowded = true
 				mark(core.AutoIdeaQueued, full, time.Time{})
 			default:
 				working++
@@ -442,6 +552,9 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				it.account, it.beside = acc, beside[i.ProjectID]
 				mark(core.AutoIdeaNext, "", time.Time{})
 			}
+		}
+		if it.State == core.AutoIdeaResting || it.State == core.AutoIdeaQueued {
+			soon[i.ProjectID] = soon[i.ProjectID] || classOf(i) == 0
 		}
 		p.items = append(p.items, it)
 	}
@@ -563,6 +676,24 @@ func (s *Service) refresh(ctx context.Context, a core.Account) bool {
 }
 
 func (s *Service) start(ctx context.Context, it item) error {
+	if it.round {
+		// A shutdown must not leave a round behind that nobody knows.
+		x, err := s.deps.Own.Begin(context.WithoutCancel(ctx), it.ProjectID, it.account)
+		switch {
+		case x.ID != "":
+			s.mu.Lock()
+			delete(s.failures, it.idea.ID)
+			s.mu.Unlock()
+			s.deps.Log.Info("autoidea: started a round", "session", x.ID, "project", it.ProjectID, "account", x.AccountID)
+			return err
+		case errors.Is(err, core.ErrConflict) || ctx.Err() != nil:
+			return nil // switched off meanwhile
+		case err != nil:
+			s.failed(it.idea.ID, err)
+			s.deps.Log.Warn("autoidea: a round could not be started", "project", it.ProjectID, "err", err)
+		}
+		return nil
+	}
 	idea, release, err := s.deps.Ideas.ClaimIdea(ctx, it.idea.ID)
 	if errors.Is(err, core.ErrConflict) || errors.Is(err, core.ErrNotFound) {
 		return nil // somebody else was faster
@@ -578,9 +709,10 @@ func (s *Service) start(ctx context.Context, it item) error {
 		return err
 	}
 
-	text := idea.Text + Note + besideNote(it.beside)
+	text, own := s.message(ctx, idea)
+	text += besideNote(it.beside)
 	files := s.deps.Files != nil && s.deps.Files.IdeaHasFiles(ctx, idea.ID)
-	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.account.Provider, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text, IdeaID: idea.ID, IdeaAuto: true}
+	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.account.Provider, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text, IdeaID: idea.ID, IdeaAuto: true, Own: own}
 	if files {
 		in.Prompt = "" // files need a session to go to; the text follows them
 	}
@@ -611,6 +743,14 @@ func (s *Service) start(ctx context.Context, it item) error {
 	}
 	s.deps.Log.Info("autoidea: started an idea", "idea", idea.ID, "session", x.ID, "project", idea.ProjectID, "account", x.AccountID)
 	return errors.Join(err, aerr)
+}
+
+// message is what the session of an idea is told.
+func (s *Service) message(ctx context.Context, i core.Idea) (string, core.OwnWork) {
+	if i.Own() && s.deps.Own != nil {
+		return i.Text + OwnNote(i.Reason, s.deps.Own.Direction(ctx, i.ProjectID)), core.OwnIdea
+	}
+	return i.Text + Note, ""
 }
 
 // deliverMaxAge bounds deliver: the events of an old session may be gone.
@@ -649,7 +789,8 @@ func (s *Service) deliver(ctx context.Context) error {
 			continue
 		}
 		as := core.WithActor(ctx, i.UserID)
-		if err := s.deps.Sessions.Send(as, x.ID, s.deps.Files.AddIdeaFiles(as, x.ID, i.ID, i.Text+Note)); err != nil {
+		text, _ := s.message(ctx, i)
+		if err := s.deps.Sessions.Send(as, x.ID, s.deps.Files.AddIdeaFiles(as, x.ID, i.ID, text)); err != nil {
 			s.deps.Log.Warn("autoidea: an idea could not be delivered to its session", "idea", i.ID, "session", x.ID, "err", err)
 		}
 	}

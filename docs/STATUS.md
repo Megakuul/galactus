@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-29. Keep this file short: what was tried
+What is true now; last updated 2026-12-31. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -33,6 +33,10 @@ and why something is as it is to `DECISIONS.md`.
 - **One session can be cleaned or packed, disks are evened out while nobody works, and the system disk grows**
   (D194, D195). Tested with stand-ins and in a virtual machine, never on the real server.
 
+- **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
+  build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two
+  small test projects, not yet in a real one.
+
 - **Finished sessions close by themselves** 10 minutes after their check says that everything
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
   stand-ins and the demo server; not yet seen on the real server.
@@ -62,7 +66,7 @@ and why something is as it is to `DECISIONS.md`.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a large model the user made.
-- **Agents build 3D models with Blender** (`galactus blender`, D197) on a Linux machine with
+- **Agents build 3D models with Blender** (`galactus blender`, D198) on a Linux machine with
   Nix; there is nothing to install. Tried on 2026-12-31 with a tank (`VERIFIED.md`). On macOS and
   Windows machines alone there is no Blender: agents build in code then. Pictures are made by
   Codex only, and only where they help; not yet seen on this installation.

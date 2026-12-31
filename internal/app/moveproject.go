@@ -77,6 +77,7 @@ type exported struct {
 type exportedIdea struct {
 	Text      string         `json:"text"`
 	Source    string         `json:"source"`
+	Reason    string         `json:"reason,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`
 	Hold      bool           `json:"hold,omitempty"`
 	Priority  core.Priority  `json:"priority,omitempty"`
@@ -180,7 +181,7 @@ func (a *App) gather(ctx context.Context, id string, infra bool) (exported, []co
 		return fail(err)
 	}
 	for _, i := range ideas {
-		e := exportedIdea{Text: i.Text, Source: i.Source, CreatedAt: i.CreatedAt, Hold: i.Hold, Priority: i.Priority, Started: strings.TrimPrefix(i.SessionID, importedSession), Done: i.Done != ""}
+		e := exportedIdea{Text: i.Text, Source: i.Source, Reason: i.Reason, CreatedAt: i.CreatedAt, Hold: i.Hold, Priority: i.Priority, Started: strings.TrimPrefix(i.SessionID, importedSession), Done: i.Done != ""}
 		if i.SessionID != "" && !e.Done {
 			line := []string{i.SessionID}
 			for k := 0; k < len(line); k++ {
@@ -561,7 +562,12 @@ func (a *App) importItems(ctx context.Context, project, dir string, m exported) 
 		ids[k] = core.NewID()
 	}
 	for k, e := range m.Ideas {
-		i := core.Idea{ID: ids[k], ProjectID: project, Text: e.Text, Source: cmp.Or(e.Source, "web"), CreatedAt: e.CreatedAt, Hold: true, Priority: e.Priority, UserID: core.Actor(ctx)}
+		if e.Source == core.IdeaSourceOwn {
+			// The file may say anything: this is judged like what a user
+			// writes. The reason still tells that nobody asked for it.
+			e.Source = "web"
+		}
+		i := core.Idea{ID: ids[k], ProjectID: project, Text: e.Text, Reason: e.Reason, Source: cmp.Or(e.Source, "web"), CreatedAt: e.CreatedAt, Hold: true, Priority: e.Priority, UserID: core.Actor(ctx)}
 		if e.Started != "" || e.Done {
 			// It does not start by itself a second time.
 			i.SessionID = importedSession + e.Started

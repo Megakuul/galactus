@@ -1,0 +1,841 @@
+// Package onward is "Go on your own" (decision D197): Galactus develops a
+// project further by itself, in rounds, without anybody writing requirements.
+//
+// A round is a session that understands the project, uses it, finds what holds
+// it back and hands in ideas of its own, or says that nothing more is needed
+// (internal/session/round.go has its task). This package decides when a round
+// is due and keeps what is known of all of them: how the project is
+// understood, which ideas came of it, and what the user refused or had undone.
+//
+// It starts nothing: internal/autoidea begins the rounds and the ideas, by the
+// rules for all ideas and after those of the user.
+package onward
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+const (
+	// Namespace holds one record per project, under its ID.
+	Namespace = "onward"
+
+	maxRounds    = 30
+	maxIdeas     = 300
+	maxDirection = 6000 // characters
+	maxText      = 4000
+	maxShort     = 1500
+
+	// An idle session of a round without a result is told to go on by the
+	// follow-up; after this long it has failed.
+	roundPatience = 2 * time.Hour
+	failPatience  = 24 * time.Hour
+	// ideaPatience is how long the session of an idea may stand still without
+	// a question before the idea counts as not delivered.
+	ideaPatience = 6 * time.Hour
+	maxFails     = 3
+	retryAfter   = 6 * time.Hour
+	// emptyWait: a round that had no idea and did not call the project
+	// finished waits for the user; the next one looks again after this.
+	emptyWait = 24 * time.Hour
+	// settled is how old "finished" is at least before a change of the
+	// project has it looked at again.
+	settled = 6 * time.Hour
+	// askEvery bounds how often GitHub and the repository are asked.
+	askEvery = 10 * time.Minute
+)
+
+type Deps struct {
+	Store interface {
+		KVGet(ctx context.Context, ns, key string) ([]byte, error)
+		KVPut(ctx context.Context, ns, key string, value []byte) error
+		KVList(ctx context.Context, ns string) (map[string][]byte, error)
+	}
+	Ideas interface {
+		AddIdea(ctx context.Context, i core.Idea) (core.Idea, error)
+		Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error)
+		RemoveIdea(ctx context.Context, ideaID string) error
+		FinishIdea(ctx context.Context, ideaID string, done bool) error
+		// Stages says how far the ideas of a project are, by ID.
+		Stages(ctx context.Context, projectID string) (map[string]core.IdeaStage, error)
+		Open(ctx context.Context, projectID string) ([]core.Question, error)
+	}
+	Sessions interface {
+		List(ctx context.Context, projectID string) ([]core.Session, error)
+		Close(ctx context.Context, sessionID string) error
+		Continuing(sessionID string) bool
+		// LastSaid is the last message of a session's agent.
+		LastSaid(ctx context.Context, sessionID string) string
+		StartRound(ctx context.Context, in core.StartSession, history string) (core.Session, error)
+		StartUndo(ctx context.Context, projectID, title, text, why, deliveries string) (core.Session, error)
+	}
+	Projects interface {
+		Get(ctx context.Context, id string) (core.Project, error)
+		CodeStates(ctx context.Context, projectID, before string, limit int) ([]core.CodeState, error)
+		Deliveries(ctx context.Context, projectID string, limit int) ([]core.Delivered, error)
+		Reached(ctx context.Context, projectID string) (shipped, proposed map[string]bool, err error)
+		Merged(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
+		PullClosed(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
+	}
+	// Wake has the automatic start look at once.
+	Wake func()
+	Log  *slog.Logger
+}
+
+type Service struct {
+	deps Deps
+	now  func() time.Time
+	// mu guards the records from being read, changed and written at once.
+	mu sync.Mutex
+	// asked is when GitHub or a repository was last asked, by what about.
+	asked map[string]time.Time
+}
+
+func New(deps Deps) *Service {
+	if deps.Log == nil {
+		deps.Log = slog.Default()
+	}
+	return &Service{deps: deps, now: time.Now, asked: map[string]time.Time{}}
+}
+
+// record is what is kept of a project.
+type record struct {
+	On        bool                 `json:"on"`
+	User      string               `json:"user,omitempty"`
+	Direction core.OnwardDirection `json:"direction,omitzero"`
+	// Corrected is what the user made of the direction, which later rounds
+	// may add to but not lose.
+	Corrected string  `json:"corrected,omitempty"`
+	Rounds    []round `json:"rounds,omitempty"` // oldest first
+	Ideas     []own   `json:"ideas,omitempty"`  // oldest first
+	// Finished is why nothing more is needed, Commit what the default branch
+	// was then. Look: the user wants it looked at again all the same.
+	Finished   string    `json:"finished,omitempty"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	Commit     string    `json:"commit,omitempty"`
+	Look       bool      `json:"look,omitempty"`
+	Fails      int       `json:"fails,omitempty"`
+	Next       time.Time `json:"next,omitzero"` // no round before
+}
+
+type round struct {
+	core.RoundView
+	Ideas int `json:"ideas"`
+}
+
+type own struct {
+	core.OwnIdeaView
+	// Gone is refused, undone or moved once that is settled.
+	Gone core.OwnIdeaState `json:"gone,omitempty"`
+	// UndoClosed: the pull request that would undo it was closed.
+	UndoClosed bool `json:"undo_closed,omitempty"`
+}
+
+func (s *Service) load(ctx context.Context, projectID string) (record, error) {
+	var r record
+	b, err := s.deps.Store.KVGet(ctx, Namespace, projectID)
+	if errors.Is(err, core.ErrNotFound) {
+		return r, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &r)
+	}
+	if err != nil {
+		return r, fmt.Errorf("onward: the record of project %s: %w", projectID, err)
+	}
+	return r, nil
+}
+
+func (s *Service) save(ctx context.Context, projectID string, r record) error {
+	if n := len(r.Rounds) - maxRounds; n > 0 {
+		r.Rounds = r.Rounds[n:]
+	}
+	for i := 0; len(r.Ideas) > maxIdeas && i < len(r.Ideas); {
+		if o := r.Ideas[i]; o.Gone == core.OwnRefused || o.UndoSession != "" {
+			i++ // never forgotten
+			continue
+		}
+		r.Ideas = slices.Delete(r.Ideas, i, i+1)
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.deps.Store.KVPut(ctx, Namespace, projectID, b)
+}
+
+// change reads, changes and stores the record of a project.
+func (s *Service) change(ctx context.Context, projectID string, f func(*record) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.load(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if err := f(&r); err != nil {
+		return err
+	}
+	return s.save(ctx, projectID, r)
+}
+
+func (s *Service) wake() {
+	if s.deps.Wake != nil {
+		s.deps.Wake()
+	}
+}
+
+// --------------------------------------------------------------- situation
+
+// situation is what there is besides the record.
+type situation struct {
+	project  core.Project
+	ideas    map[string]core.Idea
+	stages   map[string]core.IdeaStage
+	sessions map[string]core.Session
+	next     map[string]string // the session that took over from one
+	asking   map[string]bool
+	// shipped and proposed are the sessions that put work onto the default
+	// branch, and that opened a pull request.
+	shipped, proposed map[string]bool
+}
+
+func (s *Service) look(ctx context.Context, projectID string) (situation, error) {
+	v := situation{ideas: map[string]core.Idea{}, sessions: map[string]core.Session{}, next: map[string]string{}, asking: map[string]bool{}}
+	var err error
+	if v.project, err = s.deps.Projects.Get(ctx, projectID); err != nil {
+		return v, err
+	}
+	// Of all projects: the user may have moved one.
+	ideas, err := s.deps.Ideas.Ideas(ctx, "", false)
+	if err != nil {
+		return v, err
+	}
+	for _, i := range ideas {
+		v.ideas[i.ID] = i
+	}
+	if v.stages, err = s.deps.Ideas.Stages(ctx, projectID); err != nil {
+		return v, err
+	}
+	sessions, err := s.deps.Sessions.List(ctx, projectID)
+	if err != nil {
+		return v, err
+	}
+	for _, x := range sessions {
+		v.sessions[x.ID] = x
+		if x.HandoffFrom != "" {
+			v.next[x.HandoffFrom] = x.ID
+		}
+	}
+	questions, err := s.deps.Ideas.Open(ctx, projectID)
+	if err != nil {
+		return v, err
+	}
+	for _, q := range questions {
+		v.asking[q.SessionID] = true
+	}
+	v.shipped, v.proposed, err = s.deps.Projects.Reached(ctx, projectID)
+	return v, err
+}
+
+// any reports whether one of the sessions of a line is in the set.
+func (v situation) any(set map[string]bool, id string) bool {
+	return slices.ContainsFunc(v.line(id), func(x core.Session) bool { return set[x.ID] })
+}
+
+func (v situation) ids(id string) (out []string) {
+	for _, x := range v.line(id) {
+		out = append(out, x.ID)
+	}
+	return out
+}
+
+// line is the session with this ID and those that took over from it.
+func (v situation) line(id string) (out []core.Session) {
+	for id != "" && len(out) < 100 {
+		if x, ok := v.sessions[id]; ok {
+			out = append(out, x)
+		}
+		id = v.next[id]
+	}
+	return out
+}
+
+// last is the one that is at it now; its zero value is closed.
+func (v situation) last(id string) core.Session {
+	if l := v.line(id); len(l) > 0 {
+		return l[len(l)-1]
+	}
+	return core.Session{State: core.SessionClosed}
+}
+
+// stands reports whether nothing more is to be expected of a session by
+// itself: it is closed, or has stood still for so long without a question.
+func (s *Service) stands(v situation, x core.Session, patience time.Duration) bool {
+	switch x.State {
+	case core.SessionClosed:
+		return true
+	case core.SessionIdle, core.SessionFailed, core.SessionPaused:
+		return !v.asking[x.ID] && x.QueuedMessages == 0 && !s.deps.Sessions.Continuing(x.ID) && s.now().Sub(x.UpdatedAt) >= patience
+	}
+	return false
+}
+
+// state says how far one of its ideas is; busy, whether the next round waits
+// for it.
+func (s *Service) state(v situation, o own) (st core.OwnIdeaState, busy bool) {
+	switch {
+	case o.Gone != "":
+		return o.Gone, false
+	case o.UndoSession != "":
+		return s.undoing(v, o)
+	}
+	i := v.ideas[o.ID]
+	switch v.stages[o.ID] {
+	case core.IdeaNotStarted:
+		if i.Hold {
+			return core.OwnHeld, false
+		}
+		return s.waiting(v, i)
+	case core.IdeaFinished:
+		return core.OwnDone, false
+	case core.IdeaPullRequest:
+		return core.OwnPullRequest, false
+	case core.IdeaWorking:
+		x := v.last(i.SessionID)
+		switch {
+		case v.asking[x.ID] && !x.AtWork():
+			return core.OwnAsking, false
+		case !s.stands(v, x, ideaPatience):
+			return core.OwnWorking, true
+		case v.any(v.shipped, i.SessionID):
+			return core.OwnDone, false
+		case v.any(v.proposed, i.SessionID):
+			return core.OwnPullRequest, false
+		}
+	}
+	return core.OwnStopped, false
+}
+
+// waiting is the state of an idea without a session. It comes to nothing with
+// the one it builds on, and waits for the user where that one does.
+func (s *Service) waiting(v situation, i core.Idea) (core.OwnIdeaState, bool) {
+	busy := true
+	for _, id := range i.After {
+		first, ok := v.ideas[id]
+		if !ok || v.stages[id] == core.IdeaFinished {
+			continue
+		}
+		if !first.Own() {
+			busy = false
+			continue
+		}
+		st, b := s.state(v, own{OwnIdeaView: core.OwnIdeaView{ID: id}})
+		if st == core.OwnStopped {
+			return core.OwnStopped, false
+		}
+		busy = busy && b
+	}
+	return core.OwnPlanned, busy
+}
+
+// undoing is the state of an idea the user wants undone, as long as that is
+// not settled.
+func (s *Service) undoing(v situation, o own) (core.OwnIdeaState, bool) {
+	x := v.last(o.UndoSession)
+	switch {
+	case o.UndoClosed:
+		return core.OwnUndoFailed, false
+	case v.asking[x.ID] && !x.AtWork():
+		return core.OwnUndoing, false
+	case !s.stands(v, x, roundPatience):
+		return core.OwnUndoing, true
+	case v.any(v.shipped, o.UndoSession) || v.any(v.proposed, o.UndoSession):
+		return core.OwnUndoing, false
+	}
+	return core.OwnUndoFailed, false
+}
+
+// unwanted reports whether the user refused an idea or wants it undone.
+func unwanted(st core.OwnIdeaState) bool {
+	return st == core.OwnRefused || st == core.OwnUndone || st == core.OwnUndoing || st == core.OwnUndoFailed
+}
+
+// counts reports whether an idea takes one of the core.MaxOwnIdeas places.
+func counts(st core.OwnIdeaState) bool {
+	return st == core.OwnPlanned || st == core.OwnWorking || st == core.OwnAsking || st == core.OwnPullRequest
+}
+
+// catchUp brings the record up to what happened since: rounds that ended, and
+// ideas the user removed, moved or changed. It reports whether it changed.
+func (s *Service) catchUp(ctx context.Context, v situation, r *record) bool {
+	changed, now := false, s.now()
+	// One that was started when galactusd went down is not in the record.
+	for _, x := range v.sessions {
+		if x.Own == core.OwnRound && x.HandoffFrom == "" && x.State != core.SessionClosed &&
+			!slices.ContainsFunc(r.Rounds, func(k round) bool { return k.SessionID == x.ID }) {
+			r.begin(x)
+			changed = true
+		}
+	}
+	for k := range r.Rounds {
+		o := &r.Rounds[k]
+		if !o.Ended.IsZero() {
+			continue
+		}
+		x := v.last(o.SessionID)
+		has := o.Found != "" || o.Finished != ""
+		still := now.Sub(x.UpdatedAt)
+		over := x.State == core.SessionClosed ||
+			x.State == core.SessionIdle && x.QueuedMessages == 0 && !s.deps.Sessions.Continuing(x.ID) && (has || still > roundPatience) ||
+			x.State == core.SessionFailed && (has || still > failPatience) ||
+			x.State == core.SessionPaused && has
+		if !over {
+			continue
+		}
+		changed = true
+		o.Ended = now
+		switch {
+		case o.Finished != "":
+			r.Finished, r.FinishedAt, r.Fails, r.Next = o.Finished, now, 0, time.Time{}
+			r.Commit = s.tip(ctx, v.project.ID)
+		case has || o.Ideas > 0:
+			r.Fails, r.Next = 0, time.Time{}
+			if o.Ideas == 0 {
+				r.Next = now.Add(emptyWait)
+			}
+		default:
+			o.Failed = true
+			r.Fails++
+			r.Next = now.Add(retryAfter << min(r.Fails-1, 4))
+		}
+	}
+	for k := range r.Ideas {
+		o := &r.Ideas[k]
+		if o.Gone != "" {
+			continue
+		}
+		if o.UndoSession != "" {
+			changed = s.settleUndo(ctx, v, o) || changed
+			continue
+		}
+		i, there := v.ideas[o.ID]
+		switch {
+		case !there:
+			// Only somebody who does not want it removes one that waits.
+			o.Gone, o.RefusedAt, changed = core.OwnRefused, now, true
+			continue
+		case i.ProjectID != v.project.ID:
+			o.Gone, changed = core.OwnMoved, true
+			continue
+		}
+		if i.SessionID != o.SessionID || i.Text != o.Text {
+			o.SessionID, o.Text, o.Title, changed = i.SessionID, i.Text, i.Title(), true
+		}
+		if st, _ := s.state(v, *o); st == core.OwnPullRequest && s.mayAsk("pull:"+o.ID) {
+			ids := v.ids(o.SessionID)
+			if closed, err := s.deps.Projects.PullClosed(ctx, v.project.ID, ids); err != nil {
+				s.deps.Log.Info("onward: asking about a pull request", "idea", o.ID, "err", err)
+			} else if closed {
+				o.Gone, o.RefusedAt, o.Why, changed = core.OwnRefused, now, "Its pull request was closed.", true
+			} else if merged, err := s.deps.Projects.Merged(ctx, v.project.ID, ids); err == nil && merged {
+				if err := s.deps.Ideas.FinishIdea(ctx, o.ID, true); err == nil {
+					v.stages[o.ID] = core.IdeaFinished
+				}
+			}
+		}
+	}
+	return changed
+}
+
+// settleUndo notes that an idea is out of the product, which is so only once
+// that is delivered, or that its pull request was turned down.
+func (s *Service) settleUndo(ctx context.Context, v situation, o *own) bool {
+	if o.UndoClosed || v.last(o.UndoSession).AtWork() {
+		return false
+	}
+	done := v.any(v.shipped, o.UndoSession)
+	if !done && v.any(v.proposed, o.UndoSession) && s.mayAsk("pull:"+o.UndoSession) {
+		ids := v.ids(o.UndoSession)
+		closed, err := s.deps.Projects.PullClosed(ctx, v.project.ID, ids)
+		if err == nil && !closed {
+			done, err = s.deps.Projects.Merged(ctx, v.project.ID, ids)
+		}
+		if err != nil {
+			s.deps.Log.Info("onward: asking about a pull request", "idea", o.ID, "err", err)
+			return false
+		}
+		o.UndoClosed = closed
+	}
+	if done {
+		o.Gone = core.OwnUndone
+	}
+	return done || o.UndoClosed
+}
+
+func (r *record) begin(x core.Session) {
+	n := 1
+	if len(r.Rounds) > 0 {
+		n = r.Rounds[len(r.Rounds)-1].N + 1
+	}
+	r.Rounds = append(r.Rounds, round{RoundView: core.RoundView{N: n, SessionID: x.ID, Began: x.CreatedAt}})
+	// What was wanted is under way.
+	r.Look, r.Finished, r.FinishedAt, r.Commit, r.Next = false, "", time.Time{}, "", time.Time{}
+}
+
+// mayAsk is true once in askEvery. Call it with mu held.
+func (s *Service) mayAsk(what string) bool {
+	if s.now().Sub(s.asked[what]) < askEvery {
+		return false
+	}
+	s.asked[what] = s.now()
+	return true
+}
+
+// tip is the commit of the default branch, "" if unknown.
+func (s *Service) tip(ctx context.Context, projectID string) string {
+	states, err := s.deps.Projects.CodeStates(ctx, projectID, "", 1)
+	if err != nil || len(states) == 0 {
+		return ""
+	}
+	return states[0].Commit
+}
+
+// stand says what happens next in a project.
+func (s *Service) stand(ctx context.Context, v situation, r *record) (st core.OnwardState, reason string, at time.Time, changed bool) {
+	now := s.now()
+	if !r.On {
+		return core.OnwardOff, "", time.Time{}, false
+	}
+	if n := len(r.Rounds); n > 0 && r.Rounds[n-1].Ended.IsZero() {
+		return core.OnwardLooking, "", time.Time{}, false
+	}
+	taken := 0
+	for _, o := range r.Ideas {
+		state, busy := s.state(v, o)
+		if busy {
+			return core.OnwardBuilding, "", time.Time{}, false
+		}
+		if counts(state) {
+			taken++
+		}
+	}
+	switch {
+	case r.Look:
+	case r.Finished != "":
+		if now.Sub(r.FinishedAt) < settled || !s.mayAsk("tip:"+v.project.ID) {
+			return core.OnwardFinished, r.Finished, r.FinishedAt, false
+		}
+		for _, x := range v.sessions {
+			if x.Working(now) {
+				return core.OnwardFinished, r.Finished, r.FinishedAt, false // it is just changing
+			}
+		}
+		tip := s.tip(ctx, v.project.ID)
+		if tip == "" || tip == r.Commit {
+			return core.OnwardFinished, r.Finished, r.FinishedAt, false
+		}
+		r.Look, changed = true, true
+	case r.Fails >= maxFails:
+		return core.OnwardStuck, fmt.Sprintf("%d rounds in a row came to no result", r.Fails), time.Time{}, false
+	case r.Next.After(now):
+		return core.OnwardLater, "", r.Next, false
+	}
+	if taken >= core.MaxOwnIdeas {
+		return core.OnwardAnswers, fmt.Sprintf("%d of its ideas wait for you", taken), time.Time{}, changed
+	}
+	return core.OnwardDue, "", time.Time{}, changed
+}
+
+// ------------------------------------------------------- automatic start
+
+// Look implements autoidea.Own.
+func (s *Service) Look(ctx context.Context) (on map[string]string, due []core.OwnDue, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	on = map[string]string{}
+	all, err := s.deps.Store.KVList(ctx, Namespace)
+	if err != nil {
+		return nil, nil, err
+	}
+	for id, b := range all {
+		var r record
+		if err := json.Unmarshal(b, &r); err != nil {
+			s.deps.Log.Warn("onward: a record cannot be read", "project", id, "err", err)
+			continue
+		}
+		if !r.On {
+			continue
+		}
+		v, err := s.look(ctx, id)
+		if errors.Is(err, core.ErrNotFound) {
+			continue // deleted
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		on[id] = cmp.Or(r.User, "-")
+		if v.project.Archived {
+			continue
+		}
+		changed := s.catchUp(ctx, v, &r)
+		state, _, _, more := s.stand(ctx, v, &r)
+		if changed || more {
+			if err := s.save(ctx, id, r); err != nil {
+				return nil, nil, err
+			}
+		}
+		if state == core.OnwardDue {
+			due = append(due, core.OwnDue{ProjectID: id, UserID: r.User})
+		}
+	}
+	slices.SortFunc(due, func(a, b core.OwnDue) int { return cmp.Compare(a.ProjectID, b.ProjectID) })
+	return on, due, nil
+}
+
+// Begin implements autoidea.Own.
+func (s *Service) Begin(ctx context.Context, projectID string, with core.Picked) (x core.Session, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.load(ctx, projectID)
+	if err != nil {
+		return x, err
+	}
+	v, err := s.look(ctx, projectID)
+	if err != nil {
+		return x, err
+	}
+	if n := len(r.Rounds); !r.On || n > 0 && r.Rounds[n-1].Ended.IsZero() {
+		return x, fmt.Errorf("%w: no round is to begin", core.ErrConflict)
+	}
+	n := 1
+	if len(r.Rounds) > 0 {
+		n = r.Rounds[len(r.Rounds)-1].N + 1
+	}
+	x, err = s.deps.Sessions.StartRound(core.WithActor(ctx, r.User), core.StartSession{
+		ProjectID: projectID, Agent: with.Provider, AccountID: with.ID, AccountWhy: with.Why,
+		Title: fmt.Sprintf("Going on by itself, round %d", n),
+	}, s.history(ctx, v, r))
+	if x.ID == "" {
+		return x, err
+	}
+	r.begin(x)
+	return x, errors.Join(err, s.save(ctx, projectID, r))
+}
+
+// Direction implements autoidea.Own.
+func (s *Service) Direction(ctx context.Context, projectID string) string {
+	r, err := s.load(ctx, projectID)
+	if err != nil {
+		return ""
+	}
+	return r.Direction.Text
+}
+
+// history is what a round is told about those before it.
+func (s *Service) history(ctx context.Context, v situation, r record) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# What Galactus did on its own in %s\n\nTimes are UTC.\n", v.project.Name)
+	quote := func(t string) string { return "> " + strings.ReplaceAll(strings.TrimSpace(t), "\n", "\n> ") + "\n" }
+	stamp := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
+
+	b.WriteString("\n# How the project is understood so far\n\n")
+	switch {
+	case r.Direction.Text == "":
+		b.WriteString("Nothing is written down yet.\n")
+	case r.Direction.ByUser:
+		fmt.Fprintf(&b, "The user corrected this on %s. Keep what it says; add only what is missing.\n\n%s", stamp(r.Direction.At), quote(r.Direction.Text))
+	default:
+		b.WriteString(quote(r.Direction.Text))
+		if r.Corrected != "" && r.Corrected != r.Direction.Text {
+			b.WriteString("\nThe user's own last correction, which must not get lost in it:\n\n" + quote(r.Corrected))
+		}
+	}
+
+	var gone, others []own
+	for _, o := range slices.Backward(r.Ideas) {
+		if o.State, _ = s.state(v, o); unwanted(o.State) {
+			gone = append(gone, o)
+		} else {
+			others = append(others, o)
+		}
+	}
+	b.WriteString("\n# Refused or undone by the user: never again\n\n")
+	if len(gone) == 0 {
+		b.WriteString("Nothing.\n")
+	}
+	for _, o := range gone {
+		what := string(o.State)
+		switch o.State {
+		case core.OwnUndoing:
+			what = "is being undone, may still be in the product; asked for"
+		case core.OwnUndoFailed:
+			what = "still in the product, the session that was to undo it delivered nothing; asked for"
+		}
+		fmt.Fprintf(&b, "- %s (%s %s)\n", o.Title, what, stamp(o.RefusedAt))
+		if o.Why != "" {
+			b.WriteString("  The user: " + strings.Join(strings.Fields(o.Why), " ") + "\n")
+		}
+	}
+	b.WriteString("\n# Other ideas of Galactus, newest first\n\n")
+	if len(others) == 0 {
+		b.WriteString("None.\n")
+	}
+	for _, o := range others {
+		state := map[core.OwnIdeaState]string{
+			core.OwnPlanned: "waits to be built", core.OwnHeld: "kept for later by the user", core.OwnWorking: "is being built",
+			core.OwnAsking: "waits for an answer of the user", core.OwnPullRequest: "its pull request waits for the user",
+			core.OwnDone: "built and delivered", core.OwnStopped: "not delivered: its session stopped", core.OwnMoved: "moved to another project by the user",
+		}[o.State]
+		fmt.Fprintf(&b, "- Round %d: %s: %s\n  Why: %s\n", o.Round, o.Title, state, strings.Join(strings.Fields(o.Reason), " "))
+		if said := s.said(ctx, v, o); said != "" {
+			b.WriteString("  What came of it: " + strings.Join(strings.Fields(said), " ") + "\n")
+		}
+	}
+	b.WriteString("\n# What earlier rounds found, newest first\n")
+	if len(r.Rounds) == 0 {
+		b.WriteString("\nThis is the first round.\n")
+	}
+	for _, k := range slices.Backward(r.Rounds) {
+		fmt.Fprintf(&b, "\n## Round %d, %s\n\n", k.N, stamp(k.Began))
+		switch {
+		case k.Failed:
+			b.WriteString("It ended without a result.\n")
+		case k.Finished != "":
+			b.WriteString("It called the project finished:\n" + quote(k.Finished))
+		}
+		if k.Found != "" {
+			b.WriteString(quote(k.Found))
+		}
+	}
+	return b.String()
+}
+
+// ----------------------------------------------------- what a round hands in
+
+// roundOf finds the round a session belongs to, whose ID may be that of a
+// session that took over. Call it with mu held.
+func (s *Service) roundOf(ctx context.Context, sessionID string) (situation, record, int, error) {
+	fail := func(err error) (situation, record, int, error) { return situation{}, record{}, 0, err }
+	no := fmt.Errorf("%w: this session is no round of “Go on your own”", core.ErrForbidden)
+	sessions, err := s.deps.Sessions.List(ctx, "")
+	if err != nil {
+		return fail(err)
+	}
+	k := slices.IndexFunc(sessions, func(x core.Session) bool { return x.ID == sessionID })
+	if k < 0 || sessions[k].Own != core.OwnRound {
+		return fail(no)
+	}
+	projectID := sessions[k].ProjectID
+	r, err := s.load(ctx, projectID)
+	if err != nil {
+		return fail(err)
+	}
+	v, err := s.look(ctx, projectID)
+	if err != nil {
+		return fail(err)
+	}
+	if !r.On {
+		return fail(fmt.Errorf("%w: the user has switched “Go on your own” off. Stop here", core.ErrConflict))
+	}
+	for i := range slices.Backward(r.Rounds) {
+		if slices.ContainsFunc(v.line(r.Rounds[i].SessionID), func(x core.Session) bool { return x.ID == sessionID }) {
+			return v, r, i, nil
+		}
+	}
+	return fail(no)
+}
+
+// AddOwnIdea implements core.OwnRounds. It also takes what a round thinks of
+// after it ended, when the answer to a question arrives.
+func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnIdeaInput) (core.Idea, error) {
+	var none core.Idea
+	in.Text, in.Reason = strings.TrimSpace(in.Text), strings.TrimSpace(in.Reason)
+	defer s.wake()
+	switch {
+	case in.Text == "" || len([]rune(in.Text)) > maxText:
+		return none, fmt.Errorf("%w: an idea has 1 to %d characters", core.ErrInvalid, maxText)
+	case in.Reason == "" || len([]rune(in.Reason)) > maxShort:
+		return none, fmt.Errorf("%w: every idea needs its reason, up to %d characters: why the project is better with it", core.ErrInvalid, maxShort)
+	case in.Priority == core.PriorityHigh:
+		return none, fmt.Errorf("%w: only the user says that something is urgent", core.ErrInvalid)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, r, k, err := s.roundOf(ctx, sessionID)
+	if err != nil {
+		return none, err
+	}
+	s.catchUp(ctx, v, &r)
+	title, taken := core.Idea{Text: in.Text}.Title(), 0
+	for _, o := range r.Ideas {
+		st, _ := s.state(v, o)
+		if counts(st) {
+			taken++
+		}
+		if !strings.EqualFold(strings.TrimSpace(o.Title), title) {
+			continue
+		}
+		switch {
+		case unwanted(st):
+			return none, fmt.Errorf("%w: the user did not want “%s”. Leave it", core.ErrConflict, o.Title)
+		case counts(st) || st == core.OwnHeld || st == core.OwnDone:
+			return none, fmt.Errorf("%w: “%s” is there already (%s)", core.ErrConflict, o.Title, st)
+		}
+	}
+	if taken >= core.MaxOwnIdeas {
+		return none, fmt.Errorf("%w: %d ideas of Galactus wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
+	}
+	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User,
+		Text: in.Text, Reason: in.Reason, Source: core.IdeaSourceOwn, Priority: in.Priority, After: in.After})
+	if err != nil {
+		return none, err
+	}
+	r.Ideas = append(r.Ideas, own{OwnIdeaView: core.OwnIdeaView{ID: idea.ID, Round: r.Rounds[k].N, Title: idea.Title(), Text: idea.Text, Reason: idea.Reason, At: idea.CreatedAt}})
+	r.Rounds[k].Ideas++
+	r.Rounds[k].Finished = "" // it thought of something after all
+	if !r.Rounds[k].Ended.IsZero() {
+		r.Finished, r.Next = "", time.Time{}
+	}
+	return idea, s.save(ctx, v.project.ID, r)
+}
+
+// EndRound implements core.OwnRounds.
+func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundResult) error {
+	in.Direction, in.Found, in.Finished = strings.TrimSpace(in.Direction), strings.TrimSpace(in.Found), strings.TrimSpace(in.Finished)
+	switch {
+	case in == core.RoundResult{}:
+		return fmt.Errorf("%w: nothing was handed in", core.ErrInvalid)
+	case len([]rune(in.Direction)) > maxDirection:
+		return fmt.Errorf("%w: the direction is a short text, up to %d characters", core.ErrInvalid, maxDirection)
+	case len([]rune(in.Found)) > maxShort || len([]rune(in.Finished)) > maxShort:
+		return fmt.Errorf("%w: up to %d characters each", core.ErrInvalid, maxShort)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, r, k, err := s.roundOf(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if in.Finished != "" && r.Rounds[k].Ideas > 0 {
+		return fmt.Errorf("%w: this round has ideas, so the project is not finished. Leave --finished out", core.ErrConflict)
+	}
+	if in.Direction != "" {
+		if r.Direction.ByUser {
+			r.Corrected = r.Direction.Text
+		}
+		r.Direction = core.OnwardDirection{Text: in.Direction, At: s.now()}
+	}
+	r.Rounds[k].Found = cmp.Or(in.Found, r.Rounds[k].Found)
+	r.Rounds[k].Finished = cmp.Or(in.Finished, r.Rounds[k].Finished)
+	return s.save(ctx, v.project.ID, r)
+}

@@ -30,7 +30,7 @@ const (
 	valuesFile = "settings.json"
 )
 
-// oldFiles held the login to an image-to-3D service until D197. New deletes them.
+// oldFiles held the login to an image-to-3D service until D198. New deletes them.
 var oldFiles = []string{"model3d-login", "model3d-key"}
 
 // Where a value comes from.

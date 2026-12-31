@@ -13,7 +13,7 @@ import (
 )
 
 // Sessions no longer ask about quotas and accounts for pictures or about paid
-// services for 3D models (decision D197). Questions of that kind that were open
+// services for 3D models (decision D198). Questions of that kind that were open
 // at the update are withdrawn once, and their sessions go on. Pictures that
 // sessions were still to make later are forgotten by themselves: nothing reads
 // what was noted about them any more.

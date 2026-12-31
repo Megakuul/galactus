@@ -110,11 +110,11 @@ project.
 - **Behaves:** When the look matters and is open, the agent shows you two to four
   directions, you pick one, and it builds after that and compares its result with the
   pick (`galactus compare`). A direction is a draft it rendered, or a picture by Codex where
-  that really helps and an account that can make one is there (D107, D197). Nobody is asked about
+  that really helps and an account that can make one is there (D107, D198). Nobody is asked about
   picture quotas, accounts for pictures or paid services: "choose fitting tools without asking the
   user". Without pictures the work goes on.
 - **3D models:** agents "build 3D models themselves with Blender", on your machines, or in
-  code, whichever suits the project (`galactus blender`, D197). The agent looks at renders from
+  code, whichever suits the project (`galactus blender`, D198). The agent looks at renders from
   several sides and improves the model over several rounds. A heavy model you attach is made
   light for the game, compared with the original in pictures, and found later under your
   name for it (`galactus shrink3d`, D175).
@@ -950,6 +950,26 @@ one (D178). A Windows machine is a node of its own (R7.5).
   needs it": the second session starts after the first one's work is on main, and finds it.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 - **Note:** Only within one project. Discord cannot set it, and refuses to start an idea that waits.
+
+### R9.16 Going on by itself
+
+- **Wants:** Galactus develops a project further without being told what to do: it opens the
+  product as you would, notices what is missing, decides, builds it and looks at the result.
+- **Behaves:** A project's tab **On its own** has the switch "Go on your own", off at first.
+  Switched on, a round begins: a session works out what you want, uses the product, names its
+  main bottleneck and writes at most three ideas of its own, each with its reason; new features
+  need no approval. They start like yours, after all of yours and only with capacity to spare,
+  each delivered by itself. Once they are done, the next round looks at the result. What is
+  controversial becomes a short question. A round may also say "this is finished" and why; then
+  nothing happens until you press **Look again**, correct its text or the project changes. The tab shows how it understands the project,
+  which you can correct, what it plans, did and found; **Not wanted** and **Undo** are
+  remembered and not proposed again. Switched off, nothing new begins (D197).
+- **Proof:** Switch it on for a game in the evening. In the morning the tab says what it found,
+  something you can play is delivered, and one press takes it back.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Claude did this in two small
+  test projects, no real project yet.
+- **Note:** It needs the automatic start of ideas (R2.6), which an administrator switches on for the
+  whole server; the tab says so when it is off. What is being built when you switch it off is finished.
 
 ## R10 Deployments to clusters
 

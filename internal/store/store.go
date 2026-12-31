@@ -297,12 +297,12 @@ const (
 	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push, isolated, accounts, stand_in"
 	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom, needs_login, size_set"
 	sessionCols = "id, project_id, account_id, agent, title, state, branch, agent_ref, handoff_from, created_at, updated_at, " +
-		"checkout_id, limited_until, model, effort, queued_messages, account_why"
+		"checkout_id, limited_until, model, effort, queued_messages, account_why, own"
 	eventCols    = "session_id, seq, time, kind, data"
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
 	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images, option_notes, recommended, details, answered_by"
-	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done, waits_for"
+	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done, waits_for, reason"
 
 	// Open questions are an inbox: oldest first. The full list is history:
 	// newest first.
@@ -776,7 +776,7 @@ func (s *Store) PutSession(ctx context.Context, x core.Session) error {
 	}
 	_, err := s.exec(ctx, s.putSession, "put session",
 		x.ID, x.ProjectID, x.AccountID, string(x.Agent), x.Title, string(x.State), x.Branch, x.AgentRef, x.HandoffFrom, created, updated,
-		x.CheckoutID, limited, x.Model, x.Effort, x.QueuedMessages, x.AccountWhy)
+		x.CheckoutID, limited, x.Model, x.Effort, x.QueuedMessages, x.AccountWhy, string(x.Own))
 	return err
 }
 
@@ -785,7 +785,7 @@ func scanSession(r scanner) (core.Session, error) {
 	var agent, state string
 	var created, updated, limited sql.NullInt64
 	if err := r.Scan(&x.ID, &x.ProjectID, &x.AccountID, &agent, &x.Title, &state, &x.Branch, &x.AgentRef, &x.HandoffFrom, &created, &updated,
-		&x.CheckoutID, &limited, &x.Model, &x.Effort, &x.QueuedMessages, &x.AccountWhy); err != nil {
+		&x.CheckoutID, &limited, &x.Model, &x.Effort, &x.QueuedMessages, &x.AccountWhy, &x.Own); err != nil {
 		return x, wrapScan(err)
 	}
 	x.LimitedUntil = decTime(limited)
@@ -1203,7 +1203,7 @@ func (s *Store) PutIdea(ctx context.Context, i core.Idea) error {
 		after = string(b)
 	}
 	_, err := s.exec(ctx, s.putIdea, "put idea",
-		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files, string(i.Done), after)
+		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files, string(i.Done), after, i.Reason)
 	return err
 }
 
@@ -1211,7 +1211,7 @@ func scanIdea(r scanner) (core.Idea, error) {
 	var i core.Idea
 	var created sql.NullInt64
 	var files, after string
-	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files, &i.Done, &after); err != nil {
+	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files, &i.Done, &after, &i.Reason); err != nil {
 		return i, wrapScan(err)
 	}
 	if files != "" {

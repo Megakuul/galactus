@@ -61,7 +61,7 @@ DEPLOYING
 SESSION
   models                     exact model IDs and efforts each agent CLI offers
   status, doctor             session, branch, jobs; what works, when it is odd
-  mcp, help --json           the commands as MCP tools on stdio; as a JSON tree
+  mcp, help --json, round    MCP tools on stdio; a JSON tree; "Go on your own"
 
 "galactus COMMAND --help" has flags and examples; listings take --json.
 
@@ -186,6 +186,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"answer":      (*app).cmdAnswer,
 	"questions":   (*app).cmdQuestions,
 	"brief":       (*app).cmdBrief,
+	"round":       (*app).cmdRound,
 	"check":       (*app).cmdCheck,
 	"tests":       (*app).cmdTests,
 	"report":      (*app).cmdReport,

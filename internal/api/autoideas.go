@@ -22,6 +22,7 @@ func (s *Server) writeAutoIdeas(w http.ResponseWriter, r *http.Request, a core.A
 	}
 	sees := s.sees(r)
 	st.Ideas = keep(st.Ideas, func(i core.AutoIdea) bool { return sees(i.ProjectID) })
+	st.Rounds = keep(st.Rounds, func(i core.AutoIdea) bool { return sees(i.ProjectID) })
 	writeJSON(w, http.StatusOK, st)
 }
 
