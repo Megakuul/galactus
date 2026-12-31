@@ -298,13 +298,25 @@ func (s *Service) Reached(ctx context.Context, projectID string) (shipped, propo
 // Merged asks GitHub whether the newest pull request of the sessions was
 // merged; false when they opened none.
 func (s *Service) Merged(ctx context.Context, projectID string, sessionIDs []string) (bool, error) {
+	pr, err := s.newestPull(ctx, projectID, sessionIDs)
+	return pr != nil && pr.MergedAt != nil, err
+}
+
+// PullClosed likewise: whether somebody closed it without merging it.
+func (s *Service) PullClosed(ctx context.Context, projectID string, sessionIDs []string) (bool, error) {
+	pr, err := s.newestPull(ctx, projectID, sessionIDs)
+	return pr != nil && pr.MergedAt == nil && pr.State == "closed", err
+}
+
+// newestPull is nil when the sessions opened none.
+func (s *Service) newestPull(ctx context.Context, projectID string, sessionIDs []string) (*ghPullState, error) {
 	p, err := s.store.GetProject(ctx, projectID)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	prs, err := s.PullRequests(ctx, projectID, 1<<30)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	number := 0
 	for _, pr := range prs {
@@ -313,10 +325,9 @@ func (s *Service) Merged(ctx context.Context, projectID string, sessionIDs []str
 		}
 	}
 	if number == 0 || p.GitHubRepo == "" {
-		return false, nil
+		return nil, nil
 	}
-	pr, err := s.pullState(ctx, p, number)
-	return err == nil && pr.MergedAt != nil, err
+	return s.pullState(ctx, p, number)
 }
 
 // Checkouts returns the keys (Session.Checkout()) of the working trees a

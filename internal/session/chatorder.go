@@ -463,6 +463,9 @@ func (f *ideaFiler) start(ctx context.Context, i core.Idea, anyway bool) bool {
 		}
 	}
 	in := core.StartSession{ProjectID: idea.ProjectID, Title: idea.Title(), Prompt: idea.Text, IdeaID: idea.ID}
+	if idea.Own() {
+		in.Own = core.OwnIdea
+	}
 	if len(idea.Files) > 0 && m.deps.IdeaFiles != nil {
 		var gone []string
 		in.Files, gone = m.deps.IdeaFiles.ForIdea(idea)

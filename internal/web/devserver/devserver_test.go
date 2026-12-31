@@ -1807,7 +1807,7 @@ func TestWorld(t *testing.T) {
 			discord++
 		}
 	}
-	if len(ideas) != 11 || unsorted != 3 || started != 4 || discord == 0 {
+	if len(ideas) != 12 || unsorted != 3 || started != 4 || discord == 0 {
 		t.Errorf("ideas: %d, unsorted %d, started %d, from discord %d", len(ideas), unsorted, started, discord)
 	}
 	var prs []core.PullRequestOpened

@@ -157,6 +157,8 @@ type Deps struct {
 	// Attachments keeps what is attached to ideas and to the first message
 	// of a session. Nil: attaching answers 501.
 	Attachments *attach.Store
+	// Onward backs /projects/{id}/onward. Nil: not available.
+	Onward Onward
 	// AutoIdeas backs /ideas/auto: starting ideas without the user. Nil:
 	// the routes answer 501.
 	AutoIdeas core.AutoIdeas

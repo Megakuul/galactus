@@ -516,6 +516,19 @@ const (
 	PathCheck = "/v1/check" // POST ?wait=9m -> CheckResult; starts one, or waits for the one under way
 )
 
+// PathRound: POST RoundRequest -> RoundAnswer, for the sessions of rounds of
+// "Go on your own".
+const PathRound = "/v1/round"
+
+type RoundRequest struct {
+	core.RoundResult
+	Idea *core.OwnIdeaInput `json:"idea,omitempty"`
+}
+
+type RoundAnswer struct {
+	IdeaID string `json:"idea_id,omitempty"`
+}
+
 // BriefRequest files how the session understood the user. Same: the user's
 // latest message belongs to the brief filed before.
 type BriefRequest struct {

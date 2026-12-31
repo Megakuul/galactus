@@ -25,6 +25,7 @@ import { attachedFiles, ideaFiles } from '../ui/attach.js';
 import { ideaButtons, ideaSig } from './idea-edit.js';
 import { waitsLine } from './idea-after.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
+import { onwardPanel } from './onward.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
 const FILES = [
@@ -133,7 +134,7 @@ function sessionsPanel(panel, project, s, ctx) {
     el.dataset.sig = sig;
     render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: atWork(x) }));
     el.querySelector('.row-title').textContent = data.sessionTitle(x);
-    render(el.querySelector('.row-sub'), agentShort(x.agent), x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
+    render(el.querySelector('.row-sub'), agentShort(x.agent), x.own ? ' · Galactus’s own' : '', x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
     render(el.querySelector('.row-meta'), timeEl(x.updated_at));
     render(el.querySelector('.row-pill'), sessionPill(x));
   };
@@ -202,8 +203,8 @@ function ideasPanel(panel, project, s, ctx) {
       actions.append(...ideaButtons(idea), ...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
-    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
+    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), idea.reason ? h('div', { class: 'small muted' }, 'Because: ', idea.reason) : null, attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea),
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Galactus’s own · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {
@@ -374,6 +375,7 @@ export function mount(root, params, ctx) {
       { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s, ctx) },
       { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
       { id: 'ideas', label: 'Ideas', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
+      { id: 'onward', label: 'On its own', render: (p) => onwardPanel(p, project, s) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
       !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
       withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,

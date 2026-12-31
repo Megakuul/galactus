@@ -220,8 +220,15 @@ finish 401; rate limits 429 with `Retry-After`.
 |---|---|---|
 | POST | `/ideas/{id}/move` | `{"project_id": "..."}` -> `Idea` |
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
-| GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`). `state` `after`: it waits for the ideas in its `after`, `reason` names them |
+| GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`). `state` `after`: it waits for the ideas in its `after`, `reason` names them. `rounds` has the rounds of "Go on your own" that are due, in the same form. An idea Galactus had itself has `source` `galactus` and a `reason`; a session has `own` (`round`, `idea` or `undo`) |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
+| GET | `/projects/{id}/onward` | "Go on your own" (D197): `{"enabled", "user_id", "state", "at"?, "reason"?, "direction": {"text", "at"?, "by_user"}, "ideas": [...], "rounds": [...], "auto_start", "waits"?}` (`core.Onward`), ideas and rounds newest first. `auto_start`: ideas start by themselves on this server; `waits`: what a round that is due waits for, as an entry of `/ideas/auto` |
+| PUT | `/projects/{id}/onward` | `{"enabled": bool}` -> as GET. Needs `manage` on the project |
+| PUT | `/projects/{id}/onward/direction` | `{"text": "..."}`, how the project is to be understood -> as GET |
+| POST | `/projects/{id}/onward/look` | a round begins as soon as there is room, also after "finished" -> as GET |
+| POST | `/projects/{id}/onward/ideas/{idea}/refuse` | `{"why"?: "..."}` -> as GET. The idea is dropped, its session stopped, and it is not proposed again |
+| POST | `/projects/{id}/onward/ideas/{idea}/undo` | `{"why"?: "..."}` -> `Session`, which takes back what was delivered for it |
+| POST | `/projects/{id}/onward/ideas/{idea}/allow` | forgets that it was refused or undone -> as GET |
 | POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed; `merged` when its pull request was merged and another idea waits for it). An idea whose sessions have all ended can be started again |
 | PUT | `/ideas/{id}` | `{"text": "...", "files": []}` -> `Idea`. `files` is all it has from now on (`idea:{id}/{name}` keeps one, see "Attached files"); absent leaves them alone. `after` likewise is all it waits for from now on. `user_id` becomes the caller. 409 once it has a session or one is being started |
 | DELETE | `/ideas/{id}` | removes the idea and its files -> `{}`; 409 as above |

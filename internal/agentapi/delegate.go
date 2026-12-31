@@ -72,6 +72,14 @@ func (s *Server) SetDelegates(d Delegates) {
 	s.mu.Unlock()
 }
 
+// SetRounds enables `galactus round`; what takes it needs the sessions, which
+// need this server.
+func (s *Server) SetRounds(o core.OwnRounds) {
+	s.mu.Lock()
+	s.rounds = o
+	s.mu.Unlock()
+}
+
 const (
 	// maxDelegates bounds the delegates one session has running at a time.
 	maxDelegates           = 2

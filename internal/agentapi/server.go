@@ -129,6 +129,8 @@ type Server struct {
 	deps Deps
 	// delegates is set by SetDelegates; guarded by mu.
 	delegates Delegates
+	// rounds is set by SetRounds; guarded by mu.
+	rounds core.OwnRounds
 
 	// How long placement may take before the client is told why the job
 	// waits, how often that explanation is recomputed, and after how long it
@@ -490,6 +492,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathModel3DMoves, ss.handleModel3DMoves)
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
+	mux.HandleFunc("POST "+wire.PathRound, ss.handleRound)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)
 	mux.HandleFunc("GET "+wire.PathTests, ss.handleTests)
 	mux.HandleFunc("POST "+wire.PathTests, ss.handleTestNote)

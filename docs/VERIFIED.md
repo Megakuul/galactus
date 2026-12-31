@@ -2126,3 +2126,21 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   of the rules; every command they name exists.
 - **Not tried:** a real model following the rules, a real check that uses recorded runs, the
   90 days.
+
+## Going on by itself (D197)
+
+- `internal/onward`: when a round is due, finished, looks again, is stuck; refused, undone and removed ideas;
+  a correction of the user outlives the next round. `internal/autoidea` `TestOwnWork`: ideas of users before own
+  ones, own ones before rounds, nothing while it is switched off.
+- `internal/e2e` `TestGoesOnByItself`: the whole stack with a fake agent. Off at first; a round starts, hands in an idea
+  with the real CLI, the idea is built and told its reason; refused, it is in the history of the
+  next round; that one says "finished". Sessions of users may not hand in a round.
+- The tab in headless Chromium against the demo server, 1300 and 400 wide.
+- `TestOnwardWithTheModel`, the real Claude Code on 2026-12-31: two projects from `internal/e2e/testdata/onward`,
+  19 minutes. A clumsy terminal game: the first round measured the start (1.4 to 10.5 s), found that a wrong key
+  crashes it and that gold has no use, and wrote three ideas. One was built, checked and delivered in 6 minutes;
+  the test refused the other two. The second round played the result with simulated careless and careful players and wrote
+  three new ideas (fair levels, a mole that hunts, an end screen with the best result), none of them a refused one. The
+  other project, a complete tool whose README wants nothing more: "finished", with the reason, no ideas. The control plane
+  was that of the test, with a stand-in for GitHub and made-up usage of the account.
+- **Not tried:** a real project, a round that uses a program with a window, an undo by a real model, Codex.

@@ -38,7 +38,7 @@ function paintRow(el, s, activeID) {
   render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: atWork(s) }));
   el.querySelector('.row-title').textContent = data.sessionTitle(s);
   const limited = s.state === 'limited' && fmtCountdown(s.limited_until) ? ` · lifts in ${fmtCountdown(s.limited_until)}` : '';
-  render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
+  render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), s.own ? ' · Galactus’s own' : '', limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
   render(el.querySelector('.row-meta'), timeEl(s.updated_at));
   render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
     s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(sessionLabel(s), sessionTone(s)));

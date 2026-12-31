@@ -133,6 +133,13 @@ func (s *Server) routes() {
 	h("GET /projects/{id}/chat/files/{name}", ruleOn(access.Project, access.Use), s.projectChatFile)
 	h("DELETE /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.stopProjectChat)
 	h("POST /projects/{id}/resync", ruleOn(access.Project, access.Use), s.resyncProject)
+	h("GET /projects/{id}/onward", ruleOn(access.Project, access.Read), s.getOnward)
+	h("PUT /projects/{id}/onward", ruleOn(access.Project, access.Manage), s.putOnward)
+	h("PUT /projects/{id}/onward/direction", ruleOn(access.Project, access.Use), s.putOnwardDirection)
+	h("POST /projects/{id}/onward/look", ruleOn(access.Project, access.Use), s.lookAgainOnward)
+	h("POST /projects/{id}/onward/ideas/{idea}/refuse", ruleOn(access.Project, access.Use), s.refuseOwnIdea)
+	h("POST /projects/{id}/onward/ideas/{idea}/undo", ruleOn(access.Project, access.Use), s.undoOwnIdea)
+	h("POST /projects/{id}/onward/ideas/{idea}/allow", ruleOn(access.Project, access.Use), s.allowOwnIdea)
 	h("GET /projects/{id}/icon", ruleOn(access.Project, access.Read), s.projectIcon)
 	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
 	h("GET /audiences/{id}", ruleOpen, s.audience)
@@ -1610,7 +1617,12 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		given, gone = s.deps.Attachments.ForIdea(idea)
 		prompt = attach.Mention(prompt, nil, gone)
 	}
+	own := core.OwnWork("")
+	if idea.Own() && in.Files == nil && strings.TrimSpace(prompt) == strings.TrimSpace(idea.Text) {
+		own = core.OwnIdea // nobody is judged by what Galactus wrote
+	}
 	sess, err := s.deps.Sessions.Start(ctx, core.StartSession{
+		Own:       own,
 		ProjectID: projectID,
 		Agent:     in.Agent,
 		AccountID: in.AccountID,

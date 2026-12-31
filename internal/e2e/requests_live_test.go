@@ -198,6 +198,8 @@ func loggedIn(t *testing.T, bin string) string {
 			script += fmt.Sprintf("export %s='%s'\n", name, v)
 		}
 	}
+	// A session's own path lacks what this machine has, e.g. Python.
+	script += fmt.Sprintf("export PATH=\"$PATH\":'%s'\n", os.Getenv("PATH"))
 	script += fmt.Sprintf("exec '%s' \"$@\"\n", bin)
 	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

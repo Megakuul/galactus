@@ -993,5 +993,12 @@ and attachments move when galactusd starts, each up to 1 GB (D196); deployment l
 **Audit:** [b] All of it (D191), tested as `VERIFIED.md` says. [b] The isolation is as before: a session sees
 only its own directories, wherever they are. Not as asked: shared caches of a project at work are replaced by
 empty ones instead of moved, snapshots and chat copies are deleted and made again where there is
-room. Not moved: attachments, logs, the database, the Nix store. [x] The real server relieved itself on 2026-12-29.
+room. Not moved: attachments, logs, the database, the Nix store. [x] Seen 2026-12-29: the real server relieved itself.
 [ ] Not seen: a restore of the real server's backup.
+
+### Written down as an idea, started 2026-12-31 (go on your own)
+"Add a "Go on your own" switch to every project: Galactus develops the project further by itself, without the user writing requirements." "Galactus should do this whole loop itself." In rounds: understand, kept "as a short text in the project that the user can read and correct"; look, by using the product and finding the main bottleneck; decide, as ideas "each with its reason", improvements mixed with new things; build them through the automatic start, then look at the result. It builds without approval, asks a short question for what is controversial, and "This is finished" is a valid result. Only with spare capacity, the user's own work first, off by default, a bound on its own ideas, all existing rules hold. Every change can be undone singly, its ideas and sessions are recognisable, there is a short overview, and what was rejected or undone is not proposed again.
+
+**Audit:** [b] All of it (D197, R9.16), on the whole stack with a fake agent. 2026-12-31, two small test projects, the real Claude Code on a test stack: in a clumsy game it measured the slow start (1.4 to 10.5 s) by itself, delivered the fix, looked at the result and planned three other things, none of the two refused ones among them; a complete tool it called finished.
+The text about the project is kept on the project's page, not as a file in the repository. It needs the
+automatic start of ideas to be on. [ ] Not seen: a round in a real project such as Claw, an undo by a real model.

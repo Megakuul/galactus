@@ -59,6 +59,15 @@
 .idea-auto { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-1); color: var(--text-2); font-size: var(--fs-sm); }
 .idea-auto[hidden] { display: none; }
 .idea-auto > .icon { flex: none; }
+.own-card { display: flex; flex-direction: column; gap: var(--s-3); }
+.own-card > .setting { padding: 0; min-height: 0; }
+.own-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); font-size: var(--fs-sm); }
+.own-state > .grow { flex: 1 1 200px; }
+.own-state > .icon { flex: none; }
+.own-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-bottom: 4px; overflow-wrap: anywhere; }
+.own-found { white-space: pre-wrap; overflow-wrap: anywhere; }
+.own-more { margin-block: 4px; }
+.own-more > summary { cursor: pointer; color: var(--text-2); }
 
 .digest { display: flex; flex-direction: column; gap: var(--s-2); }
 .digest-group { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }

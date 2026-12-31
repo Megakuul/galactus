@@ -695,6 +695,8 @@ type Session struct {
 	WaitsForDisk bool `json:"waits_for_disk,omitempty"`
 	// Packed: its files are in an archive until it is resumed. Never stored.
 	Packed bool `json:"packed,omitempty"`
+	// Own is set when Galactus thought of the work itself (onward.go).
+	Own OwnWork `json:"own,omitempty"`
 }
 
 // AtWork: an agent is working on it now.
@@ -755,6 +757,9 @@ type StartSession struct {
 	// knows its session.
 	IdeaID   string `json:"-"`
 	IdeaAuto bool   `json:"-"`
+	// Own: Galactus thought of the work and wrote Prompt, so no user is
+	// judged by it.
+	Own OwnWork `json:"-"`
 }
 
 // InFile is a file on its way to an agent. Open may be called several times.
@@ -1058,10 +1063,13 @@ type Question struct {
 
 // Idea is a note the user dropped (web UI or Discord) without a session.
 type Idea struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"project_id"` // may be empty: unsorted
-	Text      string    `json:"text"`
-	Source    string    `json:"source"` // "web", "discord", "chat" (written down by the project chat)
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"` // may be empty: unsorted
+	Text      string `json:"text"`
+	Source    string `json:"source"` // "web", "discord", "chat" (written down by the project chat), IdeaSourceOwn
+	// Reason is why Galactus had the idea. It stays when one of its own is
+	// moved to another installation; an idea somebody edited has none.
+	Reason    string    `json:"reason,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	// SessionID is set once the idea was handed to a session.
 	SessionID string `json:"session_id"`
