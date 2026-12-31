@@ -13,6 +13,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from galactus_blender import use_cores
+
 OUT, *MODELS = sys.argv[sys.argv.index("--") + 1:]
 SIDE = 620
 COUNT = itertools.count(1)
@@ -49,7 +52,7 @@ def boxes(objs):
         m = np.array(ev.matrix_world, np.float32)
         co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
         me.calc_loop_triangles()
-        out.append((co.min(0), co.max(0), len(me.loop_triangles), co[::max(1, len(co) // 2000)]))
+        out.append((co.min(0), co.max(0), len(me.loop_triangles), np.vstack([co[::max(1, len(co) // 2000)], co[co.argmin(0)], co[co.argmax(0)]])))
         ev.to_mesh_clear()
     return out
 
@@ -67,7 +70,7 @@ def material(name, build):
 def clay(t):
     """Grey, and red where one sees the back of a face: game engines leave these out."""
     grey, red, mix = t.nodes.new("ShaderNodeBsdfDiffuse"), t.nodes.new("ShaderNodeEmission"), t.nodes.new("ShaderNodeMixShader")
-    grey.inputs["Color"].default_value = (0.55, 0.55, 0.55, 1)
+    grey.inputs["Color"].default_value = (0.35, 0.35, 0.35, 1)
     red.inputs["Color"].default_value = (1, 0, 0, 1)
     t.links.new(t.nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"], mix.inputs[0])
     t.links.new(grey.outputs[0], mix.inputs[1])
@@ -75,19 +78,27 @@ def clay(t):
     return mix.outputs[0]
 
 
+def floor(t):
+    n = t.nodes.new("ShaderNodeBsdfDiffuse")
+    n.inputs["Color"].default_value = (0.3, 0.3, 0.3, 1)
+    return n.outputs[0]
+
+
 def stage(lo, hi):
     size = float(np.linalg.norm(hi - lo)) or 1
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
-    sc.cycles.samples = 24
+    sc.cycles.samples = 20
     try:
         sc.cycles.denoiser, sc.cycles.use_denoising = "OPENIMAGEDENOISE", True
+        sc.cycles.denoising_quality, sc.cycles.denoising_prefilter = "FAST", "NONE"
     except TypeError:  # built without it
         sc.cycles.samples, sc.cycles.use_denoising = 64, False
     sc.render.resolution_x = sc.render.resolution_y = SIDE
     sc.render.resolution_percentage = 100
     sc.render.film_transparent = True
+    sc.render.use_persistent_data = True
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGBA"
     sc.view_settings.view_transform = "Standard"
@@ -113,14 +124,14 @@ def stage(lo, hi):
     cam.data.clip_start, cam.data.clip_end = size * 0.005, size * 30
     bpy.ops.mesh.primitive_plane_add(size=size * 6, location=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] - size * 0.0005))
     ground = bpy.context.object
-    ground.is_shadow_catcher = True
+    ground.data.materials.append(material("look-ground", floor))  # a shadow catcher takes twice as long
     for o in (sun, cam):
         sc.collection.objects.link(o)
     sc.camera = cam
     return cam, ground, Vector(((lo + hi) / 2).tolist()), size
 
 
-def shoot(cam, lo, hi, mid, direction, part=None, points=None):
+def shoot(cam, lo, hi, mid, points, direction, part=None):
     """part: a place in the box, 0 to 1 along each axis; the nearest of points is seen from close up."""
     d = Vector(direction).normalized()
     turn = (-d).to_track_quat("-Z", "Y")
@@ -128,19 +139,21 @@ def shoot(cam, lo, hi, mid, direction, part=None, points=None):
     if part:
         at = lo + (hi - lo) * np.array(part)
         at = Vector(points[np.argmin(((points - at) ** 2).sum(1))].tolist())
-        reach = max(float(np.linalg.norm(hi - lo)) * 0.17, 1e-6)
+        reach = max(float(np.linalg.norm(hi - lo)) * 0.13, 1e-6)
         cam.location = at + d * reach * cam.data.lens / 18
     else:
-        # As near as the whole box allows: all corners stay in the picture.
-        half, far = 18 / cam.data.lens * 0.94, 0
-        back = turn.inverted()
-        for x in (lo[0], hi[0]):
-            for y in (lo[1], hi[1]):
-                for z in (lo[2], hi[2]):
-                    p = back @ (Vector((float(x), float(y), float(z))) - mid)
-                    far = max(far, p.z + max(abs(p.x), abs(p.y)) / half)
-        cam.location = mid + d * far
+        # As near as it goes with everything in the picture, and in its middle.
+        half = 18 / cam.data.lens * 0.94
+        p = (points - np.array(mid)) @ np.array(turn.to_matrix())  # x, y and depth as the camera sees them
+        at = np.zeros(2)
+        for _ in range(8):
+            far = (p[:, 2] + np.abs(p[:, :2] - at).max(1) / half).max()
+            seen = (p[:, :2] - at) / (far - p[:, 2:])
+            at += (seen.max(0) + seen.min(0)) / 2 * far
+        far = (p[:, 2] + np.abs(p[:, :2] - at).max(1) / half).max()
+        cam.location = mid + turn @ Vector((float(at[0]), float(at[1]), float(far)))
     print(f"looking: picture {next(COUNT)}", flush=True)
+    use_cores()
     path = os.path.join(OUT, ".shot.png")
     bpy.context.scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -210,14 +223,13 @@ def look(path):
         pictures.append(f"{name}-{what}.jpg")
         sheet(shots, os.path.join(OUT, pictures[-1]))
 
-    write([shoot(cam, lo, hi, mid, d) for _, d in AROUND], "around")
+    write([shoot(cam, lo, hi, mid, points, d) for _, d in AROUND], "around")
     front, rear = AROUND[0][1], AROUND[3][1]
-    shots = [shoot(cam, lo, hi, mid, front, (0.7, 0.12, 0.6), points), shoot(cam, lo, hi, mid, front, (0.8, 0.5, 0.4), points), shoot(cam, lo, hi, mid, rear, (0.35, 0.88, 0.6), points)]
+    shots = [shoot(cam, lo, hi, mid, points, front, (0.7, 0.12, 0.6)), shoot(cam, lo, hi, mid, points, front, (0.8, 0.5, 0.4)), shoot(cam, lo, hi, mid, points, rear, (0.35, 0.88, 0.6))]
     layer = bpy.context.view_layer
     layer.material_override = material("look-clay", clay)
-    bare = [shoot(cam, lo, hi, mid, d) for d in (front, rear)]
     ground.hide_render = True
-    bare.append(shoot(cam, lo, hi, mid, (0.8, -1, -0.5)))
+    bare = [shoot(cam, lo, hi, mid, points, d) for d in (front, rear, (0.8, -1, -0.5))]
     ground.hide_render = False
     layer.material_override = None
     write(shots + bare, "details")
@@ -225,7 +237,7 @@ def look(path):
         frames = []
         for i in range(6):
             sc.frame_set(round(first + (last - first) * i / 5))
-            frames.append(shoot(cam, lo, hi, mid, front))
+            frames.append(shoot(cam, lo, hi, mid, points, front))
         write(frames, "moves")
 
     notes = []

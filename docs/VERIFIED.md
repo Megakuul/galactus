@@ -110,7 +110,7 @@ taken back.
 - With tests only: a project with a 40 MiB file moves to another Galactus whole; a push with a
   file GitHub would refuse is refused with its name, also when a later commit deleted it; an
   idea of the project chat takes the chat's files along.
-- Not run: a model from Tripo's website, loading the result in Godot, Unity or Unreal, an upload to the real installation.
+- Not run: a large model the user made, loading the result in Godot, Unity or Unreal, an upload to the real installation.
 
 ### Only what needs the user, and closing by itself (D166): what was run
 
@@ -1176,6 +1176,8 @@ intact. Not looked into further.
 
 ### Which Google account makes pictures (D149): what was run
 
+Removed on 2026-12-31 (D197).
+
 - Real, 2026-12-25, agy 1.6.2 on the installation's two Google accounts, through
   delegates: `agy usage --json` of both (now fixtures) and the status line's
   `plan_tier`, "Google AI Pro" and "Antigravity Starter Quota" (free). Before
@@ -1804,6 +1806,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 
 ### 3D models from an image-to-3D service (D154, D158): what was run
 
+Removed on 2026-12-31 (D197).
+
 - Real, 2026-12-25: Tripo's OAuth server registers a client with an ordinary https
   address to come back to, and refuses the device flow; its MCP server answers a
   request without a login with 401. The way before it, with an API key, came as far as
@@ -1847,6 +1851,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   orders; what Tripo really charged (45 is by its list).
 
 ### Working on 3D models with Tripo (D181, D183): what was run
+
+Removed on 2026-12-31 (D197).
 
 Real, 2026-12-26, with the owner's account, from two photos in the public domain, 255 credits by
 the list. Judged from renders in Blender, and loaded in three.js in headless Chromium.
@@ -2048,6 +2054,8 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   no mark and shows as text.
 
 ## Pictures by Codex, and Antigravity's own settings (D169)
+
+Pictures by Antigravity are gone since 2026-12-31 (D197); Codex is the only maker.
 
 - `TestRealPicture` on 2026-12-26: a real Codex session (0.179.0, `gpt-6-luna`, ChatGPT Plus)
   in bubblewrap was given a red circle and made the same picture with a blue one, in 36

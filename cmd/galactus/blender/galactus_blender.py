@@ -8,6 +8,21 @@ import tempfile
 import bpy
 
 
+def use_cores():
+    """As many threads as the job may use cores now, which changes while it runs:
+    with more of them than that a render takes many times as long."""
+    n = len(os.sched_getaffinity(0))
+    try:
+        with open("/sys/fs/cgroup/cpu.max") as f:
+            most, period = f.read().split()
+        if most != "max":
+            n = min(n, max(1, round(int(most) / int(period))))
+    except (OSError, ValueError):
+        pass
+    r = bpy.context.scene.render
+    r.threads_mode, r.threads = "FIXED", n
+
+
 def _principled(mat):
     return next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if mat and mat.node_tree else None
 
@@ -121,6 +136,7 @@ def bake(objects, name="baked", size=2048, samples=32, occlusion=True):
         undo = [_show(m, channel) for m in mats] if kind == "EMIT" else []
         print(f"bake: {channel}, {size} pixels, {len(objs)} objects", flush=True)
         _select(objs)
+        use_cores()
         bpy.ops.object.bake(type=kind, use_clear=True)
         for u in undo:
             u()
