@@ -24,7 +24,7 @@ type pose struct {
 }
 
 const (
-	maxPoses   = 1 + 2*cellsPerSheet // the picked picture and two from the quota
+	maxPoses   = 1 + 2*cellsPerSheet // the picked picture and two more
 	maxSeconds = 600
 	posesFile  = "poses.md"
 )

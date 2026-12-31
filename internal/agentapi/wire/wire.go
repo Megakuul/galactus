@@ -592,11 +592,6 @@ type DelegateRequest struct {
 	Timeout string `json:"timeout"`
 	// Pictures: the task is to make pictures (`galactus imagine`).
 	Pictures bool `json:"pictures,omitempty"`
-	// Question is the ID of a question in which the user picked the account
-	// for the pictures, after another was refused.
-	Question string `json:"question,omitempty"`
-	// Retry tries the account although its last pictures were refused.
-	Retry bool `json:"retry,omitempty"`
 }
 
 type DelegateResult struct {
@@ -607,133 +602,7 @@ type DelegateResult struct {
 	Account string `json:"account,omitempty"`
 	// Text is the delegate's final assistant message.
 	Text string `json:"text"`
-	// Made counts the pictures the image tool made, also those the agent
-	// threw away: each is taken from the account's quota.
-	Made int `json:"made,omitempty"`
 	// Failed says why a run for pictures ended early. What it made before
-	// is there, on Account.
+	// is there.
 	Failed string `json:"failed,omitempty"`
-	// Until is when an account for pictures frees up, if a run for pictures
-	// ended because all are at a limit.
-	Until time.Time `json:"until,omitzero"`
-	// Refused is set when the account had no pictures left. SessionID is
-	// empty when that was known before and nothing was started.
-	Refused *PictureRefusal `json:"refused,omitempty"`
-}
-
-// PictureMaker is the company behind an agent that makes pictures.
-func PictureMaker(agent string) string {
-	if agent == "codex" {
-		return "OpenAI"
-	}
-	return "Google"
-}
-
-// PathPictures: POST PicturesLater -> PicturesLaterResult.
-const PathPictures = "/v1/pictures"
-
-// PicturesLater says which pictures of a directory in the working tree could
-// not be made. The session is told to make them once that is likely to work,
-// also when its turn has ended by then. None missing: nothing is waited for.
-type PicturesLater struct {
-	Dir     string   `json:"dir"`
-	Missing []string `json:"missing"`
-	// Until is when Google makes pictures again, zero if that is not known
-	// (no capacity, for example).
-	Until time.Time `json:"until,omitzero"`
-}
-
-// PicturesLaterResult: At is when the session is told, zero if it is not:
-// nothing is missing, or it was tried too often.
-type PicturesLaterResult struct {
-	At time.Time `json:"at,omitzero"`
-	// By is who is asked instead, because the provider of the session's agent
-	// does not support turns nobody asked for: "agent" (another one takes the
-	// session over) or "user". Empty: the session itself is told.
-	By string `json:"by,omitempty"`
-}
-
-// PictureRefusal says that an account's quota for pictures is used up, and
-// how the user's other accounts stand.
-type PictureRefusal struct {
-	Until time.Time `json:"until"`
-	// Guess: the provider named no time, Until is only when to try again.
-	Guess bool `json:"guess,omitempty"`
-	// Limited: not the pictures are used up but all usage of the account.
-	Limited  bool             `json:"limited,omitempty"`
-	Message  string           `json:"message,omitempty"` // the provider's words
-	Accounts []PictureAccount `json:"accounts"`
-	// Question is what to ask the user about this refusal. QuestionID is set
-	// once this session has asked it, Answer once they answered, Picked when
-	// that names an account: it holds as long as the refusal.
-	Question   string `json:"question"`
-	QuestionID string `json:"question_id,omitempty"`
-	Answer     string `json:"answer,omitempty"`
-	Picked     string `json:"picked,omitempty"`
-}
-
-type PictureAccount struct {
-	Account string    `json:"account"`
-	Plan    string    `json:"plan,omitempty"`
-	State   string    `json:"state"`
-	Until   time.Time `json:"until,omitzero"`
-	Guess   bool      `json:"guess,omitempty"`
-}
-
-// PictureGuess is after how long a refused account is worth another try if
-// Google named no time.
-const PictureGuess = 6 * time.Hour
-
-// PicturesWithout is the answer that opens no other account.
-const PicturesWithout = "Go on without"
-
-// PictureErrorMark begins the line in which an agent that makes pictures
-// repeats the error of its image tool. Nothing else it writes is taken for
-// one: its descriptions can be about quotas and limits too.
-const PictureErrorMark = "IMAGE ERROR:"
-
-// PictureAccount.State
-const (
-	PicturesOpen      = "open"        // may have pictures left
-	PicturesRefused   = "refused"     // its quota for pictures is used up
-	PicturesLimited   = "limited"     // at its usage limit for everything
-	PicturesNeedLogin = "needs_login" // it lost its login
-)
-
-// PathModels3D: POST a form with the pictures as the files "front", "left",
-// "back" and "right" (only the first is required) and the fields quality,
-// faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
-// stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
-// it. PathModel3DTools: GET -> what the service says about its tools.
-// PathModel3DEdits: POST a form with a GLB as the file "model" and the fields
-// edit (a model3d.Edit as JSON) and again -> Model3D, followed like one from
-// pictures. PathModel3DMoves: GET ?rig=biped -> []model3d.Motion.
-const (
-	PathModels3D     = "/v1/models3d"
-	PathModel3D      = "/v1/models3d/{id}"
-	PathModel3DFile  = "/v1/models3d/{id}/file"
-	PathModel3DTools = "/v1/models3d-tools"
-	PathModel3DEdits = "/v1/models3d-edits"
-	PathModel3DMoves = "/v1/models3d-moves"
-
-	// MaxModel3DPicture is the most one picture may have.
-	MaxModel3DPicture = 10 << 20
-	MaxModel3DWait    = time.Minute
-	// MaxModel3DFile is the most a model to edit may have.
-	MaxModel3DFile = 100 << 20
-)
-
-// Model3D is a textured 3D model a paid service makes from pictures.
-type Model3D struct {
-	ID      string `json:"id"`
-	Service string `json:"service"`
-	// State is starting, running, done, failed or lost (ordered, but nobody
-	// knows whether the service took it).
-	State   string `json:"state"`
-	Percent int    `json:"percent,omitempty"`
-	Credits int    `json:"credits"` // of the service; expected until it is done
-	Message string `json:"message,omitempty"`
-	Note    string `json:"note,omitempty"` // what is made otherwise than ordered
-	// Reused: the same order was there already, so this call cost nothing.
-	Reused bool `json:"reused,omitempty"`
 }

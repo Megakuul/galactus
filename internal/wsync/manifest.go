@@ -112,7 +112,7 @@ const StateDir = ".galactus"
 
 // CargoDir begins the name of a directory at the root of the tree that is
 // listed whole, whatever the ignore files say: what a job needs and Git must
-// never pick up, for as long as a command runs (galactus shrink3d).
+// never pick up, for as long as a command runs (galactus blender, shrink3d).
 const CargoDir = ".galactus-cargo-"
 
 // ModeSymlink is set in ManifestEntry.Mode for symbolic links.

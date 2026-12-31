@@ -508,13 +508,12 @@ func (m *Manager) followSince(ctx context.Context) (time.Time, error) {
 type followAct int
 
 const (
-	followNothing  followAct = iota
-	followAnswers            // send what the user answered
-	followDrop               // the user said to leave it
-	followCheck              // the next check, or go on after a failure
-	followTell               // file a question in its name
-	followPictures           // tell it to make the pictures that were missing
-	followLook               // have another agent look at it (standin.go)
+	followNothing followAct = iota
+	followAnswers           // send what the user answered
+	followDrop              // the user said to leave it
+	followCheck             // the next check, or go on after a failure
+	followTell              // file a question in its name
+	followLook              // have another agent look at it (standin.go)
 )
 
 // standing is where a session is and what to do about it once At has come.
@@ -526,8 +525,8 @@ type standing struct {
 	line    []string
 	answers []core.Question
 	open    int          // unanswered questions
-	standIn core.Account // who looks at it or takes it over, for followLook and followPictures
-	// alone: nobody may look at it, which pictures do not wait for.
+	standIn core.Account // who looks at it or takes it over, for followLook
+	// alone: nobody may look at it.
 	alone bool
 	// down: it stopped because something went down, not because it was done
 	// or did not get further.
@@ -547,19 +546,13 @@ type standing struct {
 	stuck bool
 }
 
-// standing says where a session is, with the pictures it still waits for.
+// standing says where a session is.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st, err := m.standingWork(ctx, v, s, set, since)
 	if err != nil || st.State == "" || st.rec.Left {
 		return st, err
 	}
-	now := time.Now()
-	if (st.State != core.FollowUpOff || st.alone) && set.Enabled {
-		if st, err = m.standingPictures(ctx, s, st, now); err != nil {
-			return st, err
-		}
-	}
-	if st.wroteQuestion(s, now) {
+	if st.wroteQuestion(s, time.Now()) {
 		// The user has to hear of a decision it only wrote down, whatever
 		// becomes of the session.
 		last := s.UpdatedAt
@@ -595,8 +588,6 @@ func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	switch st.act {
 	case followNothing:
 		return st.State == core.FollowUpDone || st.State == core.FollowUpOff
-	case followPictures:
-		return true
 	case followCheck, followLook:
 		return st.At.Sub(now) > askSoon
 	}
@@ -1040,12 +1031,6 @@ func (m *Manager) followSweep(ctx context.Context, now time.Time) error {
 				}
 				checking++
 				err = m.startLook(ctx, s, st)
-			case followPictures:
-				if full || checking >= maxChecking {
-					continue
-				}
-				checking++
-				err = m.sendPictures(ctx, s, st, now)
 			}
 		}
 		if err != nil {
@@ -1174,7 +1159,11 @@ func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool,
 
 func (m *Manager) sendAnswers(ctx context.Context, s core.Session, st standing) error {
 	var b strings.Builder
-	b.WriteString("The user answered:\n\n")
+	if slices.ContainsFunc(st.answers, func(q core.Question) bool { return !strings.HasPrefix(q.Answer, withdrawnMark) }) {
+		b.WriteString("The user answered:\n\n")
+	} else {
+		b.WriteString("A question of yours was withdrawn:\n\n")
+	}
 	var by []string
 	for _, q := range st.answers {
 		by = append(by, q.AnsweredBy)

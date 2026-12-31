@@ -41,7 +41,6 @@ import (
 	"github.com/megakuul/galactus/internal/guard"
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
-	"github.com/megakuul/galactus/internal/model3d"
 	"github.com/megakuul/galactus/internal/nodes"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
@@ -74,7 +73,6 @@ type App struct {
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
-	models3D    *model3d.Service
 	tests       *testlog.Service
 	Accounts    *accounts.Pool
 	Inbox       *inbox.Inbox
@@ -275,8 +273,6 @@ func (a *App) build() error {
 		}
 	}
 
-	a.models3D = &model3d.Service{Maker: model3d.NewStudio(), Settings: a.Settings, KV: a.Store,
-		LoginLost: func(service string) { a.Bus.Publish(core.TopicModels3DLogin, service) }}
 	a.tests = testlog.New(a.Store, a.Projects.TestsInFull, log)
 	a.Projects.TestNotes = a.tests.Notes
 	a.AgentAPI = agentapi.New(agentapi.Deps{
@@ -290,7 +286,6 @@ func (a *App) build() error {
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,
-		Models3D:    a.models3D,
 		Session:     a.Store.GetSession,
 		ServerLoad: func(ctx context.Context) *core.ServerLoad {
 			if a.Sessions == nil {
@@ -520,7 +515,6 @@ func (a *App) build() error {
 			Accounts:        a.Settings,
 			Apps:            a.Projects,
 			Users:           a.Settings,
-			Models3D:        a.models3D,
 			IdentityChanged: a.Sessions.RefreshIdentity,
 			GalactusEmail:   func() string { return a.Settings.Get().GalactusEmail },
 			SetGalactusEmail: func(email string) error {
@@ -758,11 +752,6 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Projects.Recover(runCtx)
-	}()
-	a.bg.Add(1)
-	go func() {
-		defer a.bg.Done()
-		a.models3D.KeepLogin(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

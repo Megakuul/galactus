@@ -243,30 +243,20 @@ func TestConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-func TestModel3DLogin(t *testing.T) {
-	s, _ := newStore(t)
-	key, login := filepath.Join(s.dir, model3dKeyFile), filepath.Join(s.dir, model3dLoginFile)
-	if err := os.WriteFile(key, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := s.Model3DLogin(); err != nil || b != nil {
-		t.Errorf("none: %q %v", b, err)
-	}
-	if err := s.SetModel3DLogin([]byte("secret")); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := s.Model3DLogin(); string(b) != "secret" || mode(t, login) != 0o600 {
-		t.Errorf("%q, mode %v", b, mode(t, login))
-	}
-	if _, err := os.Stat(key); err == nil {
-		t.Error("the key the login replaces is still there")
-	}
-	for range 2 {
-		if err := s.SetModel3DLogin(nil); err != nil {
-			t.Error(err)
+// What was stored for the image-to-3D service that Galactus used until D197 goes at a start.
+func TestOldModel3DLogin(t *testing.T) {
+	s, cfg := newStore(t)
+	for _, name := range oldFiles {
+		if err := os.WriteFile(filepath.Join(s.dir, name), []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(login); err == nil {
-		t.Error("the login is still there")
+	if _, err := New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range oldFiles {
+		if _, err := os.Stat(filepath.Join(s.dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there (%v)", name, err)
+		}
 	}
 }

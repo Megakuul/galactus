@@ -61,17 +61,11 @@ and why something is as it is to `DECISIONS.md`.
   Not yet tried on real devices.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
-  with Nix. Not yet tried with a model from Tripo's website.
-
-- **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
-  plan: seen 2026-12-26 with one picture and with three views (compared in `VERIFIED.md`).
-- **More of Tripo** (`galactus edit3d`, D181, D183) cuts a GLB into parts, makes it low poly, gives it a
-  skeleton and movements. Each was done once with the owner's account on 2026-12-26 and
-  judged from renders (`VERIFIED.md`). Completing cut parts is left out: it came out badly.
-  The steps for pictures say that whoever will move stands with limbs clear of the body; views in
-  a pose other than the picked one have not been made for real.
-  Not tried: skeletons other than a biped, `balanced` and `detailed` parts, low poly
-  and a skeleton in one order, a movement added after days.
+  with Nix. Not yet tried with a large model the user made.
+- **Agents build 3D models with Blender** (`galactus blender`, D197) on a Linux machine with
+  Nix; there is nothing to install. Tried on 2026-12-31 with a tank (`VERIFIED.md`). On macOS and
+  Windows machines alone there is no Blender: agents build in code then. Pictures are made by
+  Codex only, and only where they help; not yet seen on this installation.
 
 ## What does not do what was asked for yet
 

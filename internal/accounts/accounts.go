@@ -173,9 +173,6 @@ func present(a core.Account, l load, now time.Time) core.Account {
 	if !u.LimitedUntil.IsZero() && !u.LimitedUntil.After(now) {
 		u.LimitedUntil = time.Time{}
 	}
-	if !u.PicturesUntil.After(now) {
-		u.PicturesUntil, u.PicturesGuess = time.Time{}, false
-	}
 	// A percentage describes only the period it was measured in; see the
 	// core.Usage.Free.
 	if !u.WindowResets.IsZero() && !u.WindowResets.After(now) {
@@ -466,9 +463,6 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 		// limit the provider lifted.
 		m.LimitedUntil, m.LimitedAt = time.Time{}, time.Time{}
 	}
-	if !u.PicturesUntil.IsZero() {
-		m.PicturesUntil, m.PicturesGuess = u.PicturesUntil, u.PicturesGuess
-	}
 	if !u.WindowNext.IsZero() {
 		m.WindowNext = u.WindowNext
 	}
@@ -591,7 +585,7 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 // liftMoments are the moments at which an account's presented usage changes
 // without a new report.
 func liftMoments(u core.Usage) []time.Time {
-	at := []time.Time{u.LimitedUntil, u.WindowResets, u.WeeklyResets, u.PicturesUntil}
+	at := []time.Time{u.LimitedUntil, u.WindowResets, u.WeeklyResets}
 	for _, l := range u.Models {
 		at = append(at, l.LimitedUntil, l.WindowResets, l.WeeklyResets)
 	}

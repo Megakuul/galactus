@@ -24,8 +24,7 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 | Usage is read while a turn runs, so that “Keep free for me” can stop it | yes | yes | partly (provider) |
 | A session at a long limit moves to another account by itself | yes | no (provider) | no (provider) |
 | The conversation comes along to another account | yes | yes | partly (not built yet) |
-| Making pictures | no (CLI) | partly (provider) | yes |
-| Missing pictures are made later, when the quota is back | yes | yes | partly (provider) |
+| Making pictures | no (CLI) | partly (provider) | no (left out by choice) |
 
 ## The gaps, their reasons, and what does the job instead
 
@@ -41,6 +40,6 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 - **A session at a long limit moves to another account by itself, Codex** (provider): OpenAI's terms forbid getting around rate limits. The session names an account that is free, and you move it with one press.
 - **A session at a long limit moves to another account by itself, Antigravity** (provider): Google has suspended accounts that were switched automatically. The session names an account that is free, and you move it with one press.
 - **The conversation comes along to another account, Antigravity** (not built yet): Whether the CLI opens a conversation of another account has not been tried; it takes two Google accounts. If it does not, a new conversation reads Galactus's record of the session.
-- **Making pictures, Claude** (CLI): The CLI has no tool for it. Any session has them made by an Antigravity or Codex account (“galactus imagine”).
-- **Making pictures, Codex** (provider): ChatGPT's free plan has no pictures in the CLI; the paid ones do. Pictures are only made on accounts with a paid plan, or on an Antigravity account.
-- **Missing pictures are made later, when the quota is back, Antigravity** (provider): Google's terms allow its CLI in scripts, but its developer forum says that requests nobody made are not supported on personal plans and can lock the account. A Claude or Codex account takes the session over and has them made, if the project allows one. Otherwise you are asked once the quota is back.
+- **Making pictures, Claude** (CLI): The CLI has no tool for it. Any session can have them made by a Codex account (“galactus imagine”), or goes on without.
+- **Making pictures, Codex** (provider): ChatGPT's free plan has no pictures in the CLI; the paid ones do. Pictures are only made on accounts with a paid plan.
+- **Making pictures, Antigravity** (left out by choice): Its CLI can, but the quota for pictures is small, and sessions kept asking about it. A Codex account makes them, or the session goes on without.

@@ -1,0 +1,73 @@
+package session
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+func TestObsoleteQuestions(t *testing.T) {
+	for want, qs := range map[bool][]core.Question{
+		true: {
+			{Text: `Google makes no more pictures on "Main" until 3 Jan 10:00 UTC. Go on with another account?`, Options: []string{"Second", "Go on without"}},
+			{Text: `Pictures missing in "A tank" can probably be made now: view top. Should the session make them?`, Options: []string{followGoOn, followLeave}},
+			{Text: "The Google account has no quota left for images. How do I go on?", Options: []string{"Wait", "Use the Codex account"}},
+			{Text: "Should I make the tank with Tripo?", OptionNotes: []string{"costs 45 credits"}, Options: []string{"Yes", "No"}},
+		},
+		false: {
+			{Text: "Which look?", Options: []string{"Desert", "Forest"}},
+			{Text: "How many pictures may an account upload in the free plan?", Options: []string{"10", "100"}},
+			{Text: "Which of your three Tripo models is the enemy?"},
+			{Text: "Which Google account should the login use?"},
+		},
+	} {
+		for _, q := range qs {
+			if obsolete(q) != want {
+				t.Errorf("%q: %v", q.Text, !want)
+			}
+		}
+	}
+}
+
+// At the first start after the update such questions are taken back, and their
+// sessions go on: by themselves, or looked after by another agent where the
+// provider wants a person behind every request. Other questions stay.
+func TestWithdrawObsolete(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	ask := func(id, text string) string {
+		q, err := h.inbox.Ask(ctx, core.Question{ProjectID: "p1", SessionID: id, Text: text, Options: []string{"Second", "Go on without"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q.ID
+	}
+	const pictures = `Google makes no more pictures on "Main" until 3 Jan 10:00 UTC. Go on with another account?`
+	s, other, agy := h.rested("say:asked"), h.rested("say:asked"), h.antigravity("say:asked")
+	mine, look, theirs := ask(s.ID, pictures), ask(other.ID, "Which look?"), ask(agy.ID, pictures)
+	if err := h.store.KVDelete(ctx, kvNamespace, withdrawnKey); err != nil {
+		t.Fatal(err)
+	}
+	h.shutdown(h.m)
+	h.open()
+	for id, want := range map[string]bool{mine: true, theirs: true, look: false} {
+		if q, _ := h.inbox.Get(ctx, id); q.Answered != want || want && !strings.HasPrefix(q.Answer, withdrawnMark) {
+			t.Errorf("%q: %+v", q.Text, q)
+		}
+	}
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "A question of yours was withdrawn")
+	h.wantUntouched(agy.ID)
+	h.wantFollow(agy.ID, core.FollowUpScheduled, "checks whether everything")
+
+	// Once: a later question is the user's.
+	h.waitState(s.ID, core.SessionIdle)
+	again := ask(s.ID, pictures)
+	h.shutdown(h.m)
+	h.open()
+	if q, _ := h.inbox.Get(ctx, again); q.Answered {
+		t.Error("withdrawn a second time")
+	}
+}

@@ -296,7 +296,7 @@ func (s *Server) uses(r *http.Request, k access.Kind) func(id string) bool {
 // What it does not recognise is for administrators and maintainers only, the
 // reports of the guard for administrators.
 func (s *Server) visible(ctx context.Context, u access.User, topic string, payload any) bool {
-	if topic == core.TopicGuard || topic == core.TopicModels3DLogin {
+	if topic == core.TopicGuard {
 		return u.Admin()
 	}
 	if v, ok := payload.(core.Seen); ok || topic == core.TopicSeen {

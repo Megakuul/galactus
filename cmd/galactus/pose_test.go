@@ -7,20 +7,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/agentapi/wire"
-	"github.com/megakuul/galactus/internal/core"
 )
 
-// The key poses of a tank: the quota is used up first, then one picture gives
+// The key poses of a tank: none can be made first, then one picture gives
 // four of them, one with another design is thrown out, and the frames of the
 // animation are put under the others.
 func TestImaginePoses(t *testing.T) {
-	pool := &googleAccounts{as: []core.Account{{ID: "a", Provider: core.AgentAntigravity, Label: "Main"}}}
-	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
-	w := &waiter{studio: &studio{accounts: pool}, later: map[string][]string{}, at: time.Now().Add(time.Hour)}
+	h := newHarness(t, workstation())
+	w := &painter{}
 	h.srv.SetDelegates(w)
 	plain := func(c color.RGBA) func(int, int) color.RGBA { return func(int, int) color.RGBA { return c } }
 	put := func(name string, data []byte) {
@@ -39,21 +35,17 @@ func TestImaginePoses(t *testing.T) {
 	yellow := color.RGBA{220, 220, 30, 255}
 	put("pick.png", pngOf(t, 320, 180, plain(yellow)))
 
-	w.paint = func(string) string {
-		return "IMAGE ERROR: You have exhausted your quota on this model. Resets in 5h"
-	}
 	code, _, errOut := h.run(t, "imagine", "--ref", "pick.png", "--out", "tank",
 		"--pose", "Standing: engine idle", "--pose", "turret turned 1.5s: turret 60 degrees left", "--pose", "recoil 0.1s: barrel back",
 		"--pose", "bump 1.5s: nose up", "--pose", "dust 1s: dust behind the tracks", "the tank")
-	if code != wire.ExitUnavailable || len(w.later["tank"]) != 4 {
-		t.Fatalf("refused: exit %d, %v: %s", code, w.later, errOut)
+	if code != wire.ExitUnavailable {
+		t.Fatalf("none made: exit %d: %s", code, errOut)
 	}
 	contains(t, "prompt", w.starts[0].Prompt, "Generate 1 picture(s)", "top left: turret 60 degrees left", "bottom right: dust behind", "camera does not move", "/pick.png\n")
 	contains(t, "notes without pictures", notes(), "1. **standing**, at the start. engine idle", "`poses/standing.jpg`",
 		"3. **recoil**, at 1.6 s, takes 0.1 s from the pose before. barrel back\n   no picture yet")
 
-	pool.as[0].Usage = core.Usage{}
-	w.paint = func(string) string {
+	w.paint = func() {
 		put("tank/1.png", pngOf(t, 400, 224, func(x, y int) color.RGBA {
 			switch {
 			case y < 112 && x < 200:
@@ -65,15 +57,14 @@ func TestImaginePoses(t *testing.T) {
 			}
 			return grey
 		}))
-		return "done"
 	}
 	code, out, errOut := h.run(t, "imagine", "--resume", "tank")
 	if code != 0 || out != "tank/poses/standing.jpg\ntank/poses/turret-turned.jpg\ntank/poses/recoil.jpg\ntank/poses/bump.jpg\ntank/poses/dust.jpg\n" {
 		t.Fatalf("exit %d %q: %s", code, out, errOut)
 	}
-	contains(t, "what to check", errOut, "beside pick.png", "--discard", "1 picture(s) taken from the quota")
-	if len(w.later) != 0 || strings.Contains(notes(), "no picture") {
-		t.Errorf("still missing: %v\n%s", w.later, notes())
+	contains(t, "what to check", errOut, "beside pick.png", "--discard")
+	if strings.Contains(notes(), "no picture") {
+		t.Errorf("still missing:\n%s", notes())
 	}
 
 	if code, _, errOut := h.run(t, "imagine", "--resume", "tank", "--discard", "recoil"); code != 0 {

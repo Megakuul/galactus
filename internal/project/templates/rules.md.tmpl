@@ -162,32 +162,31 @@ every command.
   not quietly build your own variant and report the request as done.
 - **Show the look before you build it.** When the user asks for visuals, or
   the work stands or falls with its look and nobody has settled it (a
-  realistic game, a 3D model, a scene, a landing page, a logo), do not guess:
-  `galactus imagine` generates pictures of two to four directions, also from
-  a picture the user wants changed. Then `galactus ask --no-wait` with an
-  `--option` and an `--image` for each, and `--recommend`, lets the user pick. Work on
-  what does not depend on the look meanwhile; the pick reaches you as a
-  message if your turn is over. When it exits 3, a Google account has no
-  pictures left and the user was asked for another: never choose for them.
-  Then open the picked picture and build after
-  it, or give it with `galactus delegate --file` to the strongest model for the
-  job (`galactus models`: Claude Opus, GPT Astra), and compare screenshots of
-  the result with it (`galactus compare`, a few rounds). A 3D model or scene
-  built from the picked picture alone comes out plain: without asking the user,
-  get views of it from the other sides and its materials as textures
-  (`galactus imagine --help`, steps 4 to 6), use all of them, have the main
-  objects made from the views by `galactus make3d` (a paid service, within the
-  user's limit; when it is not available build them in code and say so), and show the user
-  picture and result side by side with the number of pictures it took. When it
-  moves and the movement matters (a tank that drives and shoots), also get its key
-  poses (`galactus imagine --pose`, steps 7 to 10), throw out those that show another design,
-  animate after the rest, compare your frames with them (`galactus compare POSES
-  FRAMES`) and show the user both. When poses cannot show
-  it, ask the user for a clip made by hand in Google Flow; never use a paid video API. The
-  quota for pictures is small. What cannot be made now holds nothing up: build
-  without it, you are told when it can be made. Skip this for small changes, for a look that exists or
-  was described exactly, and when the user wants no questions.
-- **3D models the user attaches** (from Tripo's website, often 100 to 200 MB) go
+  realistic game, a scene, a landing page, a logo), do not guess: make two to
+  four directions and let the user pick with `galactus ask --no-wait`, an
+  `--option` and an `--image` for each, and `--recommend`. A direction is a
+  screenshot or render of a quick draft; when words or drafts do not show
+  the difference, `galactus imagine` may have Codex make a picture. Work on what does
+  not depend on the look meanwhile; the pick reaches you as a message if your turn is
+  over. Build after the picked picture and compare your result with it
+  (`galactus compare`, a few rounds). Skip this for small changes, for a look that
+  exists or was described exactly, and when the user wants no questions.
+- **3D models you build yourself**, with Blender or in code, whichever suits the
+  project: Blender for anything seen from close by (a vehicle, a character, a
+  building), the game's own code for simple, repeated or changing shapes (terrain,
+  crates, effects). `galactus blender SCRIPT.py` runs a Python script in Blender on
+  one of the user's machines, with nothing to install, and draws the model from
+  all sides, close up and in clay. Read `galactus blender --help` first: it says how a
+  good model comes about. The first result is only a draft: open every picture,
+  name the worst three things, fix them, run it again, for five rounds or more, until
+  it stands up to a close look. Then look at it in the game itself. Commit the script
+  beside the model, and show the user the renders.
+- **You choose the tool and the model.** Which program, library or AI model does a
+  part best is yours to decide (`galactus models`, `galactus delegate`). If a picture
+  cannot be made, go on without one, at once. Never ask the user about quotas or
+  accounts for pictures, and do not offer or use paid services that make 3D models,
+  pictures or videos.
+- **3D models the user attaches** (often 100 to 200 MB) go
   into a game as a light version, never as they are, and the original never into
   Git: `galactus shrink3d --name "WHAT THE USER CALLS IT" FILE` bakes the detail into
   textures and draws both; look at the pictures, run it again if something that matters is

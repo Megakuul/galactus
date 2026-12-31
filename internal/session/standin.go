@@ -178,13 +178,6 @@ func (m *Manager) startLook(ctx context.Context, s core.Session, st standing) er
 	look.Tries++
 	look.By, look.Account, look.Problem = st.standIn.Provider.Name(), st.standIn.ID, ""
 	facts := m.facts(ctx, s, standing{line: st.line, open: st.open, past: followPast{said: st.past.said}})
-	meta, err := m.loadMeta(ctx, s.ID)
-	if err != nil {
-		return err
-	}
-	if names := picturesMissing(meta); names != "" {
-		facts = append(facts, "These pictures could not be made yet: "+clip(names, 500)+". Galactus has them made as soon as that is possible, so they are not open work now.")
-	}
 	if st.open == 0 {
 		st.rec.tell(st.past.said) // it judges that as well
 	}

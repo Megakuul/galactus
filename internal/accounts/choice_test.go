@@ -161,25 +161,3 @@ func TestPickGooglePlans(t *testing.T) {
 		}
 	}
 }
-
-// A refused quota for pictures is kept over other reports, keeps the account
-// from no other work and goes at its time.
-func TestPicturesRefused(t *testing.T) {
-	h := newHarness(t)
-	ctx := t.Context()
-	a, _ := h.p.Add(ctx, core.AgentAntigravity, "g")
-	until := t0.Add(6 * 24 * time.Hour)
-	for _, u := range []core.Usage{{WindowPercent: -1, WeeklyPercent: -1, PicturesUntil: until}, {WindowPercent: 10, WeeklyPercent: 10}} {
-		if err := h.p.ReportUsage(ctx, a.ID, u); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := h.p.Pick(ctx, core.AgentAntigravity, "")
-	if err != nil || !got.Usage.PicturesUntil.Equal(until) {
-		t.Fatalf("%+v, %v", got.Usage, err)
-	}
-	h.clk.set(until)
-	if got, _ := h.p.Get(ctx, a.ID); !got.Usage.PicturesUntil.IsZero() {
-		t.Fatalf("still refused after the reset: %+v", got.Usage)
-	}
-}

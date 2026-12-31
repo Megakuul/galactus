@@ -6,11 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
@@ -31,38 +28,6 @@ type Delegates interface {
 // is not sent to it again.
 type answerReader interface {
 	AnswerRead(ctx context.Context, sessionID, questionID string) error
-}
-
-// pictureWaiter (Delegates): remembers pictures that are to be made later.
-type pictureWaiter interface {
-	PicturesLater(ctx context.Context, sessionID, dir string, missing []string, until time.Time) (time.Time, core.PicturesBy, error)
-}
-
-func (ss *session) handlePictures(w http.ResponseWriter, r *http.Request) {
-	var req wire.PicturesLater
-	if !decodeBody(w, r, &req) {
-		return
-	}
-	ss.srv.mu.Lock()
-	pw, ok := ss.srv.delegates.(pictureWaiter)
-	ss.srv.mu.Unlock()
-	if !ok {
-		writeUnavailable(w, "this control plane does not remember missing pictures")
-		return
-	}
-	if !filepath.IsLocal(req.Dir) || len(req.Dir) > 300 || strings.ContainsFunc(req.Dir, unicode.IsControl) || len(req.Missing) > 20 {
-		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "name a directory in the working tree and at most 20 missing pictures")
-		return
-	}
-	for i, name := range req.Missing {
-		req.Missing[i] = firstWords(name, 60)
-	}
-	at, by, err := pw.PicturesLater(r.Context(), ss.s.ID, req.Dir, req.Missing, req.Until)
-	if err != nil {
-		writeCoreErr(w, err)
-		return
-	}
-	writeJSON(w, wire.PicturesLaterResult{At: at, By: string(by)})
 }
 
 // SetDelegates enables `galactus delegate`. Call it before sessions start.
@@ -143,42 +108,10 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		Model:     req.Model,
 		Effort:    req.Effort,
 	}
-	var mine []core.Account // the accounts pictures may be made on
 	if req.Pictures {
-		start.Pictures, start.PicturesRetry = true, req.Retry
-		var err error
-		if mine, err = ss.pictureAccounts(ctx); err != nil {
-			writeCoreErr(w, err)
-			return
-		}
-		if start.Agent == "" {
-			start.Agent = pictureAgent(mine)
-		}
-		if start.Agent == core.AgentCodex && !slices.ContainsFunc(mine, func(a core.Account) bool { return a.Provider == core.AgentCodex }) {
-			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no Codex account this project may use makes pictures; ChatGPT's free plan has none")
-			return
-		}
-		q, about, err := ss.askedPictures(ctx, mine, mine)
-		if err != nil {
-			writeCoreErr(w, err)
-			return
-		}
-		// An answer that names no account is handled as without --question.
-		if req.Question != "" && (req.Question != q.ID || !q.Answered) {
-			if start.AccountID, err = ss.chosenAccount(ctx, req.Question, mine); err != nil {
-				writeCoreErr(w, err)
-				return
-			}
-		} else if !req.Retry || req.Question != "" {
-			if start.AccountID, _ = readPictureAnswer(q, mine); q.ID != "" && start.AccountID == "" {
-				writeJSON(w, wire.DelegateResult{Agent: string(about.Provider), Account: accountLabel(mine, about.ID), Refused: ss.pictureRefusal(ctx, about, "")})
-				return
-			}
-		}
-		if start.AccountID != "" {
-			start.AccountWhy = "picked by the user for the pictures"
-			start.Agent = mine[slices.IndexFunc(mine, func(a core.Account) bool { return a.ID == start.AccountID })].Provider
-		}
+		// Only Codex makes them, and nobody is asked about accounts for it
+		// (D197). Without one the caller goes on without pictures.
+		start.Agent, start.Pictures = core.AgentCodex, true
 	}
 	child, err := d.StartDelegate(ctx, ss.s.ID, start)
 	if child.ID != "" {
@@ -191,41 +124,26 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	if err != nil {
-		if a, ok := refusedAccount(err); ok {
-			writeJSON(w, wire.DelegateResult{Agent: string(a.Provider), Account: accountLabel(mine, a.ID), Refused: ss.pictureRefusal(ctx, a, "")})
-			return
-		}
 		if errors.Is(err, core.ErrNoAccount) {
-			// Its accounts are at their limit and another provider's is not:
-			// the user is asked, as after a refusal.
 			if req.Pictures {
-				if res, ok := ss.picturesLimited(ctx, start.Agent); ok {
-					writeJSON(w, res)
-					return
-				}
-			}
-			// The pool's text says when an account frees up.
-			if until := ss.picturesFrom(ctx, start.Agent); req.Pictures && !until.IsZero() {
-				writeJSON(w, wire.DelegateResult{Agent: string(start.Agent), Failed: "no account for the pictures: " + err.Error(), Until: until})
+				writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no Codex account this project may use can make pictures now (ChatGPT's free plan has none): "+err.Error())
 				return
 			}
+			// The pool's text says when an account frees up.
 			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no account for the delegate: "+err.Error())
 			return
 		}
 		writeCoreErr(w, err)
 		return
 	}
-	var watch pictureWatch
-	var see func(core.Event)
-	if req.Pictures {
-		see = watch.see
-	}
-	text, err := waitDelegate(ctx, d, child.ID, see)
-	res := wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text, Made: watch.count}
-	if i := slices.IndexFunc(mine, func(a core.Account) bool { return a.ID == child.AccountID }); i >= 0 {
-		res.Account = accountLabel(mine, child.AccountID)
-		if a := ss.recordPictures(ctx, mine[i], watch.limit, watch.made); watch.limit != nil {
-			res.Refused = ss.pictureRefusal(ctx, a, watch.limit.Message)
+	text, err := waitDelegate(ctx, d, child.ID)
+	res := wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text}
+	if accs := ss.srv.deps.Accounts; accs != nil {
+		all, _ := accs.List(context.WithoutCancel(ctx))
+		for _, a := range all {
+			if a.ID == child.AccountID {
+				res.Account = a.Label
+			}
 		}
 	}
 	on := ""
@@ -241,13 +159,8 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		status, failed = http.StatusGatewayTimeout, fmt.Sprintf("the delegate (session %s%s) did not finish within %s and was stopped; what it changed in the working tree is still there", child.ID, on, timeout)
 	}
 	if req.Pictures {
-		// Some may be made: the account that made them is named with them.
-		if limited, ok := ss.picturesLimited(ctx, child.Agent); ok && res.Refused == nil {
-			res.Refused = limited.Refused
-			writeJSON(w, res)
-			return
-		}
-		res.Failed, res.Until = failed, ss.picturesFrom(ctx, start.Agent)
+		// Some may be made.
+		res.Failed = failed
 		writeJSON(w, res)
 		return
 	}
@@ -255,8 +168,8 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitDelegate follows the delegate's events until its turn has ended and
-// returns its last assistant message. see, unless nil, gets every event.
-func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Event)) (string, error) {
+// returns its last assistant message.
+func waitDelegate(ctx context.Context, d Delegates, id string) (string, error) {
 	var (
 		after   int64
 		last    string
@@ -271,9 +184,6 @@ func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Eve
 		}
 		for _, e := range evs {
 			after = max(after, e.Seq)
-			if see != nil {
-				see(e)
-			}
 			switch e.Kind {
 			case core.EventAssistant:
 				var a struct {

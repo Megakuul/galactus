@@ -26,7 +26,7 @@ func TestAgentFeatures(t *testing.T) {
 					t.Errorf("%s, %s: a gap where there is none: %+v", f.ID, a, s)
 				}
 			case FeaturePartly, FeatureNo:
-				if s.Why == "" || s.Reason != GapCLI && s.Reason != GapTerms && s.Reason != GapOpen {
+				if s.Why == "" || s.Reason != GapCLI && s.Reason != GapTerms && s.Reason != GapOpen && s.Reason != GapChoice {
 					t.Errorf("%s, %s: no reason: %+v", f.ID, a, s)
 				}
 			default:
@@ -63,7 +63,7 @@ func comparedDoc() string {
 		b.WriteString(" " + a.Name() + " |")
 	}
 	b.WriteString("\n|---|" + strings.Repeat("---|", len(ComparedAgents)) + "\n")
-	word := map[GapReason]string{GapCLI: "CLI", GapTerms: "provider", GapOpen: "not built yet"}
+	word := map[GapReason]string{GapCLI: "CLI", GapTerms: "provider", GapOpen: "not built yet", GapChoice: "left out by choice"}
 	var gaps strings.Builder
 	for _, f := range AgentFeatures() {
 		b.WriteString("| " + f.Name + " |")

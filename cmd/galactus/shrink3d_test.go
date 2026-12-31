@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -123,3 +124,16 @@ func TestShrinkInBlender(t *testing.T) {
 		})
 	}
 }
+
+func glb(doc string) []byte {
+	for len(doc)%4 != 0 {
+		doc += " "
+	}
+	b := []byte("glTF")
+	b = binary.LittleEndian.AppendUint32(b, 2)
+	b = binary.LittleEndian.AppendUint32(b, uint32(20+len(doc)))
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(doc)))
+	return append(append(b, "JSON"...), doc...)
+}
+
+const tankDoc = `{"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[{"count":9},{"count":36}],"materials":[{}],"images":[{},{}]}`

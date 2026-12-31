@@ -107,32 +107,23 @@ project.
 
 - **Wants:** For a landing page or a game you want to choose the direction, not
   correct the result.
-- **Behaves:** When the look matters and is open, the agent generates two to
-  four pictures, you pick one, and it builds after that picture. Needs an
-  Antigravity account, or a Codex account with a paid ChatGPT plan (D107, D169). When Google refuses for a used-up quota, you are
-  asked whether to go on with another of your accounts ("Only when I say so",
-  D149); the account that made or refused them is named.
-  For a 3D model or scene the agent then gets views of it from the other sides and
-  its materials as textures, without asking, and compares its render with the
-  picture for up to five rounds (D153). You see both side by side and how many
-  pictures it took. An object whose movement matters also gets key poses with
-  notes and times, for one more picture; poses with another design are thrown out,
-  and the frames of the animation are compared with the rest (D155). A video is
-  made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
-  without them and puts them in once Google makes some again.
-  The main objects come from a paid image-to-3D service when an
-  administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
-  galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
-  as before when there is none. Such a model, or any other GLB, can be cut into
-  parts and get a skeleton and movements when it needs them (`galactus edit3d`, D181, D183). A heavy model the user attaches is made light for the
-  game, compared with the original in pictures, and found later under the user's name
-  for it (`galactus shrink3d`, D175).
-- **Proof:** "Make a landing page": three pictures arrive as a question; the
-  page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** partly:
-  pictures (2026-12-24), a used-up quota (2026-12-25) and a 3D model with generated
-  views and textures and a tank from the image-to-3D service (2026-12-26) yes; going on with a
-  second Google account no.
+- **Behaves:** When the look matters and is open, the agent shows you two to four
+  directions, you pick one, and it builds after that and compares its result with the
+  pick (`galactus compare`). A direction is a draft it rendered, or a picture by Codex where
+  that really helps and an account that can make one is there (D107, D197). Nobody is asked about
+  picture quotas, accounts for pictures or paid services: "choose fitting tools without asking the
+  user". Without pictures the work goes on.
+- **3D models:** agents "build 3D models themselves with Blender", on your machines, or in
+  code, whichever suits the project (`galactus blender`, D197). The agent looks at renders from
+  several sides and improves the model over several rounds. A heavy model you attach is made
+  light for the game, compared with the original in pictures, and found later under your
+  name for it (`galactus shrink3d`, D175).
+- **Proof:** "Make a landing page": some directions arrive as a question, and the page looks like
+  the one you picked. "Build a tank": a model that holds up from close by, without a
+  question about accounts.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: pictures to pick from
+  (2026-12-24), and a tank built with Blender by an agent on one of the machines
+  (2026-12-31) yes; pictures by Codex on this installation no.
 
 ### R1.7 Nothing gets stuck unnoticed
 

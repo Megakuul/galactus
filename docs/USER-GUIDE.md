@@ -490,7 +490,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `edit3d --out FILE.glb MODEL.glb`, `shrink3d --name NAME FILE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, its parts and movements, a heavy one made light, picture and result side by side (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `blender SCRIPT.py`, `shrink3d --name NAME FILE`, `imagine PROMPT`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; 3D models built with Blender, a heavy one made light, pictures to choose a look from, picture and result side by side (section 6) |
 | Showing results | `screen --job JOB`, `screenshot [--job JOB]`, `artifact PATH`, `artifacts` | live screens, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -755,8 +755,6 @@ instead, without changing anything:
   finishes it. The new session says why.
 - If it waits for a decision of yours, you get it as a question.
 
-The same happens when pictures that were missing can be made later.
-
 Who does that is set in the project's settings under **Work that starts by
 itself**. With **Nobody**, or when the project is limited to accounts that cannot
 do it, you get a question when the session stopped with work not delivered.
@@ -914,103 +912,32 @@ such questions stay as they are.
 
 Ask for visuals, or for something that lives from its look ("a realistic tank
 game", a landing page, a logo), and the agent shows you directions before it
-builds: `galactus imagine` generates pictures with the image model of an
-**Antigravity** account (Nano Banana), and the question in your inbox shows one
-picture for each answer. Press a picture to see it large, press the answer
-below it to pick, or write what should be different. Discord shows the pictures
-too. Your pick goes to the agent as a message, also hours after its turn ended,
-and it builds after that picture, itself or by handing the picture to a
-stronger model. Say "no questions" or describe the look exactly to skip this.
+builds. The question in your inbox shows one picture for each answer: a draft it
+rendered, or a picture made by Codex. Press a picture to see it large, press the
+answer below it to pick, or write what should be different. Discord shows the pictures
+too. Your pick goes to the agent as a message, also hours after its turn ended.
+It builds after that picture, puts its result beside it, corrects what differs, for five
+rounds at most, and shows you both. Say "no questions" or describe the look exactly to
+skip this.
 
-**3D models and scenes** take more than one picture to come close to it. After
-your pick the agent has the same object drawn from the front, the side, the back
-and above, and its materials (for a tank: camouflage, steel, mud) as textures,
-without asking you again. That takes two more pictures, because views share one
-and up to four materials another. It builds with all of them, puts its render
-beside the picture you picked, corrects what differs, for five rounds at most,
-and shows you both with the number of pictures it took. Tell it if you want it
-closer still.
+Pictures by Codex (`galactus imagine`) need a Codex account with a paid ChatGPT plan that
+the project may use; the free plan makes none in the CLI. Agents use them only where a
+picture really helps. If none can be made they go on without: you are not asked about
+quotas or accounts for pictures. Antigravity accounts write code and make no pictures.
+Drafts are in `.visuals` in the session's working tree, which git ignores. The pictures of
+a question are deleted a week after its session was closed.
 
-**Things that move**, when the movement matters ("a tank that drives and
-shoots"), get key poses as well: the object you picked in its important moments,
-such as turret turned, recoil after the shot, nose up on a bump, dust behind the
-tracks. The first pose is your picture itself and the next four share one picture,
-so this takes one more from the quota. Each pose has a note on what happens and how
-long it takes. The agent throws out poses in which the design has changed,
-animates after the rest, puts its own frames under them, corrects what differs, for
-five rounds at most, and shows you both.
+### 3D models
 
-A **video** is never made by itself. Antigravity has no tool for it. When pictures
-cannot show a movement (a gait, cloth), the agent asks you for a clip and gives
-you the text for it. You make it by hand in Google Flow in your browser: 5 seconds of Omni
-Flash at 720p take 15 of the 1000 credits a month in Google AI Pro. Attach it to a message;
-the agent cuts it into single frames (checked on 2026-12-25). Without a clip it goes
-by the poses. The paid Gemini API is not used.
+Agents build 3D models themselves, with **Blender** or in the game's own code, whichever suits the
+project. Blender runs without a window on one of your Linux machines with Nix
+(`galactus blender`); you install nothing, the first time takes some minutes longer. The agent
+writes a script that builds the model, looks at renders from all sides and from close up,
+and improves it over several rounds. Script and model are in the project, so "make the
+barrel longer" is a small change later. Ask for more detail if you want it closer to the
+real thing, or attach photos of it. Without such a machine it is built in code.
 
-The **main objects** (the tank, a character, a creature) can come from a service
-that turns pictures into detailed 3D models with textures: `galactus make3d`.
-It is off until an administrator presses **Log in with Tripo** under **Settings >
-Integrations > 3D models**. Tripo's own page opens, also on a phone; you log in and
-allow it there, and it leads back. Agents then use the credits of your account at
-Tripo Studio (studio.tripo3d.ai), not the separate credit for Tripo's API. A model takes
-about 45 credits, up to 80 at the highest quality. **Tripo's free plan is not
-enough**: by its own list it takes one picture only and lets you download no model of the
-version used here. Agents then order from the front picture alone, and nothing more once
-Tripo has refused a file, so that no further credits are lost; the card says so. With a paid
-plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
-sent to Tripo.
-
-Agents can have Tripo **work on a model** too, one of theirs or a GLB you give them: `galactus edit3d`.
-It cuts a model into parts, so that code can turn a turret or open a door (40 credits); gives a
-character or creature a skeleton (20) with ready-made movements such as walking (10 each) or, for
-figures on two legs, movements described in words (30 each); and makes a model anew with few triangles (35),
-when the free `galactus shrink3d` is not clean enough. The result is one GLB with its parts and movements.
-Agents do this only when the object needs it, under the same monthly limit, and a repeated command is not paid for twice.
-A figure should stand with its arms away from the body in the picture; otherwise the hands
-pull at the clothes when it moves.
-
-If the card says that the login does not allow editing models, press **Log in again** and
-allow it on Tripo's page. Your login is then from before Galactus asked for that. Agents need it to
-cut models into parts and to give them skeletons and movements. Making models works either way.
-
-The login lasts: Galactus renews it by itself, also when nobody uses it. When Tripo
-ends it all the same, you are told on your devices and in Discord, and the card shows
-**Login ended**. It also shows when Tripo did not take the last order, for example
-because the credits are used up. How many credits are left only Tripo's page says. No
-agent ever gets the login.
-
-Agents order nothing beyond the limit you set for a month (500 credits at first), a
-model is paid for once also when Galactus restarts meanwhile, and the agent names the
-price. If an order is cut off so that nobody can tell whether it was paid for, the
-agent is told and has to say so before it orders anew. Only sessions of
-administrators and maintainers can spend credits. Without a login, or when the limit is
-reached, agents build in code as before and say so.
-
-If Google makes no more pictures, or has no capacity, the agent builds with what
-is there and delivers that. Galactus remembers what is missing and tells the
-session when it can be made, also days later: it then improves the model and
-delivers it again. Until then the session stays open. This needs
-**Settings > Follow-up** switched on, as it is unless you changed it; closing the
-session ends it. A session that itself runs on Antigravity is not told: a Claude
-or Codex account takes it over and has the pictures made, or you are asked where the
-project allows none (see [Sessions that stop too early](#sessions-that-stop-too-early)).
-
-This needs a connected Antigravity account that the project may use, or a Codex account
-with a paid ChatGPT plan (the free one makes no pictures in the CLI). Codex makes them when
-no Google account is signed in, when you pick its account, or when you ask for it. Google
-limits pictures separately from text, per account, and apart from the Gemini
-website: pictures can still work there when Antigravity refuses them. A refusal
-is remembered on the account until Google's reset and shown on its card; text
-work goes on. Galactus then asks you whether to go on with another of your
-accounts, because Google's staff say that switching by itself to get past
-a limit is not allowed and can get accounts suspended. After your answer only
-the missing pictures are made, and it holds for that session until the refused
-account makes pictures again. You can also type the answer; if it is not clear
-which account you mean, you are asked once more. With no account left the agent is told when each
-one resets and asks in words instead. You are asked the same way when every Google account
-is at its usage limit and a Codex account could make them. Drafts are in `.visuals` in the session's working tree,
-which git ignores. The pictures of a question are deleted a week after its
-session was closed.
+Models you made elsewhere are welcome too: see [Your own 3D models](#your-own-3d-models).
 
 ## 7. Ideas
 
@@ -1041,9 +968,9 @@ have 25 MB.
 
 ### Your own 3D models
 
-Attach a model you made yourself, for example the GLB from Tripo's website, and say
+Attach a model you made yourself, for example a GLB of 150 MB, and say
 what it is and where it belongs: "This is the Iron Golem, the boss of level 3." The
-agent does not put those 150 MB into the game. `galactus shrink3d` makes a light
+agent does not put it into the game as it is. `galactus shrink3d` makes a light
 version on one of your Linux machines: fewer triangles, the fine detail baked into
 the textures, and textures of a sensible size. The agent compares both in
 pictures, and tells you size and triangles before and after.

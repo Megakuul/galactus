@@ -1,5 +1,5 @@
-// Settings > Integrations: the GitHub token, GitHub Apps, the owner of new repositories,
-// the commit identity and the service for 3D models (docs/API.md, revision 5), and the note other
+// Settings > Integrations: the GitHub token, GitHub Apps, the owner of new repositories
+// and the commit identity (docs/API.md, revision 5), and the note other
 // screens show while GitHub is not connected.
 //
 // Tokens and keys go one way: typed here, sent once, cleared. The server never
@@ -33,10 +33,10 @@ export function integrations(s) {
   const sec = section('Integrations', { id: 'integrations' });
   const body = h('div', { class: 'st-cards' });
   sec.append(
-    h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub, to sign its commits and to have 3D models made. Set here, it is stored on the server and applies at once, without a restart.'),
+    h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
     body);
 
-  const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint), models3d(v, paint)); };
+  const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint)); };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 3 })));
     try {
@@ -320,45 +320,4 @@ function identity(v, paint) {
     note(['GitHub lists a co-author only when the address belongs to an account. Create a GitHub account for Galactus yourself, add and verify the address there (its no-reply address works too), and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture.'], { icon: 'user' }),
     err,
     h('div', { class: 'st-card-foot' }, save));
-}
-
-// The paid service that turns pictures into 3D models (galactus make3d). It is
-// used with the user's account there, so there is a login and no key.
-function models3d(v, paint) {
-  const m = v.models3d;
-  if (!m) return null;
-  const err = h('div');
-  const login = h('button', { class: `btn ${m.logged_in && !m.partial ? '' : 'btn-primary'}`, type: 'button' }, icon('external'), m.partial ? 'Log in again' : m.logged_in ? 'Log in as somebody else' : m.ended ? `Log in with ${m.service} again` : `Log in with ${m.service}`);
-  login.addEventListener('click', () => busy(login, async () => {
-    const { url } = await api.integrations.beginModels3DLogin();
-    location.assign(url);
-  }, err));
-  const logout = m.logged_in ? h('button', { class: 'btn btn-danger-quiet', type: 'button' }, 'Log out') : null;
-  logout?.addEventListener('click', async () => {
-    if (!await confirm({ title: `Log out of ${m.service}?`, message: 'Agents then build 3D objects in code again. Models that are made already stay in their projects.', confirmLabel: 'Log out', danger: true })) return;
-    busy(logout, async () => { paint(await api.integrations.logoutModels3D()); toast(`Logged out of ${m.service}`, { tone: 'ok' }); }, err);
-  });
-  const limit = h('input', { class: 'input', type: 'number', min: '1', max: '100000', step: '1', inputmode: 'numeric', value: String(m.limit) });
-  const save = h('button', { class: 'btn', type: 'button' }, 'Save limit');
-  const submit = () => busy(save, async () => {
-    const n = Number(limit.value);
-    if (!Number.isInteger(n) || n < 1) throw new Error('Enter how many credits a month may cost.');
-    if (n === m.limit) throw new Error('Change the limit first.');
-    paint(await api.integrations.setModels3D({ limit: n }));
-    toast('Limit saved', { tone: 'ok' });
-  }, err);
-  save.addEventListener('click', submit);
-  limit.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-  const status = m.ended ? pill('Login ended', 'warning') : !m.logged_in ? pill('Off', 'muted') : m.error ? pill('Look here', 'warning') : pill('On', 'ok');
-  return card('3D models', 'image', status,
-    h('p', { class: 'card-sub' }, `Agents have ${m.service} turn the picture you picked into a detailed 3D model with textures, for the main objects of games and scenes. Without a login they build them in code, which looks plainer.`),
-    m.logged_in || m.spent ? h('p', { class: 'card-sub' }, `${m.spent} of ${m.limit} credits spent this month · about ${m.price} a model`) : null,
-    m.ended ? note(`${m.service} has ended the login. Until you log in again, agents build 3D objects in code.`, { tone: 'warning', icon: 'alert' }) : null,
-    m.partial ? note(`This login does not allow editing models: splitting them into parts, skeletons and movements. Log in again with the same account and allow it on ${m.service}'s page. Making models works either way.`, { icon: 'key' }) : null,
-    m.error ? note([`${m.service}: `, m.error], { tone: 'warning', icon: 'alert' }) : null,
-    m.logged_in ? null : note(['It uses the credits of your account at ', external('https://studio.tripo3d.ai', 'studio.tripo3d.ai'), `, not the separate API credit. A model costs about ${m.price} credits. You log in there; Galactus never sees your password. The free plan is not enough: it takes only one picture of an object and does not let you download the newer models.`], { icon: 'key' }),
-    field('Limit a month, in credits', limit, 'Galactus orders nothing beyond it. It counts what administrators and maintainers have made; other users cannot spend it.'),
-    err,
-    h('div', { class: 'st-card-foot' }, logout, save, login),
-    h('p', { class: 'st-foot' }, 'Changing this asks you to confirm with a passkey, unless you did so in the last few minutes.'));
 }

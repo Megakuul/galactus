@@ -2,7 +2,6 @@
 // console, under <DataDir>/settings/:
 //
 //	github-token   a secret, one file each, mode 0600
-//	model3d-key    likewise, for the image-to-3D service
 //	settings.json  the values that are not secret
 //
 // and beside them further GitHub tokens and apps (github.go, githubapp.go) and the users' commit
@@ -31,6 +30,9 @@ const (
 	valuesFile = "settings.json"
 )
 
+// oldFiles held the login to an image-to-3D service until D197. New deletes them.
+var oldFiles = []string{"model3d-login", "model3d-key"}
+
 // Where a value comes from.
 const (
 	SourceConsole = "console"
@@ -46,9 +48,6 @@ type Values struct {
 	// GalactusEmail is an address of Galactus's GitHub account, for the line
 	// that names it as co-author.
 	GalactusEmail string `json:"galactus_email,omitempty"`
-	// Model3DLimit is how many credits of the service 3D models may cost a
-	// month, 0 for the default.
-	Model3DLimit int `json:"model3d_limit,omitempty"`
 	// Checks have to pass before work of any project is delivered.
 	Checks []core.DeliveryCheck `json:"checks,omitempty"`
 	// Rules is what every agent is told in every project, written by the
@@ -89,6 +88,11 @@ func New(cfg config.Config) (*Store, error) {
 	}
 	if err := readJSON(filepath.Join(s.dir, valuesFile), &s.values); err != nil {
 		return nil, err
+	}
+	for _, name := range oldFiles {
+		if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("settings: %w", err)
+		}
 	}
 	if err := s.loadAccounts(); err != nil {
 		return nil, err

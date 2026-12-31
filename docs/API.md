@@ -562,7 +562,7 @@ is not a PNG.
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `idea.removed` (the ID), `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
-  `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
+  `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
   `clusters`, `machines`, `disk`, `trouble`, `guard`, `seen`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
@@ -944,31 +944,6 @@ next operation, without a restart.
 - No event is published for these changes; a client that shows them reads
   `GET /settings/integrations` again after its own `PUT`.
 
-## 3D models
-
-`Integrations` has `"models3d"` when the server offers them (`galactus
-make3d`): `{"service": "Tripo", "logged_in": bool, "ended": bool, "partial": bool, "limit": int,
-"spent": int, "price": int, "error": string|null}`. What models cost is in credits
-of the service: `limit` is what may be spent in a calendar month (UTC), `spent` what
-was, `price` a model at the usual quality. `ended`: there was a login and the
-service does not accept it any more. `partial`: the login makes models and lacks a
-permission Galactus asks for by now (`asset:edit`); logging in again gives it. `error` says why it cannot be used at the
-moment, or why the last order was not taken (no credits, for one). No token is
-ever returned.
-
-| Method | Path | Body -> Response |
-|---|---|---|
-| PUT | `/settings/integrations/models3d` | `{"limit": int}` -> `Integrations`. 1 to 100000. **Needs a fresh passkey confirmation** |
-| POST | `/settings/integrations/models3d/login` | `{}` -> `{"url"}`, the page of the service to send the browser to. **Needs a fresh passkey confirmation**. 502 when the service cannot be asked |
-| PUT | `/settings/integrations/models3d/login` | `{"state", "code"}` or `{"state", "error"}` -> `Integrations`. Only for the user who began the login, once, within 20 minutes; else 400 |
-| DELETE | `/settings/integrations/models3d/login` | -> `Integrations`. Logs out here and at the service. **Needs a fresh passkey confirmation** |
-
-The service sends the browser back to `/settings/3d-login`, a page of the UI that
-makes the `PUT`: a request that comes from another site carries no session
-cookie. The routes with a passkey are rate-limited like the GitHub token. The topic
-`models3d.login` carries the name of the service once when it ends the login, to
-administrators only.
-
 ## Further GitHub accounts
 
 `Integrations.github` also has `"accounts": [GitHubAccount]`, tokens beside
@@ -1200,10 +1175,6 @@ reason.
 |---|---|---|
 | POST | `/accounts/{id}/check` | -> `Account`. Asks the account's CLI now for plan, version, models and usage, without a model turn. Takes a few seconds; 501 when the session manager cannot run checks |
 | GET | `/agents` | -> `[AgentCatalog]`: per agent the union of what its accounts reported; agents nobody has checked yet come with `models: []` |
-
-`Account.usage.pictures_until` is when an account can make pictures again after
-Google refused one; absent otherwise. It blocks no other work. With
-`pictures_guess` Google named no time and it is only when to try again.
 
 `Account.usage` has `window_percent` and `weekly_percent` (-1: unknown) with
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
@@ -1485,7 +1456,7 @@ branch already contained the session's commits and nothing was pushed.
 |---|---|---|
 | POST | `/projects` | also takes `"delivery"` (empty: `push`); 400 for another value |
 | PATCH | `/projects/{id}` | also takes `"delivery"`; applies from the next delivery on |
-| GET | `/meta` | adds `"agent_features"`: `{"checked_at", "checked_with", "agents": ["claude", ...], "features": [{"id", "name", "agents": {"claude": {"state": "yes"\|"partly"\|"no", "reason"?: "cli"\|"terms"\|"open", "why"?, "instead"?}}}]}` |
+| GET | `/meta` | adds `"agent_features"`: `{"checked_at", "checked_with", "agents": ["claude", ...], "features": [{"id", "name", "agents": {"claude": {"state": "yes"\|"partly"\|"no", "reason"?: "cli"\|"terms"\|"open"\|"choice", "why"?, "instead"?}}}]}` |
 | GET | `/meta` | adds `"delivery": ["push", "pull_request"]`, the values the server takes |
 | POST | `/sessions/{id}/ship` | `{"title"?, "body"?}` -> `Delivery`, plus `number` and `title` of the pull request at the top level in `pull_request` mode |
 | POST | `/sessions/{id}/pr` | the older name of `/ship`; still needs `title`, answers the same body (which contains the fields of `PullRequest` it always had when the project uses pull requests) |

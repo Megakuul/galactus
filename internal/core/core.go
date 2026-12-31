@@ -19,7 +19,6 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/megakuul/galactus/internal/proto"
 	"io"
 	"slices"
@@ -495,13 +494,6 @@ type Usage struct {
 	NoWeekly bool `json:"no_weekly,omitempty"`
 	// LimitedUntil is set when the provider reported a hard limit.
 	LimitedUntil time.Time `json:"limited_until"`
-	// PicturesUntil is when the account can make pictures again after the
-	// provider refused one for lack of quota. That quota is apart from the
-	// one for text, so it never keeps the account from other work.
-	PicturesUntil time.Time `json:"pictures_until,omitzero"`
-	// PicturesGuess says that the provider named no time and PicturesUntil
-	// is only when it is worth another try.
-	PicturesGuess bool `json:"pictures_guess,omitempty"`
 	// WindowStarted is when Galactus last started a window of the account
 	// (Account.KeepWindow) that the provider then reported as running.
 	WindowStarted time.Time `json:"window_started,omitzero"`
@@ -743,12 +735,9 @@ type StartSession struct {
 	Effort string `json:"effort"`
 	// Files are copied into the session and named at the end of Prompt.
 	Files []InFile `json:"-"`
-	// Pictures: the session is to make pictures. It fails with
-	// PicturesRefusedError when the account it would get has none left, and
-	// never gets another one than AccountID instead.
+	// Pictures: the session is to make pictures. It gets an account that can
+	// (Account.MakesPictures) and stays on it.
 	Pictures bool `json:"-"`
-	// PicturesRetry tries the account although its last try was refused.
-	PicturesRetry bool `json:"-"`
 	// IdeaID is the idea the session is started for, "" for none, and
 	// IdeaAuto whether nobody started it. It is stored with the session, so
 	// that an idea is started once although galactusd dies before the idea
@@ -768,15 +757,6 @@ type Attachment struct {
 	Name string `json:"name"` // unique in what it is attached to
 	Size int64  `json:"size"`
 }
-
-// PicturesBy is who sees to it that missing pictures are made later; empty is
-// the session itself.
-type PicturesBy string
-
-const (
-	PicturesByAgent PicturesBy = "agent" // another one, which takes the session over
-	PicturesByUser  PicturesBy = "user"
-)
 
 // HandoffTarget is where a session's work continues.
 type HandoffTarget struct {
@@ -1200,7 +1180,6 @@ const (
 	TopicJob            = "job"             // Job
 	TopicAccount        = "account"         // Account
 	TopicAccountLogin   = "account.login"   // Account that lost its login
-	TopicModels3DLogin  = "models3d.login"  // string: the image-to-3D service that ended the login
 	TopicPullRequest    = "pull_request"    // PullRequestOpened
 	TopicProject        = "project"         // Project (created, updated, archived)
 	TopicProjectRemoved = "project.removed" // string: project ID
@@ -1352,19 +1331,6 @@ func (e *NoAccountError) Error() string {
 	return "no " + string(e.Provider) + " account available until " + e.Until.UTC().Format(time.RFC3339)
 }
 func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
-
-// PicturesRefusedError: the account chosen for pictures was refused some
-// before and its quota has not reset. Another account is the user's choice
-// (D149), so none is taken instead.
-type PicturesRefusedError struct{ Account Account }
-
-func (e *PicturesRefusedError) Error() string {
-	if e.Account.Usage.PicturesGuess {
-		return fmt.Sprintf("the %s account %q was refused more pictures, without a time when it makes some again", e.Account.Provider, e.Account.Label)
-	}
-	return fmt.Sprintf("the %s account %q has no pictures left until %s", e.Account.Provider, e.Account.Label, e.Account.Usage.PicturesUntil.UTC().Format(time.RFC3339))
-}
-func (e *PicturesRefusedError) Unwrap() error { return ErrNoAccount }
 
 // LoginNeeded says which accounts, by their labels, have to be logged in.
 func LoginNeeded(labels []string) string {

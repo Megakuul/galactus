@@ -14,9 +14,8 @@ import (
 	"unicode"
 )
 
-// The quota counts pictures, not what is on them. So the views of an object
-// share one, which also keeps them alike, and up to four materials share
-// another. A sheet is cut apart here.
+// Pictures are slow and spend usage. So the views of an object share one, which
+// also keeps them alike, and up to four materials share another. A sheet is cut apart here.
 
 const (
 	sheetViews     = "view"
@@ -52,7 +51,7 @@ func (p picturePlan) sheets() []sheet {
 		}
 		out = append(out, s)
 	}
-	// The first pose is the picked picture itself and takes nothing from the quota.
+	// The first pose is the picked picture itself and is not made.
 	for i := 1; i < len(p.Poses); i += cellsPerSheet {
 		s := sheet{kind: sheetPoses}
 		for _, o := range p.Poses[i:min(i+cellsPerSheet, len(p.Poses))] {

@@ -55,7 +55,8 @@ type memStore struct {
 	kv       map[string][]byte
 	jobs     []core.Job
 	// questions lists what the inbox holds.
-	questions func() []core.Question
+	questions   func() []core.Question
+	putQuestion func(core.Question)
 }
 
 func newStore() *memStore {
@@ -142,6 +143,11 @@ func (s *memStore) CountJobs(_ context.Context, since time.Time) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+func (s *memStore) PutQuestion(_ context.Context, q core.Question) error {
+	s.putQuestion(q)
+	return nil
 }
 
 func (s *memStore) ListQuestions(context.Context, string, bool) ([]core.Question, error) {
@@ -695,6 +701,12 @@ func (i *fakeInbox) Ask(_ context.Context, q core.Question) (core.Question, erro
 	return q, nil
 }
 
+func (i *fakeInbox) put(q core.Question) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.qs[q.ID] = q
+}
+
 func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -846,7 +858,7 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 		h.accounts.accounts[a.id] = core.Account{ID: a.id, Provider: a.kind, Label: a.id, ConfigDir: dir, Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}}
 	}
 	h.inbox = &fakeInbox{bus: h.bus, qs: map[string]core.Question{}}
-	h.store.questions = h.inbox.all
+	h.store.questions, h.store.putQuestion = h.inbox.all, h.inbox.put
 	h.socket = &fakeSocket{root: root, open: map[string]bool{}}
 
 	bin := filepath.Join(root, "bin")

@@ -47,7 +47,7 @@ type Limits struct {
 
 // DefaultLimits hold wherever files are attached: for what one user has
 // uploaded and not used yet, and for the files of one idea, session or chat. A
-// model from a service such as Tripo has 150 to 200 MB.
+// detailed 3D model has 150 to 200 MB.
 var DefaultLimits = Limits{Size: 256 << 20, Total: 1 << 30, Files: 200}
 
 var limits = DefaultLimits

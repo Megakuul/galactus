@@ -764,6 +764,8 @@ that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
 with the real Cloudflare. What was tested is in `docs/VERIFIED.md`.
 
 ### Written down as an idea, started 2026-12-25 (pictures on the right Google account)
+**Withdrawn by the owner on 2026-12-31 and removed (D197).**
+
 Pictures must use the Google account that really has picture quota left, and move to the next one by themselves when one refuses. Meridian was told the quota is used up until 31 December while pictures still work on Google's website. Find out what happened there; tell plans apart; remember a refusal per account; make only the missing pictures; always name the account; say whether the website shares the quota; test with two real accounts.
 
 **Audit:** What happened in Meridian stays unknown: not readable
@@ -839,6 +841,8 @@ views the model was built with textures made by code and three rounds of compari
 quota was back, the four generated textures replaced them, with two more rounds: 4 pictures in all.
 
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
+**Withdrawn by the owner on 2026-12-31 and removed (D197).**
+
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
 
 **Audit:** [x] Compared, and the owner asked which one (D154).
@@ -930,7 +934,7 @@ Make attaching large files work properly in Galactus, above all 3D models the us
 **Audit:** [b] Uploads (D175). Before: 180 MB were refused only after up to 64 MB had been
 sent, and nothing on the screen moved. Now 180 MB arrive in a real browser through a proxy that
 was killed on the way. [b] `galactus shrink3d` and `docs/MODELS.md`. [ ] Not tried
-with a model from Tripo's website or over the user's own line. [ ] Files sent on Discord
+with a large model the user made or over the user's own line. [ ] Files sent on Discord
 stay at 25 MiB.
 
 ### Written down as an idea, started 2026-12-26 (what the guard does not see)
@@ -943,6 +947,8 @@ videos, HEIC pictures, archives with a password, other branches, installed packa
 pages. [ ] Not seen on the real server yet.
 
 ### Written down as an idea, started 2026-12-26 (more of Tripo)
+**Withdrawn by the owner on 2026-12-31 and removed (D197).**
+
 "Let agents use more of Tripo than turning a picture into a textured 3D model: split a model into parts, simplify its mesh for games, add a skeleton, and apply movements." Only what the logged-in account really can and what gives good results, tried once each ("Leave out what gives poor results and tell the user why"); a step only when the object needs it, code where code is better; within the monthly limit, never paid twice; the result a file such as GLB "with the parts and movements in it".
 
 **Audit:** [x] The owner logged in, and once more for `asset:edit`. Seen 2026-12-26.
@@ -995,3 +1001,11 @@ only its own directories, wherever they are. Not as asked: shared caches of a pr
 empty ones instead of moved, snapshots and chat copies are deleted and made again where there is
 room. Not moved: attachments, logs, the database, the Nix store. [x] The real server relieved itself on 2026-12-29.
 [ ] Not seen: a restore of the real server's backup.
+
+### Written down as an idea, started 2026-12-31 (no pictures by Antigravity, no Tripo)
+"Remove picture making through Antigravity (Nano Banana) and everything that uses Tripo from Galactus. Agents build 3D models themselves with Blender instead, and choose fitting tools without asking the user." Because "sessions constantly ask the user whether to go on with another model or account"; "The user asked for both features earlier and now considers that a mistake. Models built locally, with Blender for example, are usually the better way." Kept: Antigravity as a coding agent, `galactus shrink3d`, attached models, `galactus compare`, what projects already contain. "Make sure that Blender is easy for agents to get on a machine, and that their rules say how to work this way with good quality." "No session asks the user about picture quotas, accounts for pictures or paid 3D services any more." Open sessions "must not get stuck: withdraw those questions, forget the missing pictures and let the sessions go on."
+
+**Audit:** [b] Removed, with the stored login (D197). [b] `galactus blender` and its guide, the rules.
+[b] Questions of this kind are withdrawn at the first start and their sessions go on. [x] A tank built with
+it on a machine. Seen 2026-12-31 (`VERIFIED.md`). [ ] Not seen: the withdrawal on the real server,
+a picture by Codex there.

@@ -50,19 +50,6 @@ type Integrations struct {
 	Apps            GitHubApps
 	Users           UserIdentities
 	IdentityChanged func()
-	// Models3D is the paid service that turns pictures into 3D models. Nil:
-	// not offered.
-	Models3D Models3D
-}
-
-// Models3D is implemented by *model3d.Service. No error contains a token.
-type Models3D interface {
-	Status(ctx context.Context) (core.Models3DStatus, error)
-	SetLimit(credits int) error
-	// BeginLogin returns the page where the user logs in to the service.
-	BeginLogin(ctx context.Context, user, redirect string) (string, error)
-	FinishLogin(ctx context.Context, user, state, code, refused string) error
-	Logout(ctx context.Context) error
 }
 
 // GitHubAccounts are GitHub tokens beside the main one, each for the
@@ -164,8 +151,6 @@ type gitIdentity struct {
 type integrationsBody struct {
 	GitHub githubIntegration `json:"github"`
 	Git    gitIdentity       `json:"git"`
-	// Models3D is absent when the server does not offer it.
-	Models3D *core.Models3DStatus `json:"models3d,omitempty"`
 }
 
 // githubConfigured is "github_configured" of /meta. Without the settings
@@ -248,16 +233,6 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 
 	// Side by side: each may take as long as GitHub takes to fail.
 	var wg sync.WaitGroup
-	if in.Models3D != nil {
-		wg.Go(func() {
-			st, err := in.Models3D.Status(ctx)
-			if err != nil {
-				msg := err.Error()
-				st.Error = &msg
-			}
-			out.Models3D = &st
-		})
-	}
 	if src != "none" {
 		wg.Go(func() {
 			c := s.checkToken(ctx, "", func(ctx context.Context) (string, error) { return in.CheckToken(ctx, "") })
@@ -339,95 +314,6 @@ func (s *Server) getIntegrations(w http.ResponseWriter, r *http.Request) {
 	if in := s.integrations(w); in != nil {
 		s.writeIntegrations(w, r, in)
 	}
-}
-
-// models3DLoginPath is the screen the service sends the user back to. It is a
-// page of the UI, which hands on what it got: the session cookie is
-// SameSite=Strict, so a request that comes from elsewhere has no user.
-const models3DLoginPath = "/settings/3d-login"
-
-func (s *Server) models3D(w http.ResponseWriter) (*Integrations, Models3D) {
-	in := s.integrations(w)
-	if in == nil {
-		return nil, nil
-	}
-	if in.Models3D == nil {
-		httpError(w, http.StatusNotImplemented, "this server does not offer 3D models")
-		return nil, nil
-	}
-	return in, in.Models3D
-}
-
-// putModels3D stores the limit of a month. It decides about money, so it needs
-// a fresh passkey confirmation, like the login.
-func (s *Server) putModels3D(w http.ResponseWriter, r *http.Request) {
-	in, m := s.models3D(w)
-	if in == nil || !s.mayChangeToken(w, r) {
-		return
-	}
-	var body struct {
-		Limit int `json:"limit"`
-	}
-	if !readJSON(w, r, &body, false) {
-		return
-	}
-	if err := m.SetLimit(body.Limit); err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	s.writeIntegrations(w, r, in)
-}
-
-func (s *Server) beginModels3DLogin(w http.ResponseWriter, r *http.Request) {
-	in, m := s.models3D(w)
-	if in == nil || !s.mayChangeToken(w, r) {
-		return
-	}
-	to, err := m.BeginLogin(r.Context(), currentUser(r).ID, s.origin+models3DLoginPath)
-	if err != nil {
-		s.log.Warn("api: a login for 3D models could not begin", "err", err)
-		httpError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": to})
-}
-
-// finishModels3DLogin needs no passkey: only the user who began the login with
-// one can finish it.
-func (s *Server) finishModels3DLogin(w http.ResponseWriter, r *http.Request) {
-	in, m := s.models3D(w)
-	if in == nil {
-		return
-	}
-	var body struct {
-		State string `json:"state"`
-		Code  string `json:"code"`
-		Error string `json:"error"`
-	}
-	if !readJSON(w, r, &body, false) {
-		return
-	}
-	if err := m.FinishLogin(r.Context(), currentUser(r).ID, body.State, body.Code, body.Error); errors.Is(err, core.ErrInvalid) {
-		s.writeErr(w, r, err)
-		return
-	} else if err != nil {
-		s.log.Warn("api: a login for 3D models was not completed", "err", err)
-		httpError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	s.writeIntegrations(w, r, in)
-}
-
-func (s *Server) deleteModels3DLogin(w http.ResponseWriter, r *http.Request) {
-	in, m := s.models3D(w)
-	if in == nil || !s.mayChangeToken(w, r) {
-		return
-	}
-	if err := m.Logout(r.Context()); err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	s.writeIntegrations(w, r, in)
 }
 
 // githubOwnerRe is what GitHub accepts as a user or organisation name.

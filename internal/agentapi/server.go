@@ -28,7 +28,6 @@ import (
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/model3d"
 	"github.com/megakuul/galactus/internal/storage"
 )
 
@@ -43,7 +42,6 @@ const maxSocketPath = 103
 // AccountLister is what this package needs of core.Accounts.
 type AccountLister interface {
 	List(ctx context.Context) ([]core.Account, error)
-	ReportUsage(ctx context.Context, id string, u core.Usage) error
 }
 
 type Deps struct {
@@ -110,10 +108,6 @@ type Deps struct {
 	// same way from (*project.Service).CheckoutStatus. Nil: a Projects that
 	// implements CheckoutStatuser is used; otherwise status goes without.
 	CheckoutStatus func(ctx context.Context, projectID, sessionID string) (core.CheckoutStatus, error)
-
-	// Models3D has a paid service turn pictures into 3D models. Nil:
-	// `galactus make3d` and `edit3d` are not available.
-	Models3D *model3d.Service
 
 	// SignCommit signs a git commit with the key of the user the session
 	// works for right now. Nil: no commit is signed.
@@ -481,13 +475,6 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathDeploymentLogs, ss.handleDeploymentLogs)
 	mux.HandleFunc("POST "+wire.PathRollback, ss.handleRollback)
 	mux.HandleFunc("POST "+wire.PathDelegate, ss.handleDelegate)
-	mux.HandleFunc("POST "+wire.PathPictures, ss.handlePictures)
-	mux.HandleFunc("POST "+wire.PathModels3D, ss.handleModel3DStart)
-	mux.HandleFunc("GET "+wire.PathModel3D, ss.handleModel3D)
-	mux.HandleFunc("GET "+wire.PathModel3DFile, ss.handleModel3DFile)
-	mux.HandleFunc("GET "+wire.PathModel3DTools, ss.handleModel3DTools)
-	mux.HandleFunc("POST "+wire.PathModel3DEdits, ss.handleModel3DEdit)
-	mux.HandleFunc("GET "+wire.PathModel3DMoves, ss.handleModel3DMoves)
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)

@@ -403,6 +403,10 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	if _, err := m.followSince(context.Background()); err != nil {
 		return nil, fmt.Errorf("session: %w", err)
 	}
+	if err := m.withdrawObsolete(context.Background()); err != nil {
+		// Tried again at the next start; nothing else depends on it.
+		m.log.Error("session: withdrawing questions about pictures and 3D services", "err", err)
+	}
 	if followPoll > 0 {
 		m.wg.Add(1)
 		go m.watchFollowUps(followStart, followPoll)
@@ -754,14 +758,6 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		}
 		return core.Session{}, fmt.Errorf("no %s account for the session: %w", kind, err)
 	}
-	if in.Pictures {
-		if in.AccountID != "" && account.ID != in.AccountID {
-			return core.Session{}, fmt.Errorf("%w: the account chosen for the pictures cannot work now", core.ErrNoAccount)
-		}
-		if !in.PicturesRetry && account.Usage.PicturesUntil.After(time.Now()) {
-			return core.Session{}, &core.PicturesRefusedError{Account: account}
-		}
-	}
 	if account.Provider != kind {
 		return core.Session{}, fmt.Errorf("%w: account %q is a %s account, the session needs %s", core.ErrInvalid, account.ID, account.Provider, kind)
 	}
@@ -796,7 +792,6 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		from.mu.Lock()
 		if !delegate {
 			meta.Work = from.meta.Work.clone()
-			meta.PicturesLater = slices.Clone(from.meta.PicturesLater)
 		}
 		meta.Resync = !delegate && from.meta.Resync
 		meta.Memory = from.meta.Memory
@@ -1239,8 +1234,8 @@ type sessionMeta struct {
 	OnlyWaited bool `json:"only_waited,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
-	// Pictures: the session makes pictures and stays on its account. The
-	// pictures are counted on it, and the user may have picked it (D149).
+	// Pictures: the session makes pictures and stays on its
+	// account: OpenAI does not allow changing it to get past a limit.
 	Pictures bool `json:"pictures,omitempty"`
 	// AwaitLogin: the message at the head of the queue waits for an account
 	// with a login (login.go).
@@ -1270,8 +1265,6 @@ type sessionMeta struct {
 	// (followup.go).
 	Follow      *followRecord `json:"follow,omitempty"`
 	AnswersRead []string      `json:"answers_read,omitempty"`
-	// Pictures that could not be made and are fetched later (pictures.go).
-	PicturesLater []latePictures `json:"pictures_later,omitempty"`
 	// Work is how the session understood what it was asked for, and what was
 	// checked of it (work.go).
 	Work workRecord `json:"work,omitzero"`

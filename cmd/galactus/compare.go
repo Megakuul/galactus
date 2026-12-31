@@ -42,7 +42,7 @@ Poses that were thrown out or are not made yet are left out: go by their notes.
 Rounds are counted for each PICTURE or POSES, 5 at most. Stop earlier when two rounds in
 a row changed little. After the last one deliver the best version, show the
 user the comparison (galactus artifact) and name what still differs. Raise
---rounds only when the user wants it closer or missing pictures came later.
+--rounds only when the user wants it closer.
 
 Comparisons are kept as .visuals/compare/PICTURE/1.jpg, 2.jpg and so on, which
 git ignores. Both files are PNG or JPEG. Exit 12: no round is left.

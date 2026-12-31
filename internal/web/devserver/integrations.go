@@ -69,14 +69,9 @@ func (s *server) integrationsView() obj {
 		}
 		accounts = append(accounts, o)
 	}
-	models := obj{"service": "Tripo", "logged_in": g.login3D == "on", "ended": g.login3D == "ended", "partial": g.login3D == "on" && g.count3D%2 == 1, "limit": g.limit3D, "spent": 0, "price": 45, "error": nil}
-	if g.login3D != "" {
-		models["spent"] = 135
-	}
 	return obj{
-		"models3d": models,
-		"github":   obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
-		"git":      obj{"name": g.name, "email": g.email, "galactus_email": g.galactus},
+		"github": obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
+		"git":    obj{"name": g.name, "email": g.email, "galactus_email": g.galactus},
 	}
 }
 
@@ -131,49 +126,6 @@ func (s *server) integrationRoutes(api apiFunc) {
 			}
 		}
 		s.integ = next
-		return s.integrationsView(), nil
-	})
-	api("PUT /settings/integrations/models3d", func(r *http.Request) (any, error) {
-		if err := s.fresh(r); err != nil {
-			return nil, err
-		}
-		var in struct {
-			Limit int `json:"limit"`
-		}
-		if err := decode(r, &in); err != nil {
-			return nil, err
-		}
-		if in.Limit < 1 || in.Limit > 100_000 {
-			return nil, invalid("the limit must be between 1 and 100000 credits a month; log out to spend nothing")
-		}
-		s.integ.limit3D = in.Limit
-		return s.integrationsView(), nil
-	})
-	api("POST /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
-		if err := s.fresh(r); err != nil {
-			return nil, err
-		}
-		return obj{"url": "/settings/3d-login?state=demo&code=demo"}, nil
-	})
-	api("PUT /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
-		var in struct{ State, Code, Error string }
-		if err := decode(r, &in); err != nil {
-			return nil, err
-		}
-		if in.State != "demo" || in.Code == "" {
-			return nil, invalid("Tripo did not log you in: %s", in.Error)
-		}
-		s.integ.login3D = "on"
-		return s.integrationsView(), nil
-	})
-	api("DELETE /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
-		if err := s.fresh(r); err != nil {
-			return nil, err
-		}
-		s.integ.login3D = ""
-		if s.integ.count3D++; s.integ.count3D%2 == 1 {
-			s.integ.login3D = "ended"
-		}
 		return s.integrationsView(), nil
 	})
 	api("PUT /settings/integrations/git", func(r *http.Request) (any, error) {

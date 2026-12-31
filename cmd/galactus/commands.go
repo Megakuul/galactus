@@ -307,7 +307,7 @@ your next turn by itself.
 --image shows a picture with the question (PNG, JPEG, WebP or GIF, at most
 10, 10 MiB each): designs to choose from, a screenshot of what is wrong. With
 --option values give one --image for each, in the same order; the user then
-picks by looking. "galactus imagine" makes pictures.
+picks by looking: screenshots or renders of drafts, or pictures by "galactus imagine".
 
 Examples:
   galactus ask --no-wait --recommend Paddle --option "Paddle | handles VAT for you" --option "Stripe | cheaper, more work" "Which payment provider should the shop use?"

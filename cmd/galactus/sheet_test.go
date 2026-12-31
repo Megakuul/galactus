@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -10,11 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/agentapi/wire"
-	"github.com/megakuul/galactus/internal/core"
 )
 
 func pngOf(t *testing.T, w, h int, at func(x, y int) color.RGBA) []byte {
@@ -39,30 +35,11 @@ var (
 	grey  = color.RGBA{128, 128, 128, 255}
 )
 
-// waiter remembers what the session is told later.
-type waiter struct {
-	*studio
-	later map[string][]string
-	until time.Time
-	at    time.Time
-	by    core.PicturesBy
-}
-
-func (w *waiter) PicturesLater(_ context.Context, _, dir string, missing []string, until time.Time) (time.Time, core.PicturesBy, error) {
-	if w.later[dir] = missing; len(missing) == 0 {
-		delete(w.later, dir)
-		return time.Time{}, "", nil
-	}
-	w.until = until
-	return w.at, w.by, nil
-}
-
-// The pick, then views and materials: the quota ends after the views, the
-// session is told later, and only the materials are made then.
+// The pick, then views and materials: the run ends after the views, and only the
+// materials are made when it is resumed.
 func TestImagineModel(t *testing.T) {
-	pool := &googleAccounts{as: []core.Account{{ID: "a", Provider: core.AgentAntigravity, Label: "Main"}}}
-	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
-	w := &waiter{studio: &studio{accounts: pool}, later: map[string][]string{}, at: time.Now().Add(time.Hour)}
+	h := newHarness(t, workstation())
+	w := &painter{}
 	h.srv.SetDelegates(w)
 	if err := os.WriteFile(filepath.Join(h.dir, "pick.jpg"), []byte(jpgData), 0o644); err != nil {
 		t.Fatal(err)
@@ -87,28 +64,20 @@ func TestImagineModel(t *testing.T) {
 			return grey
 		})
 	}
-	w.paint = func(string) string {
-		draw("1.png", quarters(200, 200))
-		return "1.png: four views\nIMAGE ERROR: You have exhausted your quota on this model. Resets in 5d 3h"
-	}
+	w.paint, w.fails = func() { draw("1.png", quarters(200, 200)) }, true
 	code, out, errOut := h.run(t, "imagine", "--ref", "pick.jpg", "--views", "front,side, back,top", "--out", "tank",
 		"--material", "Camo paint: worn", "--material", "mud: dry", "--material", "steel: bare", "the tank")
-	if code != wire.ExitUnavailable || out != "tank/views/front.jpg\ntank/views/side.jpg\ntank/views/back.jpg\ntank/views/top.jpg\n" {
+	if code != 0 || out != "tank/views/front.jpg\ntank/views/side.jpg\ntank/views/back.jpg\ntank/views/top.jpg\n" {
 		t.Fatalf("exit %d %q: %s", code, out, errOut)
 	}
 	contains(t, "prompt", w.starts[0].Prompt, "Generate 2 picture(s)", "1. Aspect ratio 16:9. A model sheet", "top right: side", "2. Aspect ratio 1:1. Texture maps", "bottom right: empty", "/pick.jpg\n")
-	contains(t, "what is missing", errOut, "missing: material camo-paint, material mud, material steel. Carry on", "1 picture(s) taken from the quota")
-	if strings.Contains(errOut, "escribe the directions") {
-		t.Errorf("tells it to ask again: %s", errOut)
-	}
-	if len(w.later["tank"]) != 3 || time.Until(w.until) < 5*24*time.Hour {
-		t.Fatalf("to be told: %v at %v", w.later, w.until)
-	}
+	contains(t, "what is missing", errOut, "missing: material camo-paint, material mud, material steel. Go on without")
 
-	// Still refused: nothing is lost, and a view that was removed is cut again.
+	// Again nothing: nothing is lost, and a view that was removed is cut again.
+	w.paint = nil
 	os.Remove(filepath.Join(dir, "views/side.jpg"))
-	if code, _, _ := h.run(t, "imagine", "--resume", "tank"); code != wire.ExitUnavailable || len(w.later["tank"]) != 3 {
-		t.Fatalf("still refused: exit %d, %v", code, w.later)
+	if code, _, _ := h.run(t, "imagine", "--resume", "tank"); code != wire.ExitUnavailable {
+		t.Fatalf("still none: exit %d", code)
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "views/side.jpg")); err != nil {
@@ -116,18 +85,13 @@ func TestImagineModel(t *testing.T) {
 	}
 
 	// Later: only the materials, and a view somebody corrected stays.
-	pool.as[0].Usage = core.Usage{}
 	draw("views/top.jpg", []byte("corrected"))
-	w.paint = func(string) string { draw("2.png", quarters(212, 191)); return "done" }
+	w.paint, w.fails = func() { draw("2.png", quarters(212, 191)) }, false
 	code, out, errOut = h.run(t, "imagine", "--resume", "tank")
 	if code != 0 || !strings.HasSuffix(out, "tank/materials/camo-paint.jpg\ntank/materials/mud.jpg\ntank/materials/steel.jpg\n") {
 		t.Fatalf("resume: exit %d %q: %s", code, out, errOut)
 	}
 	contains(t, "prompt", w.starts[len(w.starts)-1].Prompt, "Generate 1 picture(s)", "make only number 2")
-	contains(t, "count", errOut, "2 picture(s) taken from the quota")
-	if len(w.later) != 0 {
-		t.Errorf("still to be told: %v", w.later)
-	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "views/top.jpg")); string(b) != "corrected" {
 		t.Error("a corrected view was cut again")
 	}
@@ -150,11 +114,6 @@ func TestImagineModel(t *testing.T) {
 		t.Errorf("all there: exit %d", code)
 	}
 
-	w.later["tank"] = []string{"x"}
-	if code, _, errOut := h.run(t, "imagine", "--resume", "tank", "--forget"); code != 0 || len(w.later) != 0 {
-		t.Errorf("forget: exit %d %s", code, errOut)
-	}
-
 	for _, args := range [][]string{
 		{"--views", "front", "x"}, // of what
 		{"--ref", "pick.jpg", "--views", "a,b,c,d,e", "x"},
@@ -162,7 +121,7 @@ func TestImagineModel(t *testing.T) {
 		{"--material", "mud: a", "--material", "Mud: b", "x"},
 		{"--material", ": a", "x"},
 		{"--material", "mud", "-n", "2", "x"},
-		{"--resume", "tank", "x"}, {"--resume", "tank", "--views", "front"}, {"--forget", "x"},
+		{"--resume", "tank", "x"}, {"--resume", "tank", "--views", "front"},
 	} {
 		if code, _, _ := h.run(t, append([]string{"imagine"}, args...)...); code != wire.ExitUsage {
 			t.Errorf("imagine %v: exit %d", args, code)
@@ -171,62 +130,6 @@ func TestImagineModel(t *testing.T) {
 	if code, _, _ := h.run(t, "imagine", "--resume", "elsewhere"); code != wire.ExitNotFound {
 		t.Errorf("resume of nothing: exit %d", code)
 	}
-}
-
-// Pictures to choose from are not owed unless asked for: the user may have
-// picked by words.
-func TestImagineLater(t *testing.T) {
-	pool := &googleAccounts{as: []core.Account{{ID: "a", Provider: core.AgentAntigravity, Label: "Main"}}}
-	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
-	w := &waiter{studio: &studio{accounts: pool}, later: map[string][]string{}, at: time.Now().Add(time.Hour)}
-	h.srv.SetDelegates(w)
-	w.paint = func(string) string { return "IMAGE ERROR: 503 No capacity available for model x" }
-	if code, _, _ := h.run(t, "imagine", "--out", "a", "a tank"); code != wire.ExitUnavailable || len(w.later) != 0 {
-		t.Errorf("exit %d, %v", code, w.later)
-	}
-	if _, _, errOut := h.run(t, "imagine", "--out", "a", "a tank"); !strings.Contains(errOut, "--later -n 1") {
-		t.Errorf("says nothing about later: %s", errOut)
-	}
-	if _, err := os.Stat(filepath.Join(h.dir, "a")); err == nil {
-		t.Error("an empty directory was left")
-	}
-	code, _, errOut := h.run(t, "imagine", "--later", "--out", "b", "-n", "1", "a tank")
-	if code != wire.ExitUnavailable || len(w.later["b"]) != 1 || !w.until.IsZero() || !strings.Contains(errOut, "this session is told at") {
-		t.Errorf("--later: exit %d, %v: %s", code, w.later, errOut)
-	}
-	for by, want := range map[core.PicturesBy]string{core.PicturesByAgent: "takes this session over at", core.PicturesByUser: "the user is asked at"} {
-		w.by = by
-		if _, _, errOut = h.run(t, "imagine", "--resume", "b"); !strings.Contains(errOut, want) || strings.Contains(errOut, "this session is told") {
-			t.Errorf("by %s: %s", by, errOut)
-		}
-	}
-	w.at = time.Time{}
-	if _, _, errOut = h.run(t, "imagine", "--resume", "b"); !strings.Contains(errOut, "tried often enough") {
-		t.Errorf("given up: %s", errOut)
-	}
-}
-
-// The account is at its limit for everything: the session is told once that
-// is over, not after waits that cannot help.
-func TestImagineAccountLimited(t *testing.T) {
-	until := time.Now().Add(5 * 24 * time.Hour).Truncate(time.Second)
-	pool := &googleAccounts{as: []core.Account{{ID: "a", Provider: core.AgentAntigravity, Label: "Main", Usage: core.Usage{LimitedUntil: until}}}}
-	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
-	p := &limitedPainter{waiter: &waiter{studio: &studio{accounts: pool}, later: map[string][]string{}, at: until}, until: until}
-	h.srv.SetDelegates(p)
-	code, _, errOut := h.run(t, "imagine", "--material", "mud: dry", "--out", "m", "a tank")
-	if code != wire.ExitUnavailable || len(p.later["m"]) != 1 || !p.waiter.until.Equal(until) || !strings.Contains(errOut, "until "+until.UTC().Format(time.RFC3339)) {
-		t.Fatalf("exit %d, told %v at %v, want %v: %s", code, p.later, p.waiter.until, until, errOut)
-	}
-}
-
-type limitedPainter struct {
-	*waiter
-	until time.Time
-}
-
-func (p *limitedPainter) StartDelegate(context.Context, string, core.StartSession) (core.Session, error) {
-	return core.Session{}, &core.NoAccountError{Provider: core.AgentAntigravity, Until: p.until}
 }
 
 // A gun that reaches over the middle of the sheet stays with its tank.

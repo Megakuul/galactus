@@ -1,0 +1,131 @@
+package session
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
+)
+
+// Sessions no longer ask about quotas and accounts for pictures or about paid
+// services for 3D models (decision D197). Questions of that kind that were open
+// at the update are withdrawn once, and their sessions go on. Pictures that
+// sessions were still to make later are forgotten by themselves: nothing reads
+// what was noted about them any more.
+
+// withdrawnKey marks in the KV that this was done.
+const withdrawnKey = "picture-questions-withdrawn"
+
+// withdrawnMark begins the answer of a question that Galactus took back.
+const withdrawnMark = "Withdrawn by Galactus"
+
+const withdrawnAnswer = withdrawnMark + ", not answered by the user: pictures are not made with Antigravity any more, and there is no paid service for 3D models. " +
+	"Go on without what you asked for and do not ask about it again. Choose the tool yourself: build 3D models with Blender (`galactus blender --help`) or in code. " +
+	"If your question was about something else, ask that again."
+
+var (
+	service3DRe = regexp.MustCompile(`(?i)\b(tripo(3d)?|make3d|edit3d|paid (image-to-)?3d service)\b`)
+	costsRe     = regexp.MustCompile(`(?i)\b(log ?in|logged in|credits?|plan|paid|pay|quota|limit|accounts?|service|subscription|anmelden|guthaben|konto|abo|dienst)\b`)
+	pictureRe   = regexp.MustCompile(`(?i)\b(pictures?|images?|bild(er)?|nano ?banana|galactus imagine)\b`)
+	quotaRe     = regexp.MustCompile(`(?i)\b(quota|kontingent|accounts?|konto|konten|credits?|usage limit)\b`)
+	makerRe     = regexp.MustCompile(`(?i)\b(antigravity|nano ?banana|galactus imagine|(google|gemini|codex|chatgpt|openai)('s)? (\w+ )?(account|konto|quota|kontingent|plan))\b`)
+)
+
+// obsolete reports whether a question asks which account or paid service is to
+// make pictures or 3D models: those Galactus asked, and the same in an agent's
+// own words.
+func obsolete(q core.Question) bool {
+	if slices.Contains(q.Options, "Go on without") && strings.Contains(q.Text, "Go on with another account?") ||
+		strings.HasPrefix(q.Text, "Pictures missing in ") && strings.Contains(q.Text, "can probably be made now") {
+		return true
+	}
+	text := strings.Join(append([]string{q.Text}, append(slices.Clone(q.Options), q.OptionNotes...)...), "\n")
+	return service3DRe.MatchString(text) && costsRe.MatchString(text) ||
+		pictureRe.MatchString(text) && quotaRe.MatchString(text) && makerRe.MatchString(text)
+}
+
+// withdrawObsolete runs before anything else can answer or wait for a question.
+func (m *Manager) withdrawObsolete(ctx context.Context) error {
+	if done, err := m.deps.Store.KVGet(ctx, kvNamespace, withdrawnKey); err == nil && len(done) > 0 {
+		return nil
+	}
+	v, err := m.survey(ctx)
+	if err != nil {
+		return err
+	}
+	gone := map[string]bool{}
+	for _, qs := range v.questions {
+		for _, q := range qs {
+			// One that was withdrawn before a crash is still to be told.
+			if q.Answered && q.Answer == withdrawnAnswer {
+				gone[q.ID] = true
+			}
+			if q.Answered || !obsolete(q) {
+				continue
+			}
+			// Not through the inbox, which makes an idea of the answer to a
+			// question whose session is not here.
+			q.Answer, q.Answered, q.AnsweredAt = withdrawnAnswer, true, time.Now()
+			if err := m.deps.Store.PutQuestion(ctx, q); err != nil {
+				return fmt.Errorf("withdraw question %s: %w", q.ID, err)
+			}
+			gone[q.ID] = true
+			m.deps.Bus.Publish(core.TopicQuestion, q)
+			m.log.Info("session: withdrew a question about pictures or 3D services", "session", q.SessionID, "question", q.ID)
+		}
+	}
+	for _, s := range v.sessions {
+		if s.State == core.SessionClosed {
+			continue
+		}
+		var mine []string
+		for _, id := range v.line(s) {
+			for _, q := range v.questions[id] {
+				if gone[q.ID] {
+					mine = append(mine, q.ID)
+				}
+			}
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		past, err := m.followPastOf(ctx, s)
+		if err != nil {
+			return err
+		}
+		// Most are sent it like an answer and go on with it. A session the user
+		// stopped or left as it is stays so, and one whose provider wants a
+		// person behind every request is looked after like any other at rest.
+		attended := !usageprobe.Unattended(s.Agent)
+		if err := m.changeMeta(ctx, s.ID, func(meta *sessionMeta) {
+			left := meta.Follow != nil && meta.Follow.Left
+			if attended || past.stopped || left {
+				for _, id := range mine {
+					meta.answerRead(id)
+				}
+			}
+			if !left {
+				meta.Follow = nil
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	// What was ordered at the service for 3D models. Its login goes with
+	// internal/settings.
+	orders, err := m.deps.Store.KVList(ctx, "models3d")
+	if err != nil {
+		return err
+	}
+	for id := range orders {
+		if err := m.deps.Store.KVDelete(ctx, "models3d", id); err != nil {
+			return err
+		}
+	}
+	return m.deps.Store.KVPut(ctx, kvNamespace, withdrawnKey, []byte("1"))
+}

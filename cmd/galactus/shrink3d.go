@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,8 +24,8 @@ const shrink3dUsage = `usage: galactus shrink3d --name "NAME" [--out FILE.glb] [
 
 Makes a version of a heavy 3D model that a game can load: fewer triangles, and
 the fine detail these lose baked into its textures (normal map, colour,
-roughness, metal, glow). For models the user attached, e.g. from Tripo's website
-(100 to 200 MB, a million triangles and more), and for any GLB too heavy for its
+roughness, metal, glow). For models the user attached (often 100
+to 200 MB, a million triangles and more), and for any GLB too heavy for its
 place. ORIGINAL is a .glb, .fbx, .usdz, .obj or .stl file, usually below the
 session's uploads. It stays as it is. Prefer .glb: textures that lie beside an .obj
 or .fbx do not come along. Parts keep their names, places and
@@ -158,7 +159,7 @@ func (a *app) cmdShrink3D(args []string) int {
 		return wire.ExitNotFound
 	}
 	if strings.EqualFold(filepath.Ext(original), ".glb") {
-		if _, err := readGLB(src, was.Size()); err != nil {
+		if err := checkGLB(src, was.Size()); err != nil {
 			fmt.Fprintf(a.stderr, "galactus shrink3d: %s: %v\n", pos[0], err)
 			return wire.ExitNotFound
 		}
@@ -195,24 +196,11 @@ func (a *app) cmdShrink3D(args []string) int {
 	if !ok {
 		return code
 	}
-	// It travels with the working tree, which goes to a machine whole and also
-	// to the next one when that is lost. A job's stdin loses what a machine is
-	// too slow for. Git ignores it, the tree's own way to the machines does not.
-	old, _ := filepath.Glob(filepath.Join(root, wsync.CargoDir+"*"))
-	for _, d := range old {
-		// Of a command that was killed, not of another one at work.
-		if fi, err := os.Stat(d); err == nil && time.Since(fi.ModTime()) > 3*time.Hour {
-			_ = os.RemoveAll(d)
-		}
-	}
-	cargo, err := os.MkdirTemp(root, wsync.CargoDir)
+	cargo, err := newCargo(root)
 	if err != nil {
 		return a.fail(err)
 	}
 	defer os.RemoveAll(cargo)
-	if err := ignoredDir(cargo); err != nil { // before the original is in it
-		return a.fail(err)
-	}
 	input := "original" + strings.ToLower(filepath.Ext(original))
 	err = os.WriteFile(filepath.Join(cargo, "shrink.py"), shrinkScript, 0o644)
 	if err == nil {
@@ -229,7 +217,7 @@ func (a *app) cmdShrink3D(args []string) int {
 	}
 	req.Needs.OS, req.Needs.Node = "linux", *node
 	fmt.Fprintf(a.stderr, "galactus: %s goes to a machine with Blender; this takes some minutes\n", wire.FormatBytes(uint64(was.Size())))
-	code, err = a.runShrink(c, req, work)
+	code, err = a.runBlender(c, req, "shrink3d", work)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -305,6 +293,57 @@ func (a *app) cmdShrink3D(args []string) int {
 	return 0
 }
 
+// bigGLB is too much for a repository.
+const bigGLB = 50 << 20
+
+// checkGLB checks that r is a whole glTF 2.0 binary with a mesh.
+func checkGLB(r io.ReaderAt, size int64) error {
+	head := make([]byte, 20)
+	if _, err := r.ReadAt(head, 0); err != nil || string(head[:4]) != "glTF" {
+		return errors.New("it is not a GLB file")
+	}
+	u32 := func(i int) int64 { return int64(binary.LittleEndian.Uint32(head[i:])) }
+	if u32(4) != 2 || u32(8) != size || string(head[16:]) != "JSON" || 20+u32(12) > size {
+		return errors.New("the GLB file is damaged or cut off")
+	}
+	text := make([]byte, u32(12))
+	if _, err := r.ReadAt(text, 20); err != nil {
+		return err
+	}
+	var doc struct {
+		Meshes []json.RawMessage `json:"meshes"`
+	}
+	if err := json.Unmarshal(text, &doc); err != nil {
+		return fmt.Errorf("the GLB file is damaged: %v", err)
+	}
+	if len(doc.Meshes) == 0 {
+		return errors.New("the GLB file has no mesh")
+	}
+	return nil
+}
+
+// newCargo makes a directory whose content goes to the machine with the tree,
+// whole and also to the next machine when that is lost. A job's stdin loses what
+// a machine is too slow for. Git ignores it, the tree's own way to the machines
+// does not. The caller removes it.
+func newCargo(root string) (string, error) {
+	old, _ := filepath.Glob(filepath.Join(root, wsync.CargoDir+"*"))
+	for _, d := range old {
+		// Of a command that was killed, not of another one at work.
+		if fi, err := os.Stat(d); err == nil && time.Since(fi.ModTime()) > 3*time.Hour {
+			_ = os.RemoveAll(d)
+		}
+	}
+	cargo, err := os.MkdirTemp(root, wsync.CargoDir)
+	if err != nil {
+		return "", err
+	}
+	if err := ignoredDir(cargo); err != nil { // before anything else is in it
+		return "", errors.Join(err, os.RemoveAll(cargo))
+	}
+	return cargo, nil
+}
+
 func copyTo(path string, src io.ReadSeeker) error {
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -334,8 +373,8 @@ rm -rf "$d/out/textures"
 tar -cf - -C "$d" ./out
 `
 
-// runShrink runs the job and unpacks its result into work.
-func (a *app) runShrink(c *client, req wire.RunRequest, work string) (code int, err error) {
+// runBlender runs the job of a command and unpacks its result into work.
+func (a *app) runBlender(c *client, req wire.RunRequest, cmd, work string) (code int, err error) {
 	outr, outw := io.Pipe()
 	unpacked := make(chan error, 1)
 	go func() {
@@ -354,10 +393,10 @@ func (a *app) runShrink(c *client, req wire.RunRequest, work string) (code int, 
 	case r.end != endExit:
 		return code, nil
 	case code == 3:
-		fmt.Fprintf(a.stderr, "galactus shrink3d: Blender on %s could not do it, see above\n", r.node)
+		fmt.Fprintf(a.stderr, "galactus %s: Blender on %s could not do it, see above\n", cmd, r.node)
 		return wire.ExitNotFound, nil
 	case code != 0:
-		fmt.Fprintf(a.stderr, "galactus shrink3d: it did not work on %s (exit code %d), see above; --on names another machine\n", r.node, code)
+		fmt.Fprintf(a.stderr, "galactus %s: it did not work on %s (exit code %d), see above; --on names another machine\n", cmd, r.node, code)
 		return wire.ExitFailure, nil
 	}
 	return 0, uerr
