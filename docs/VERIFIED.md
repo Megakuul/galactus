@@ -13,6 +13,28 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### 3D models with Blender, pictures by Codex only (D197): what was run
+
+- Real, 2026-12-31: an agent that knew nothing but `galactus blender --help` built a main battle
+  tank with it on `linus.laptop.nix`, judging the renders after every round: @@TANK@@
+- What that trial and two test boxes changed in the command: the pictures took four minutes, because
+  Blender kept 16 threads while the job's limit had gone down to 4 cores, and because of the way it
+  removed noise and drew shadows; now half a minute to a minute on the same busy laptop. The model fills the picture,
+  the view from below shows the model instead of the ground, close-ups never look past it.
+- `TestLookInBlender`, `TestShrinkInBlender` with Blender on `linus.laptop.nix`: materials made of
+  nodes survive as textures, a loose part and a material without a texture are named.
+- `internal/session` with a fake agent (`TestWithdrawObsolete`): open questions about picture quotas, accounts
+  for pictures and the login at Tripo are answered with "Withdrawn by Galactus", once, and
+  the sessions go on; other questions stay. An Antigravity session gets no turn of its own for it
+  (D167); a stand-in looks after it.
+- `internal/settings`: the stored login and an older key are deleted at a start.
+- The console against the demo server in headless Chromium: Settings > Integrations without the
+  card for 3D models, Accounts, no errors.
+- `galactus imagine` against a stand-in: Codex only, no account means exit 69 and "go on
+  without". **Not run:** a picture by a real Codex account through this version, the
+  withdrawal on the real server, machines with macOS or Windows (they have no Blender here).
+  Not done: ending the login at Tripo itself; the owner can remove Galactus there.
+
 ### Data moves between the disks (D191): what was run
 
 - `internal/session` `TestFullDiskWhileSessionsWork`: the main disk says 242 MB of 37 GB are free,

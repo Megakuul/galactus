@@ -328,7 +328,7 @@ if [ "$mode" = run ]; then
   if [ -f "$path" ]; then in=$path; dir=$(cd "$(dirname "$path")" && pwd); else dir=$cargo; fi
   { OUT="$d/out/files" GALACTUS_PATH="$cargo:$dir" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 b \
       --python-expr 'import os, sys; sys.path[:0] = os.environ["GALACTUS_PATH"].split(":")' -P "$in" -- "$@"; echo $? >"$d/code"; } 2>&1 |
-    tee "$d/out/look/log.txt" | grep --line-buffered -vE '^(Fra:|Blender |Saved: |Time: |Read |[0-9:]+ \| INFO|$)' >&2
+    tee "$d/out/look/log.txt" | grep --line-buffered -vE '^(Fra:|Blender |Saved: |Time: |Read |Info: Baking map|INFO |.ALSOFT|[0-9:.]+ +[a-z| ]*(INFO|Saved)|$)' >&2
   c=$(cat "$d/code")
   [ "$c" = 0 ] || exit "$c"
   set --
