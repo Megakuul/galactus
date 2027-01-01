@@ -471,6 +471,18 @@ export function tabs(items, { initial, onchange, label: aria } = {}) {
   el.setCount = (id, n) => btns.get(id)?.setCount(n);
   el.panel = (id) => built.get(id);
   select_(initial || items[0].id);
+  // The row is not on the page yet, so nothing could scroll, and its tabs grow
+  // when the font and the counts arrive: keep the open tab in the middle
+  // until the user touches the row.
+  if (typeof ResizeObserver === 'function') {
+    const follow = new ResizeObserver(() => {
+      if (!bar.clientWidth) return;
+      const [row, tab] = [bar, btns.get(current)].map((x) => x.getBoundingClientRect());
+      bar.scrollLeft += tab.left + tab.width / 2 - row.left - row.width / 2;
+    });
+    for (const x of [bar, ...btns.values()]) follow.observe(x);
+    for (const ev of ['pointerdown', 'wheel', 'keydown']) bar.addEventListener(ev, () => follow.disconnect(), { passive: true, once: true });
+  }
   return el;
 }
 

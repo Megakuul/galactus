@@ -1050,3 +1050,16 @@ into a good design of this"
 counters, the bell, push, Discord, stopped sessions, failed deployments and lost logins. [b] **Pass on** with a word,
 **Take over**, **Undo**, **Whoever knows**. [b] "Waiting for others" on Home; lists and status lines name who is waited
 for. Looked at with demo data at 390, 1280 and 1400 pixels in both themes. [ ] Not seen: two real people on two phones, a real Discord server.
+
+### The serious look again, 2027-01-01
+"Bring back the serious look of the Galactus web console, as it was before the Barack Obama look (D200), and ship it.
+[...] Everything else built since has to stay, such as the order of the projects and questions addressed to the person
+they concern. Titles, tabs, menus, app name, login, backdrop, app icon, tab icon, push badge and tray icon are all to be
+the serious ones again. [...] check that no Obama name or picture is left in the console"
+
+**Audit:** [b] With `tools/serious-look.sh` (D203); two places that the questions for somebody else had changed too were
+settled by hand, and the fix that opens a row of tabs at its open tab was put back. All pictures, style sheets of the
+look and the tray icon are equal to the version before D200. [b] 45 pages with their tabs opened in a browser with demo
+data: no such name, no error; the login, Home, the menu and a project looked at on desktop and phone. "Waiting for
+others", **Pass on** and the order of the projects work. The version with photographs had not reached `main`.
+[ ] Not seen: an installed app on a phone, the tray on a real desktop.

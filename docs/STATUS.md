@@ -35,11 +35,10 @@ and why something is as it is to `DECISIONS.md`.
 
 - **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
   for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
-- **The console is Barack Obama** (D200), by the owner's wish: his name on navigation, tabs and titles with the real
-  meaning in small print, and cartoons of him for every picture. Rules in `internal/web/DESIGN.md`. An app that
-  is already installed on a phone may keep its old icon until it is added again.
-  **To bring the serious version back** ("the serious look", "the old Galactus"): run `tools/serious-look.sh`, then ship
-  the commit it makes. What was built since stays; `git revert` of that commit brings Barack Obama back (D201).
+- **The console has its serious look again** (D203), by the owner's wish: plain titles, the name Galactus, the painted
+  backdrop and the ring as app, tab and tray icon. Rules in `internal/web/DESIGN.md`. An app that is already
+  installed on a phone may keep the other icon until it is added again. The Barack Obama look (D200) is in the
+  history only; `tools/serious-look.sh` (D201) takes it out again should it ever come back.
 
 - **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
   build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two

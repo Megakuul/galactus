@@ -905,17 +905,16 @@ one (D178). A Windows machine is a node of its own (R7.5).
 
 ### R9.11 Its own look
 
-- **Wants:** Humorous and fun. Until 2026-12-31 it was to be calm with a hidden
-  Galactus; on 2027-01-01 the owner found that "to serious and threatening and it's to
-  distopic": "replace major text like tab labels and titles all with Barrack Obama and
-  change all images of galactus to some variation of an obama image" (D200).
-- **Behaves:** Navigation, tabs and titles say Barack Obama, with what they are in
-  small print; cartoons of him are the backdrop, the app icon, the tab icon, the push badge
-  and the tray icon. Names the user gave and dialogs that change something stay as they
-  are. Real vendor marks, muted buttons, quiet sounds, soft movement; text always readable.
-  The serious look can be brought back: "save a backup of the serious version, making it
-  easy to restore" (`tools/serious-look.sh`, D201).
-- **Proof:** The owner laughs, and still finds Settings on the phone.
+- **Wants:** The serious look: calm, with Galactus in the background. On 2027-01-01 the
+  owner had it replaced by Barack Obama for a few hours ("to serious and threatening",
+  D200) and then asked for it back: "Bring back the serious look of the Galactus web
+  console, as it was before the Barack Obama look" (D203).
+- **Behaves:** Navigation, tabs and titles say what they are, and the app is called
+  Galactus. The painting is the backdrop; the ring is the app icon, the tab icon, the push
+  badge and the tray icon. Real vendor marks, muted buttons, quiet sounds, soft movement;
+  text always readable. No name or picture of Barack Obama anywhere in the console.
+- **Proof:** Open every screen, the login and the installed app: nothing of the other look
+  is left, and what was built since (R9.17, R9.18) works.
 - **Built:** yes. **Stand-ins:** with demo data. **For real:** no evidence yet.
 
 ### R9.12 The server itself
