@@ -253,7 +253,7 @@ async function render() {
   if (!found) {
     disposeCurrent();
     ctx.setTitle('Not found');
-    mount(viewEl, h('div', { class: 'page' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    mount(viewEl, h('div', { class: 'pane-empty' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
     presence.setScene('page');
     return;
@@ -263,7 +263,7 @@ async function render() {
   if (route.needs && !can(route.needs)) {
     disposeCurrent();
     ctx.setTitle('Not for you');
-    mount(viewEl, h('div', { class: 'page' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    mount(viewEl, h('div', { class: 'pane-empty' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
     presence.setScene('page');
     return;

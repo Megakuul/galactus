@@ -472,6 +472,16 @@ export function tabs(items, { initial, onchange, label: aria } = {}) {
   el.setCount = (id, n) => btns.get(id)?.setCount(n);
   el.panel = (id) => built.get(id);
   select_(initial || items[0].id);
+  // The row is not on the page yet, so nothing could scroll. Once it has a
+  // width, the tab it opened with is brought to the middle of it.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver((_, seen) => {
+      if (!bar.clientWidth) return;
+      seen.disconnect();
+      const [row, tab] = [bar, btns.get(current)].map((x) => x.getBoundingClientRect());
+      bar.scrollLeft += tab.left + tab.width / 2 - row.left - row.width / 2;
+    }).observe(bar);
+  }
   return el;
 }
 
