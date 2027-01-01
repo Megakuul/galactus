@@ -1057,6 +1057,7 @@ for. Looked at with demo data at 390, 1280 and 1400 pixels in both themes. [ ] N
 
 **Audit:** [b] No second word in any menu, tab or title (D203). [b] All drawings gone; 26 photographs: page tops, page
 ends, login, missing screen, empty states, start of a conversation, messages, errors, confirmations, chat, app icon, tab
-icon, tray icon, screen viewer. [b] The way back covers this too (D201). Looked at with demo data in both themes at 390 and
+icon, tray icon, screen viewer. [b] The way back covers this too (D201): tried in copies right away, with
+later work that uses the new helpers (looked at in a browser), with a conflict, and there and back. Looked at with demo data in both themes at 390 and
 1440 pixels. Not changed: names the user gave, buttons, dialogs that change something; the push badge has one colour (his
 initials). [ ] Not seen: an installed app on a phone, the tray on a real desktop, the real server.
