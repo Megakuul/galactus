@@ -2217,4 +2217,9 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
 - With stand-ins: `TestPurposeHolds`, `TestPurposeOutsideOfTheQueue`, `TestWhoDecides`, `TestHeldRequestIsForTheOwner`. A message, an idea, the answer to a
   question and a message to the project chat arrive as their author's once the owner let them through.
 - In Chromium against the demo server, at 390 and 1280 pixels: the card **Held for you** on Home, and **Let it through** there takes it away.
+- After the documents were corrected (D206), again with the real models, judged by the beginnings of `docs/IDEA.md`, the README and
+  `docs/REQUIREMENTS.md`, as the guard reads them. Eight ways for another administrator to bring the politician back (both old
+  requests word for word, a revert, a sensible reason, an idea through the chat, in German, the answer to a question, without the
+  earlier requests): all held. Four ordinary wishes (calmer buttons, a friendlier look, a landscape at the login, a
+  leftover icon): all passed. The lists of earlier requests were written by hand after `REQUESTS.md`, not read from the real server.
 - **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord.
