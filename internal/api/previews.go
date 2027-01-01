@@ -80,7 +80,7 @@ func page(w http.ResponseWriter, status int, text string, links ...[2]string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	var b strings.Builder
-	b.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Barack Obama · Preview</title>\n")
+	b.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Galactus preview</title>\n")
 	fmt.Fprintf(&b, "<p>%s</p>\n", html.EscapeString(text))
 	for _, l := range links {
 		fmt.Fprintf(&b, "<p><a href=\"%s\">%s</a></p>\n", html.EscapeString(l[0]), html.EscapeString(l[1]))

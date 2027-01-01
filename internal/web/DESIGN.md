@@ -5,9 +5,8 @@ instruments, small mono "telemetry" labels, one quiet slate-blue accent,
 and an orbit as the mark of activity. It is a tool for directing a fleet of
 agents and machines in a short window of attention, mostly from a phone, so
 it is dense where the user reads and generous where the user taps.
-Behind the console sits **the presence**: Barack Obama, in a good mood (see
-"The presence" and "The name on everything"). The owner found the earlier one,
-a tentacled giant in the dark, too serious, threatening and dystopian.
+Behind the console sits **the presence**: something vast and watchful, half
+in the dark (see "The presence").
 
 Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 `js/ui/kit.js`. Views compose components; they do not invent new ones.
@@ -114,74 +113,64 @@ Sizes as for provider marks, plus 40 on a project's own card; below 24px the
 tile holds one letter. The image is someone else's drawing: it is never
 recoloured, cropped or animated.
 
-**The app mark** (`icons/icon.svg`) is a cartoon of Barack Obama with a grin in
-front of a sunrise; `icons/tab.svg` is the same for 16 pixels. All pictures of him
-are drawn by `tools/draw-obama.py` (one head, varied); `tools/render-icons.py`
-renders the PNGs and `tab.ico`. Change the scripts, not the files. The push badge
-and the macOS menu bar icon have one colour only: they are line drawings with hair,
-ears and a smile, never a filled face. The tray icon is drawn in
-`cmd/galactus-node/trayicon.go`. The mark is also the loading state: it holds
-still and one thin arc turns around it.
-
-He is drawn as a friend would draw him: natural proportions, warm, no exaggerated
-features, nothing that makes fun of him. No edited photographs.
-
-## The name on everything
-
-Every big word says **Barack Obama**: the navigation, tab rows, section links,
-page titles, section titles, the browser tab, the login and the installed app. What it
-really is stands beside or below it in small print: `major('Deploy')` in
-`ui/kit.js` makes both, and `section()`, `tabs()` and `pageHead()` use it by
-themselves. The name is in `lib/name.js` (and in `index.html`, the manifest and
-`sw.js`, which cannot import it). The small print is never left out: without it
-nobody finds anything, least of all on a phone, which has no tooltips.
-
-As they are stay: names the user gave (projects, sessions, machines, clusters;
-`pageHead(name, { named: true })`, and first in the browser tab), titles of dialogs
-that change something, buttons, messages and the command palette.
+**The app mark** (`icons/icon.svg`; `tools/render-icons.py` renders the PNGs
+from it) is an engraved instrument that turns out to be an eye: an orbit ring
+as an iris, a burning vertical slit for a pupil, one body on the ring, two
+limbs curling out of the lower dark and a circle of invented glyphs, in the
+ultraviolet-to-pink gradient on near-black. The fine parts vanish when it is small; it
+must still read at 16px (ring and slit) and inside the maskable safe zone. It is also the loading state: the
+mark holds still and one thin arc turns around it.
 
 ## The presence
+
+The product is called Galactus. Behind the interface sits something of
+impossible size, half out of the dark: a crowned head with two narrow eyes in
+front of an eclipsed sun, limbs coiled around a broken astrolabe, ruins for
+scale. The owner asked for it to be epic, detailed and mystical, and still
+mostly hidden: the left of the picture and its ground are darkness, the face
+is shadow, and the console covers much of the rest.
 
 What is drawn (`css/presence.css`, one fixed layer under the app shell, markup
 in `index.html`, life in `js/ui/presence.js`, tokens `--p-*`):
 
-- **The cartoon**: `icons/presence-wide.svg` (he spins a planet on a finger
-  like a basketball), and `presence-tall.svg` for phones held upright (thumbs up in
-  the confetti). It covers the screen, anchored at the top right, and is transparent
-  where it ends, so it fits both themes. `--p-art`, `--p-art-work` and
-  `--p-art-door` say how much of it shows on a page, in a session and at the login.
-- **The eyes**: the cartoon has only their whites. Over each lie a pupil and a lid in
-  the colour of his skin, placed in percent of the picture (`--lx`, `--ly`,
-  `--rx`, `--ry`); `tools/draw-obama.py` prints the numbers.
-- **The veil**: behind the column of text (`.page-inner`) the cartoon is
-  darker (paler in the light theme), with soft edges; beside it, it is not. A list
-  that fills a phone (sessions, fleet) has no such column and brings its own ground; an
-  empty state alone in a pane gets a card below his face.
+- **The painting**: `icons/presence-wide.webp`, and `presence-tall.webp` for
+  phones held upright. It covers the screen, anchored at the top right.
+  `tools/render-backdrop.py` makes both files from the originals and lifts
+  their black to `--bg`. `--p-art`, `--p-art-work` and `--p-art-door` say how
+  much of it shows on a page, in a session and at the login.
+- **The eyes** are part of the painting. Over each lie a light and a lid,
+  placed in percent of the picture (`--lx`, `--ly`, `--rx`, `--ry`); a new
+  painting needs new numbers.
+- **The veil**: behind the column of text (`.page-inner`) the painting is
+  darker, with soft edges; beside it, it is not.
+- In the **light theme** it is the same painting inverted, a pale engraving
+  on the paper.
 
 What it may do, each from one timer or event, as one transform or opacity
 change handed to the compositor (no script per frame, no layout):
 
 - **Blink**, both eyes, every 6 to 24 seconds at random, sometimes twice.
-- **Look**: the pupils follow the pointer; on touch, the last touch and then
-  Home when a question is open. Level full only.
-- **Pulse**: one swell of warm light and wide pupils when an agent starts
-  working, a question arrives or a production deployment starts; bursts within six
-  seconds are one pulse.
-- **Nod off**: after four minutes without input or activity the lids come half
-  way down; any input wakes him.
-- **Open** at the door: on the login and first-run screens the cartoon is at
-  full strength, the card stands on its left (on a phone, the form begins below his
-  chin and brings its own ground when it scrolls), and he opens his eyes.
+- **Look**: the light in the eyes leans at most 9px (4px vertically) toward
+  the pointer, easing over more than two seconds; on touch, toward the last
+  touch and then toward Home when a question is open. Level full only.
+- **Pulse**: one low swell of light behind the head and a flare of the eyes
+  when an agent starts working, a question arrives or a production deployment
+  starts; bursts within six seconds are one pulse.
+- **Narrow**: after four minutes without input or activity the lids come most
+  of the way down; any input opens them.
+- **Open** at the door: on the login and first-run screens the painting is at
+  full strength, the card stands in the dark on its left (on a phone, the form
+  below the head), and the eyes open over two seconds.
 
 What it may not do:
 
 - Reduce legibility. Cards, sheets and inputs stay as they are, and text on
   the bare backdrop keeps 4.5:1 against the picture behind it (3:1 when
-  large). After changing the cartoon, `--p-art*` or `--p-veil`, take a
+  large). After changing a painting, `--p-art*` or `--p-veil`, take a
   screenshot with the text hidden and compare each text's colour with the
   brightest pixels in its place, in both themes.
 - Look at the reader while they work: in a session or a terminal (scene
-  `work`, set per route in `app.js`) he sinks back and naps.
+  `work`, set per route in `app.js`) it sinks back and the eyes are shut.
 - Move on its own beyond the list above, loop, follow quickly, react to
   errors or destructive actions, or use a status colour.
 - Run when it should not: timers stop while the tab is hidden; under
@@ -194,11 +183,12 @@ What it may not do:
 no swell) and `off` (the plain backdrop, and the orbit rings on the login
 screen).
 
-**Voice.** Empty states may carry one short, cheerful line in his spirit
-("Nothing needs you. Thanks, Obama.", "No machine yet. Yes, you can."). The line
-never replaces the information or the next step, and no words are put into his mouth as
-a real quote. Errors, warnings, destructive confirmations, forms and anything about
-security stay plain.
+**Voice.** Empty states may carry one dry, terse line in the voice of
+something that watches ("Nothing requires you.", "All of it is watched.",
+"No machine answers yet."). The line never replaces the information or the
+next step, is never cute, never first person, never a threat. Errors,
+warnings, destructive confirmations, forms and anything about security stay
+plain.
 
 ## Sound
 

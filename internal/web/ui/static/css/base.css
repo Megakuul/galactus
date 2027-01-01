@@ -197,19 +197,6 @@ body.no-tabbar .tabbar { display: none; }
 .section-head { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; margin-bottom: var(--s-3); }
 .section-title { font: 600 var(--fs-md)/1.3 var(--font-display); letter-spacing: -.005em; }
 .section-head .count { margin-left: 2px; }
-
-/* The big words (major() in ui/kit.js) and, in small print, what it is about. */
-.mj { white-space: nowrap; margin-right: .1em; }
-.mj-what { font: 550 var(--fs-xs)/1.3 var(--font-ui); letter-spacing: 0; color: var(--text-2); }
-.page-title .mj-what { font-size: var(--fs-md); }
-.section-title .mj-what, .pane-title .mj-what, .sheet-title .mj-what, .sess-title .mj-what { font-size: var(--fs-sm); }
-.nav-label, .tab-label { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.2; }
-.tab-label { align-items: flex-start; }
-.nav-label .mj { margin: 0; font-size: 10px; letter-spacing: -.01em; }
-/* five of them side by side, on a narrow phone too */
-.tabbar .mj { font-size: min(10px, 2.5vw); }
-.nav-label .mj-what, .tab-label .mj-what { font-size: 10px; line-height: 1.25; color: inherit; }
-.tab-label .mj-what { font-size: var(--fs-2xs); }
 .section-head .section-actions { margin-left: auto; display: flex; gap: var(--s-2); align-items: center; }
 
 .grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
@@ -227,7 +214,7 @@ body.no-tabbar .tabbar { display: none; }
   .split { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
   .split.wide-list { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); }
   .split[data-detail='open'] > .split-list, .split[data-detail='closed'] > .split-detail { display: flex; }
-  .split-list { border-right: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 72%, transparent); }
+  .split-list { border-right: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 45%, transparent); }
 }
 .pane-head {
   display: flex; align-items: center; gap: var(--s-2);

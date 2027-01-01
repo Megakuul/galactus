@@ -85,7 +85,7 @@ async function kinds() {
 // session_id, question_id, deployment_id, close}; url is a UI path.
 function describe(data) {
   if (!data || typeof data !== 'object') {
-    return { title: 'Barack Obama', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };
+    return { title: 'Galactus', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };
   }
   let url = typeof data.url === 'string' ? data.url : '';
   if (!url) {
@@ -100,7 +100,7 @@ function describe(data) {
       url = u.origin === self.location.origin ? u.pathname + u.search : '/';
     } catch { url = '/'; }
   }
-  return { title: data.title || 'Barack Obama', body: data.body || '', url, tag: data.tag || '', kind: data.kind || '' };
+  return { title: data.title || 'Galactus', body: data.body || '', url, tag: data.tag || '', kind: data.kind || '' };
 }
 
 // Takes notifications off the screen whose matter is settled, by their tags.

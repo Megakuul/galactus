@@ -186,7 +186,7 @@ export function createTimelineView(model) {
 
   function paintTop() {
     if (!tl.items.length && !tl.stream.text && !tl.stream.tool) {
-      mount(top, empty('message', 'Let us be clear', 'Tell the agent what you want done. It works in the background and files a question if it needs a decision.'));
+      mount(top, empty('message', 'Awaiting instruction', 'Tell the agent what you want done. It works in the background and files a question if it needs a decision.'));
       return;
     }
     if (model.hasEarlier.value) {

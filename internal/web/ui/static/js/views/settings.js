@@ -5,7 +5,6 @@ import { h, mount as fill } from '../core/dom.js';
 import { backupTag } from '../lib/backups.js';
 import { fmtBytes } from '../lib/format.js';
 import * as data from '../core/data.js';
-import { NAME } from '../lib/name.js';
 import { SETTINGS_SECTIONS } from '../lib/settings.js';
 import { can } from '../core/me.js';
 import { diskRoom, diskUsage } from './diskusage.js';
@@ -18,7 +17,7 @@ import { checks } from './checks.js';
 import { cleanup } from './cleanup.js';
 import { followUp } from './followup.js';
 import { settingsPage } from './settings-page.js';
-import { tag, skeleton, errorBox, section, copyField, major } from '../ui/kit.js';
+import { tag, skeleton, errorBox, section, copyField } from '../ui/kit.js';
 
 export function mount(root, _params, ctx) {
   return settingsPage(root, ctx, {
@@ -38,7 +37,7 @@ function about(s) {
   sec.append(body);
   const brand = h('div', { class: 'st-brand' },
     h('img', { src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 40, height: 40 }),
-    h('div', { class: 'grow' }, h('div', { class: 'st-brand-name' }, NAME), h('div', { class: 'muted small' }, 'A console for a fleet of coding agents and the machines they run on.')));
+    h('div', { class: 'grow' }, h('div', { class: 'st-brand-name' }, 'Galactus'), h('div', { class: 'muted small' }, 'A console for a fleet of coding agents and the machines they run on.')));
 
   s.watch([data.meta, data.stateOf('meta')], (meta, st) => {
     if (st.status === 'error') { fill(body, brand, errorBox(st.error, () => data.need('meta').catch(() => {}), 'Server details could not be loaded')); return; }
@@ -58,6 +57,6 @@ function about(s) {
       meta.node_url ? h('div', { class: 'st-node' }, h('span', { class: 'label' }, 'Node URL'), copyField(meta.node_url, { label: 'Copy node URL' }), h('p', { class: 'st-foot' }, 'The address machines use to join the fleet.')) : null);
   });
   data.need('meta').catch(() => {});
-  if (can('instance.manage')) sec.append(h('h3', { class: 'st-disk-title' }, major('What uses the disks')), diskRoom(s), diskUsage(s));
+  if (can('instance.manage')) sec.append(h('h3', { class: 'st-disk-title' }, 'What uses the disks'), diskRoom(s), diskUsage(s));
   return sec;
 }

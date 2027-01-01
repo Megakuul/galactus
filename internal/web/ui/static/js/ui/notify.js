@@ -10,7 +10,7 @@ import * as prefs from '../core/prefs.js';
 import { vapidKey } from '../lib/b64url.js';
 import { loginPath } from '../lib/usage.js';
 import { clusterPath, lostText } from '../lib/cluster.js';
-import { sheet, empty, timeEl, button, major } from './kit.js';
+import { sheet, empty, timeEl, button } from './kit.js';
 
 const PREFS_CACHE = 'galactus-prefs';
 const PREFS_URL = '/__prefs/notify';
@@ -112,7 +112,7 @@ const needKey = (n) => { const [first, id] = String(n.id).split(':'); return NEE
  *  recently, newest first. What gets settled while it is open leaves it. */
 export function openNotifications() {
   let stop = () => {};
-  return sheet({ title: major('Notifications'), side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
+  return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
     const body = h('div');
     const clear = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.markAllRead(); data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear');
     const row = (n) => h('a', { class: 'row', href: n.url || '/' },
@@ -130,7 +130,7 @@ export function openNotifications() {
       mount(body, needs.length || list.length ? [
         needs.length ? [h('h3', { class: 'label notify-group' }, 'Needs you'), h('div', { class: 'list notify-list' }, needs.map((n) => row({ ...waiting(n), read: !unread.has(n.key) })))] : null,
         list.length ? [needs.length ? h('h3', { class: 'label notify-group' }, 'Recent') : null, h('div', { class: 'list notify-list' }, list.map(row))] : null]
-        : empty('bell', 'All quiet. Thanks, Obama.', 'Questions, lost logins, lost servers and failures that need you are here until they are settled. Turn on push in your profile to get them when it is closed.',
+        : empty('bell', 'Nothing to report', 'Questions, lost logins, lost servers and failures that need you are here until they are settled. Turn on push in your profile to get them when it is closed.',
           button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false }));
     };
     draw();

@@ -24,7 +24,12 @@ type fakeIcon struct {
 }
 
 var seededIcons = map[string]fakeIcon{
-	"galactus":   {contentType: "image/svg+xml", version: "5eed0001", data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#5fb4e0"/><path fill="#24395f" d="M3 32Q5 27 16 26Q27 27 29 32Z"/><path fill="#b17a50" d="M3.4 14.5a2.9 3.9 0 1 1 5.8 0a2.9 3.9 0 1 1-5.8 0ZM22.8 14.5a2.9 3.9 0 1 1 5.8 0a2.9 3.9 0 1 1-5.8 0Z"/><path fill="#bd865a" d="M6.6 12Q6.6 3.5 16 3.5T25.4 12Q25.6 28.6 16 28.6T6.6 12Z"/><path fill="#3a3536" d="M6.3 13Q4.9 2 16 2T25.7 13Q24.9 8.2 22.6 7.6Q16 6.2 9.4 7.6Q7.1 8.2 6.3 13Z"/><path fill="#3a3536" d="M9.2 12.1Q11.6 9.9 14.3 11.5V12.9Q11.6 11.8 9.2 13.4ZM22.8 12.1Q20.4 9.9 17.7 11.5V12.9Q20.4 11.8 22.8 13.4Z"/><circle cx="12" cy="14.9" r="1.5" fill="#2b1810"/><circle cx="20" cy="14.9" r="1.5" fill="#2b1810"/><path fill="#fff" stroke="#7b2f2c" stroke-width=".8" stroke-linejoin="round" d="M11.2 20.4Q16 21.6 20.8 20.4Q20 24.8 16 24.8T11.2 20.4Z"/></svg>`)},
+	"galactus": {contentType: "image/svg+xml", version: "5eed0001", data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+		`<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6bff"/><stop offset="1" stop-color="#ff5fa2"/></linearGradient></defs>` +
+		`<rect width="64" height="64" rx="14" fill="#0b0a1c"/>` +
+		`<circle cx="32" cy="32" r="18" fill="none" stroke="url(#g)" stroke-width="5"/>` +
+		`<rect x="29.5" y="20" width="5" height="24" rx="2.5" fill="url(#g)"/>` +
+		`<circle cx="47.5" cy="22.5" r="4.5" fill="#fff"/></svg>`)},
 	"pathtracer": {contentType: "image/png", version: "5eed0002", data: fakeSphereIcon()},
 }
 

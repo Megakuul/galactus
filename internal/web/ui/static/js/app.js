@@ -14,12 +14,11 @@ import * as prefs from './core/prefs.js';
 import * as seen from './core/seen.js';
 import { me, can, seesAll, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
-import { NAME, windowTitle } from './lib/name.js';
 import { movedTo } from './lib/settings.js';
 import { backupBanner } from './lib/backups.js';
 import { diskBanner } from './lib/disk.js';
 import { scope } from './core/store.js';
-import { toast, menu, errorBox, empty, major } from './ui/kit.js';
+import { toast, menu, errorBox, empty } from './ui/kit.js';
 import { openPalette } from './ui/palette.js';
 import { openShortcuts, bindShortcuts } from './ui/shortcuts.js';
 import { openNotifications, syncNotifyPrefs, syncPush, closeSettled } from './ui/notify.js';
@@ -99,35 +98,34 @@ applyTheme();
 function buildChrome() {
   const s = scope();
   const badge = () => h('span', { class: 'nav-badge', hidden: true });
-  const navLabel = (what) => h('span', { class: 'nav-label' }, major(what));
   const link = (n) => {
     const b = n.id === 'home' ? badge() : null;
-    const a = h('a', { href: n.href, dataset: { nav: n.id }, title: n.label }, icon(n.icon), navLabel(n.label), b);
+    const a = h('a', { href: n.href, dataset: { nav: n.id }, title: n.label }, icon(n.icon), h('span', null, n.label), b);
     return a;
   };
   const conn = h('span', { class: 'conn', role: 'status' }, h('span', { class: 'conn-text' }));
-  const bell = h('button', { type: 'button', title: 'Notifications (N)', onclick: () => openNotifications() }, icon('bell'), navLabel('Inbox'), badge());
+  const bell = h('button', { type: 'button', title: 'Notifications (N)', onclick: () => openNotifications() }, icon('bell'), h('span', null, 'Inbox'), badge());
   // The project chat floats over the screen, in the corner its window opens in.
   const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, icon('message'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
-    h('a', { class: 'rail-brand', href: '/', aria: { label: `${NAME}, home` } }, h('img', { src: new URL('../icons/icon.svg', import.meta.url).href, alt: '', width: 34, height: 34 })),
+    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: new URL('../icons/icon.svg', import.meta.url).href, alt: '', width: 34, height: 34 })),
     nav().filter((n) => !n.foot).map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
     bell,
     nav().filter((n) => n.foot).map(link));
 
-  const moreBtn = h('button', { type: 'button', dataset: { nav: 'more' }, aria: { haspopup: 'dialog' } }, icon('more'), navLabel('More'), badge());
+  const moreBtn = h('button', { type: 'button', dataset: { nav: 'more' }, aria: { haspopup: 'dialog' } }, icon('more'), h('span', null, 'More'), badge());
   moreBtn.addEventListener('click', () => {
     const unread = data.notifications.value.filter((n) => !n.read).length;
     menu(null, [
-      ...nav().filter((n) => n.more).map((n) => ({ icon: n.icon, label: NAME, hint: n.label, run: () => navigate(n.href) })),
+      ...nav().filter((n) => n.more).map((n) => ({ icon: n.icon, label: n.label, run: () => navigate(n.href) })),
       'sep',
       data.mayNote() ? { icon: 'bulb', label: 'Write down an idea', hint: 'For later, or for an agent', run: () => import('./views/home.js').then((m) => m.openIdeaCapture()) } : null,
       data.workable().length ? { icon: 'question', label: 'Ask about a project', hint: 'What is going on, what is left', run: () => openChat() } : null,
       { icon: 'bell', label: 'Notifications', hint: unread ? `${unread} new` : 'Recent activity', run: () => openNotifications() },
       { icon: 'search', label: 'Search and commands', hint: 'Jump to any project, session or node', run: () => openPalette() },
-    ], { title: major('More') });
+    ], { title: 'More' });
   });
   const tabbar = h('nav', { class: 'tabbar', aria: { label: 'Main' } }, NAV.filter((n) => !n.more).map(link), moreBtn);
 
@@ -181,7 +179,7 @@ function buildChrome() {
     if (st === 'live') { offline.hidden = true; return; }
     offlineTimer = setTimeout(() => {
       offline.hidden = false;
-      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : `Reconnecting to ${NAME}…`;
+      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : 'Reconnecting to Galactus…';
     }, 4000);
   }, { immediate: true });
 
@@ -237,7 +235,7 @@ function match(path) {
 
 const ctx = {
   navigate: (to, opts) => navigate(to, opts),
-  setTitle(what, opts) { document.title = windowTitle(what, opts); },
+  setTitle(t) { document.title = t ? `${t} · Galactus` : 'Galactus'; },
   newSession: (opts) => newSession(opts),
 };
 
@@ -253,7 +251,7 @@ async function render() {
   if (!found) {
     disposeCurrent();
     ctx.setTitle('Not found');
-    mount(viewEl, h('div', { class: 'pane-empty' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    mount(viewEl, h('div', { class: 'page' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
     presence.setScene('page');
     return;
@@ -263,7 +261,7 @@ async function render() {
   if (route.needs && !can(route.needs)) {
     disposeCurrent();
     ctx.setTitle('Not for you');
-    mount(viewEl, h('div', { class: 'pane-empty' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    mount(viewEl, h('div', { class: 'page' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
     presence.setScene('page');
     return;

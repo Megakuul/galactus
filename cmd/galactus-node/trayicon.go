@@ -9,58 +9,43 @@ import (
 	"math"
 )
 
-// drawIcon draws the head of the app mark (internal/web/ui/static/icons/tab.svg:
-// Barack Obama with a grin) without its background, small enough to be read at
-// 16 pixels. A template image is black with transparency only, which macOS
-// recolours to suit the menu bar: a line drawing, never a filled face.
+// drawIcon draws the Galactus mark (internal/web/ui/static/icons/icon.svg:
+// a ring, a slit and one body on the ring) without its background, small
+// enough to be read at 16 pixels. A template image is black with
+// transparency only, which macOS recolours to suit the menu bar.
 func drawIcon(size int, state trayState, template bool) *image.NRGBA {
-	skin, ear, hair := color.NRGBA{0xbd, 0x86, 0x5a, 255}, color.NRGBA{0xa0, 0x6b, 0x45, 255}, color.NRGBA{0x3a, 0x35, 0x36, 255}
-	eye, teeth, busy := color.NRGBA{0x2b, 0x18, 0x10, 255}, color.NRGBA{255, 255, 255, 255}, color.NRGBA{0xff, 0xc8, 0x61, 255}
+	ring, slit, body := color.NRGBA{0x9b, 0x6c, 0xff, 255}, color.NRGBA{0xff, 0xb3, 0xe0, 255}, color.NRGBA{0xff, 0xd2, 0x7a, 255}
 	if state == trayOff {
-		skin, ear, hair = color.NRGBA{0xa4, 0xa4, 0xac, 255}, color.NRGBA{0x8a, 0x8a, 0x94, 255}, color.NRGBA{0x5c, 0x5c, 0x66, 255}
-		eye = hair
+		grey := color.NRGBA{0x8a, 0x8a, 0x94, 255}
+		ring, slit, body = grey, grey, grey
 	}
 	if template {
 		a := uint8(255)
 		if state == trayOff {
 			a = 110
 		}
-		skin = color.NRGBA{0, 0, 0, a}
-		ear, hair, busy, eye = skin, skin, skin, skin
+		ring = color.NRGBA{0, 0, 0, a}
+		slit, body = ring, ring
 	}
 	// at gives the colour at a point of the unit square, or false outside.
 	at := func(x, y float64) (color.NRGBA, bool) {
 		x, y = x-0.5, y-0.5
 		if state == trayBusy {
-			// A ball in the corner, with a gap around it.
-			switch d := math.Hypot(x-0.34, y+0.34); {
+			// One body on the ring, with a gap around it.
+			switch d := math.Hypot(x-0.29, y+0.29); {
 			case d < 0.13:
-				return busy, true
-			case d < 0.18:
+				return body, true
+			case d < 0.19:
 				return color.NRGBA{}, false
 			}
 		}
-		side := math.Abs(x)
-		r := math.Hypot(x/0.34, y/0.47)
-		if r >= 1 {
-			e := math.Hypot((side-0.36)/0.09, (y+0.01)/0.13)
-			return ear, e < 1 && (!template || e > 0.5)
+		if r := math.Hypot(x, y); r > 0.35 && r < 0.46 {
+			return ring, true
 		}
-		// The hair comes down at the temples.
-		if y < -0.23+1.3*max(0, side-0.2) {
-			return hair, true
+		if h := y / 0.27; math.Abs(h) < 1 && math.Abs(x) < 0.09*(1-h*h) {
+			return slit, true
 		}
-		if math.Hypot(side-0.13, y+0.05) < 0.045 {
-			return eye, true
-		}
-		smile := math.Sqrt(max(0, 1-side/0.16*side/0.16)) // 1 in the middle, 0 at the corners
-		if template {
-			return skin, r > 0.86 || side < 0.16 && math.Abs(y-0.13-0.11*smile) < 0.03
-		}
-		if side < 0.16 && y > 0.14 && y < 0.14+0.13*smile {
-			return teeth, true
-		}
-		return skin, true
+		return color.NRGBA{}, false
 	}
 	const n = 6 // samples per pixel and direction
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))

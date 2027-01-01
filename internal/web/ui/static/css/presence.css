@@ -1,31 +1,31 @@
-/* The presence: Barack Obama behind the interface, in a good mood.
-   One fixed layer under the app shell: a cartoon (icons/presence-*.svg, drawn
-   by tools/draw-obama.py) and a little life in its eyes. See "The presence" in
-   internal/web/DESIGN.md for what it may and may not do.
+/* The presence: something vast behind the interface.
+   One fixed layer under the app shell: a painting (icons/presence-*.webp) and
+   a little life on its eyes. See "The presence" in internal/web/DESIGN.md for
+   what it may and may not do.
 
-   The cartoon is static. What moves are opacity and transform on a few small
+   The painting is static. What moves are opacity and transform on a few small
    elements, and nothing animates while it is at rest. Text on the bare
    backdrop stays readable through the veil behind the content column. */
 
 .presence {
   position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
   contain: strict; background: var(--bg);
-  --art: url(../icons/presence-wide.svg); --ratio: 1.7768;
-  /* his eyes in the cartoon: centre of each, and their width (the script prints them) */
-  --lx: 70.5%; --ly: 36.24%; --rx: 77.45%; --ry: 37.1%; --ew: 3.74%; --tilt: 4deg;
+  --art: url(../icons/presence-wide.webp); --ratio: 1.7768;
+  /* the two eyes in the painting: centre of each, and their width */
+  --lx: 70.1%; --ly: 34.4%; --rx: 76.75%; --ry: 32.6%; --ew: 3.8%; --tilt: -8deg;
 }
 .app { position: relative; z-index: 1; }
 :root:not([data-presence='off']) .app { background: none; }
 :root[data-presence='off'] .presence { display: none; }
 
 /* Covers the screen like background-size: cover, as a box with the ratio of
-   the cartoon, so that the eyes can be placed in percent of it. The head
-   stays in the picture; what is cropped is the empty left and the ground. */
+   the painting, so that the eyes can be placed in percent of it. The head
+   stays in the picture; what is cropped is the dark left and the ground. */
 .presence-art {
   position: absolute; top: 0; right: 0;
   width: max(100vw, 100vh * var(--ratio)); aspect-ratio: var(--ratio);
   background: var(--art) center / 100% 100% no-repeat;
-  opacity: var(--p-art);
+  opacity: var(--p-art); filter: var(--p-art-filter);
   transition: opacity .9s var(--ease);
 }
 
@@ -37,47 +37,52 @@
 .presence.is-pulse .presence-pulse { animation: presence-pulse 2.8s var(--ease) 1; }
 @keyframes presence-pulse { 30% { opacity: 1; } 100% { opacity: 0; } }
 
-/* The cartoon has the whites of the eyes. Over each lie a pupil, which goes
-   where the gaze goes, and a lid in the colour of his skin that slides down. */
+/* The eyes are painted. Over each lies a light, which leans where the gaze
+   goes and flares when it notices something, and a lid: a patch of the dark
+   around it that hides the eye. */
 .eye {
-  position: absolute; left: var(--lx); top: var(--ly); width: var(--ew); aspect-ratio: 2.1;
-  translate: -50% -50%; rotate: var(--tilt); overflow: hidden; border-radius: 50% / 62% 62% 50% 50%;
+  position: absolute; left: var(--lx); top: var(--ly); width: var(--ew); aspect-ratio: 3.2;
+  translate: -50% -50%; rotate: var(--tilt);
 }
 .eye-r { left: var(--rx); top: var(--ry); }
 .eye::before {
-  content: ''; position: absolute; left: 50%; top: 50%; width: 40%; aspect-ratio: 1; margin: -20% 0 0 -20%; border-radius: 50%;
-  background: radial-gradient(circle at 64% 30%, #fff 15%, transparent 19%), #3a2118;
-  translate: var(--look, 0%) var(--look-y, 0%);
-  transition: translate .9s cubic-bezier(.22, .7, .2, 1), scale .5s var(--ease);
+  content: ''; position: absolute; inset: -70% -25%;
+  background: radial-gradient(closest-side, var(--p-eye-hot), var(--p-eye-glow) 34%, transparent);
+  opacity: .45; translate: var(--look, 0px) var(--look-y, 0px);
+  transition: translate 2.4s cubic-bezier(.22, .7, .2, 1), opacity 1.6s var(--ease);
 }
 .eye > i {
-  position: absolute; inset: -2px; translate: 0 -104%;
-  background: var(--p-lid); border-bottom: 2px solid var(--p-lash);
-  transition: translate .2s var(--ease);
+  position: absolute; inset: -60% -22%; opacity: 0;
+  background: radial-gradient(closest-side, var(--p-lid) 62%, transparent);
+  transition: opacity .28s var(--ease);
 }
-.presence.is-blink .eye > i { translate: 0 0; transition-duration: .09s; }
-/* long idle: he nods off */
-.presence.is-drowsy .eye > i { translate: 0 -38%; transition-duration: 3s; }
-.presence.is-drowsy.is-blink .eye > i { translate: 0 0; transition-duration: .12s; }
-/* he noticed something */
-.presence.is-pulse .eye::before { scale: 1.25; }
-/* closed: before he opens his eyes at the door */
-.presence.is-shut .eye > i { translate: 0 0; transition-duration: 0s; }
-.presence.is-opening .eye > i { transition: translate 1.1s cubic-bezier(.5, 0, .3, 1); }
+.presence.is-blink .eye > i { opacity: 1; transition-duration: .09s; }
+/* long idle: the lids come down most of the way */
+.presence.is-drowsy .eye > i { opacity: .72; transition-duration: 5s; }
+.presence.is-drowsy.is-blink .eye > i { opacity: 1; transition-duration: .12s; }
+/* it noticed */
+.presence.is-pulse .eye::before { opacity: 1; transition-duration: .5s; }
+/* closed: before the eyes open at the door */
+.presence.is-shut .eye > i { opacity: 1; transition-duration: 0s; }
+.presence.is-shut .eye::before { opacity: 0; transition-duration: 0s; }
+.presence.is-opening .eye > i { transition: opacity 2.2s cubic-bezier(.5, 0, .3, 1); }
+.presence.is-opening .eye::before { transition: opacity 2.8s var(--ease); }
 
 /* ---- level: subtle (the default on phones). Dimmer, no gaze, no swell. */
 :root[data-presence='subtle'] .presence-art { opacity: calc(var(--p-art) * .72); }
 :root[data-presence='subtle'] .presence-pulse { visibility: hidden; }
 
-/* ---- scene: work (a session, a terminal). He sinks back and takes a nap. */
+/* ---- scene: work (a session, a terminal). It sinks back into the dark and
+   nothing looks at the reader. */
 .presence[data-scene='work'] .presence-art { opacity: var(--p-art-work); }
-.presence[data-scene='work'] .eye > i { translate: 0 0; }
+.presence[data-scene='work'] .eye > i { opacity: 1; }
+.presence[data-scene='work'] .eye::before { opacity: 0; }
 
 /* ---- scene: door (login, first run). The one place it comes forward; the
-   card stands in the empty sky on his right. */
+   card stands in the dark on its left. */
 .presence[data-scene='door'] .presence-art { opacity: var(--p-art-door); }
 
-/* ---- the veil: behind the column of text the cartoon is darker, beside it
+/* ---- the veil: behind the column of text the painting is darker, beside it
    it is not. Belongs to the page, so it is as wide as the text is. */
 :root:not([data-presence='off']) .page-inner { position: relative; }
 :root:not([data-presence='off']) .page-inner::before {
@@ -88,28 +93,17 @@
   mask-composite: intersect;
 }
 
-/* What stands alone in an empty pane would lie across his face: it
-   gets a card, below it. */
-:root:not([data-presence='off']) .pane-empty:has(> .empty) { place-items: end center; }
-:root:not([data-presence='off']) .pane-empty > .empty {
-  border: 1px solid var(--line); border-radius: var(--r-xl); background: color-mix(in srgb, var(--surface) 92%, transparent);
-}
-
-/* ---- a list that fills the screen (sessions, fleet) has no page column and
-   so no veil of its own; from 900px it is a pane with a ground (base.css). */
-@media (max-width: 899px) {
-  :root:not([data-presence='off']) .split-list { background: color-mix(in srgb, var(--bg) 84%, transparent); }
-}
-
 /* ---- phones */
 @media (max-width: 899px) and (orientation: portrait) {
   .presence {
-    --art: url(../icons/presence-tall.svg); --ratio: .5628;
-    --lx: 43.22%; --ly: 23.08%; --rx: 56.26%; --ry: 22.56%; --ew: 7.01%; --tilt: -4deg;
+    --art: url(../icons/presence-tall.webp); --ratio: .5628;
+    --lx: 39.3%; --ly: 21.4%; --rx: 58.8%; --ry: 20.7%; --ew: 8%; --tilt: -3deg;
   }
   .presence-art { right: 50%; translate: 50% 0; }
   /* The text covers the whole width here, badges included. */
-  :root:not([data-presence='off']) .page-inner::before { inset: 0; mask: linear-gradient(0deg, transparent, #000 88px); }
+  :root:not([data-presence='off']) .page-inner::before { inset: 0; mask: linear-gradient(0deg, transparent, #000 88px); background: linear-gradient(var(--p-veil), var(--p-veil)), linear-gradient(color-mix(in srgb, var(--bg) 30%, transparent), color-mix(in srgb, var(--bg) 30%, transparent)); }
+  /* The form has no card on a phone; the painting ends above it. */
+  .presence[data-scene='door']::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 20%, var(--p-veil) 34%, var(--bg) 62%); }
 }
 
 /* A display that cannot animate cheaply, or a user who asked for stillness,
@@ -122,7 +116,7 @@
 
 @media print { .presence { display: none; } }
 
-/* ---- the mark as the loading state: he holds still, the ring turns. */
+/* ---- the mark as the loading state: the iris holds, the ring turns. */
 .boot { display: grid; place-items: center; gap: var(--s-3); color: var(--text-3); }
 .boot-mark { position: relative; width: 44px; height: 44px; }
 .boot-mark img { width: 44px; height: 44px; border-radius: 11px; }

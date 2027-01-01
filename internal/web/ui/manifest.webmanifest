@@ -1,7 +1,7 @@
 {
-  "name": "Barack Obama",
-  "short_name": "Barack Obama",
-  "description": "Yes, we can: control plane for your coding agents: answer their questions, drop ideas, watch their work.",
+  "name": "Galactus",
+  "short_name": "Galactus",
+  "description": "Control plane for your coding agents: answer their questions, drop ideas, watch their work.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
