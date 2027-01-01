@@ -203,7 +203,6 @@ a.ac-fact:hover { color: var(--text); }
   .lg { padding-top: calc(11dvh + var(--safe-t)); }
   .lg-card { margin-top: 0; }
   /* He is up there himself: the form starts below his chin, without the small picture. */
-  :root:not([data-presence='off']) .lg { padding-top: calc(38dvh + var(--safe-t)); }
   :root:not([data-presence='off']) .lg-mark { display: none; }
   /* No card on a phone: the ground under the form comes with it when it scrolls. */
   :root:not([data-presence='off']) .lg-card { position: relative; }
@@ -233,7 +232,7 @@ a.ac-fact:hover { color: var(--text); }
   :root:not([data-presence='off']) .lg-foot { width: 400px; justify-content: center; }
 }
 @media (max-width: 599px) {
-  :root:not([data-presence='off']) .lg { padding-top: calc(29dvh + var(--safe-t)); }
+  :root:not([data-presence='off']) .lg { padding-top: calc(38dvh + var(--safe-t)); }
 }
 /* ===== /login ===== */
 
