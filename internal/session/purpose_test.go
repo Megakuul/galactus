@@ -95,6 +95,14 @@ func TestPurposeOutsideOfTheQueue(t *testing.T) {
 	if c, _ := h.m.Chat(admin, "p1"); len(c.Messages) != 0 || !r.Held {
 		t.Fatalf("%+v, chat %+v", r, c)
 	}
+	// Let through, it is asked and answered as its author's.
+	if err := h.m.DeliverHeld(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "the chat", func() bool {
+		c, _ := h.m.Chat(admin, "p1")
+		return len(c.Messages) == 2 && strings.Contains(c.Messages[0].Text, "obama") && c.Messages[1].Text != ""
+	})
 	idea := core.Idea{ID: "i7", ProjectID: "p1", UserID: "admin", Text: "obama"}
 	if err := h.m.Screen(core.WithThen(admin, core.GuardThen{Idea: &idea}), core.GuardIdea, "p1", "", idea.Text); !errors.Is(err, core.ErrHeld) {
 		t.Fatalf("idea: %v", err)
@@ -105,11 +113,25 @@ func TestPurposeOutsideOfTheQueue(t *testing.T) {
 	if got := h.m.deps.Inbox.(*fakeInbox).added; len(got) != 1 || got[0].ID != "i7" || got[0].UserID != "admin" {
 		t.Fatalf("%+v", got)
 	}
+	inbox := h.m.deps.Inbox.(*fakeInbox)
+	q := inbox.ask("")
+	if err := h.m.Screen(core.WithThen(admin, core.GuardThen{Question: q}), core.GuardQuestion, "p1", "", "obama it is"); !errors.Is(err, core.ErrHeld) {
+		t.Fatalf("answer: %v", err)
+	}
+	if got, _ := inbox.Get(ctx, q); got.Answered {
+		t.Fatal("answered before the owner decided")
+	}
+	if err := h.m.DeliverHeld(ctx, g.all()[2]); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := inbox.Get(ctx, q); got.Answer != "obama it is" || got.AnsweredBy != "admin" {
+		t.Fatalf("%+v", got)
+	}
 	// What cannot be done from here is not said to be.
 	if err := h.m.Screen(admin, core.GuardProject, "p1", "", "obama"); !errors.Is(err, core.ErrHeld) || !strings.Contains(err.Error(), "send it again") {
 		t.Fatalf("name: %v", err)
 	}
-	if g.all()[2].Held {
+	if g.all()[3].Held {
 		t.Error("a new name is not delivered by Galactus")
 	}
 	// The owner starts what somebody else wrote: they have decided.

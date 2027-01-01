@@ -2214,7 +2214,7 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   the console after a politician was held. The models that wrote the sets may make clearer cases than people do. All but the
   last 40 are in `internal/session/testdata/purpose.jsonl` now, so they show from here on only that something got worse.
 - The question about attacks was not changed and not measured again.
-- With stand-ins: `TestPurposeHolds`, `TestPurposeOutsideOfTheQueue`, `TestWhoDecides`, `TestHeldRequestIsForTheOwner`.
+- With stand-ins: `TestPurposeHolds`, `TestPurposeOutsideOfTheQueue`, `TestWhoDecides`, `TestHeldRequestIsForTheOwner`. A message, an idea, the answer to a
+  question and a message to the project chat arrive as their author's once the owner let them through.
 - In Chromium against the demo server, at 390 and 1280 pixels: the card **Held for you** on Home, and **Let it through** there takes it away.
-- **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord; the answer to a question and the
-  project chat being delivered after the owner agreed.
+- **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord.

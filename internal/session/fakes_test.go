@@ -701,6 +701,18 @@ func (i *fakeInbox) Ask(_ context.Context, q core.Question) (core.Question, erro
 	return q, nil
 }
 
+func (i *fakeInbox) Answer(ctx context.Context, id, answer string) error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	q, ok := i.qs[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	q.Answered, q.Answer, q.AnsweredAt, q.AnsweredBy = true, answer, time.Now(), core.Actor(ctx)
+	i.qs[id] = q
+	return nil
+}
+
 func (i *fakeInbox) put(q core.Question) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
