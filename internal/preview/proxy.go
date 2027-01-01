@@ -238,7 +238,7 @@ func (s *Service) expired(w http.ResponseWriter, id string) {
 	fmt.Fprintf(w, `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Galactus preview</title>
+<title>Barack Obama · Preview</title>
 <p>This preview link has expired or was already used.</p>
 <p><a href="%s">Open the preview again</a></p>
 `, html.EscapeString(s.openURL(id)))

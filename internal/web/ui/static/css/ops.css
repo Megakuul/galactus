@@ -190,7 +190,7 @@ a.ac-fact:hover { color: var(--text); }
 .lg-brand { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin-bottom: var(--s-8); text-align: center; }
 .lg-mark { width: 64px; height: 64px; margin-bottom: var(--s-2); filter: drop-shadow(0 10px 26px color-mix(in srgb, var(--accent-strong) 45%, transparent)); }
 .lg-name { font-size: var(--fs-3xl); letter-spacing: -.035em; }
-.lg-tag { max-width: 32ch; color: var(--text-2); line-height: 1.5; }
+.lg-tag { max-width: 32ch; text-wrap: balance; color: var(--text-2); line-height: 1.5; }
 .lg-body > * + *, .lg-form > * + * { margin-top: var(--s-4); }
 .lg-step-title { margin-top: 4px; font-size: var(--fs-lg); }
 .lg-hint { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; text-align: center; }
@@ -202,6 +202,15 @@ a.ac-fact:hover { color: var(--text); }
 @media (max-width: 599px) {
   .lg { padding-top: calc(11dvh + var(--safe-t)); }
   .lg-card { margin-top: 0; }
+  /* He is up there himself: the form starts below his chin, without the small picture. */
+  :root:not([data-presence='off']) .lg { padding-top: calc(38dvh + var(--safe-t)); }
+  :root:not([data-presence='off']) .lg-mark { display: none; }
+  /* No card on a phone: the ground under the form comes with it when it scrolls. */
+  :root:not([data-presence='off']) .lg-card { position: relative; }
+  :root:not([data-presence='off']) .lg-card::before {
+    content: ''; position: absolute; z-index: -1; inset: -72px -50vw -100dvh; pointer-events: none;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 82%, transparent) 76px, var(--bg) 210px);
+  }
   .lg-foot { margin-top: auto; margin-bottom: 0; }
   .lg-sky {
     background: radial-gradient(360px 300px at 50% calc(11dvh + var(--safe-t) + 32px), var(--accent-soft), transparent 70%);
@@ -213,7 +222,7 @@ a.ac-fact:hover { color: var(--text); }
 @media (min-width: 600px) {
   .lg-card {
     padding: var(--s-10) var(--s-8) var(--s-8); border: 1px solid var(--line); border-radius: var(--r-xl);
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-2);
   }
 }

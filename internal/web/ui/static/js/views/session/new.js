@@ -11,7 +11,7 @@ import * as prefs from '../../core/prefs.js';
 import { can } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentLabel, agentShort, fmtCountdown, plural, debounce } from '../../lib/format.js';
-import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../../ui/kit.js';
+import { toast, avatar, note, empty, button, errMsg, skeleton, tag, major } from '../../ui/kit.js';
 import { allowsAccount } from '../../lib/project.js';
 import { canWork, needsLogin } from '../../lib/usage.js';
 import { attachments, dropZone, ideaFiles } from '../../ui/attach.js';
@@ -62,7 +62,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   const header = h('header', { class: 'sess-head' },
     h('a', { class: 'icon-btn sess-back', href: opts.back || '/sessions', aria: { label: 'Back to sessions' } }, icon('chevron-left')),
     mark,
-    h('div', { class: 'grow sess-heading' }, h('h1', { class: 'sess-title truncate' }, query.idea ? 'New session from an idea' : 'New session'), subEl));
+    h('div', { class: 'grow sess-heading' }, h('h1', { class: 'sess-title truncate' }, major(query.idea ? 'New session from an idea' : 'New session')), subEl));
   const setup = h('div', { class: 'draft' }, skeleton({ rows: 5 }));
   const body = h('div', { class: 'sess-body' }, h('div', { class: 'draft-scroll' }, setup));
 

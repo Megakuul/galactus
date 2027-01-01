@@ -54,10 +54,10 @@ much between them. Together 111 KiB, cached with the app shell.
 Markdown, syntax highlighting, diffing and ANSI colour parsing are small
 modules of our own under `ui/static/js/lib/` (with tests), not libraries.
 The icon set (`ui/static/icons/sprite.svg`) was drawn for this project.
-So were the app mark (`icons/icon.svg` and the PNGs rendered from it), its small
-form for browser tabs (`icons/tab.svg`, `tab.ico`) and the paintings of the
-backdrop (`icons/presence-wide.webp`, `icons/presence-tall.webp`), which were
-made with an image model.
+So were the pictures of Barack Obama: the app mark (`icons/icon.svg` and the PNGs
+rendered from it), its small form for browser tabs (`icons/tab.svg`, `tab.ico`) and
+the backdrops (`icons/presence-wide.svg`, `icons/presence-tall.svg`). They are
+cartoons from `tools/draw-obama.py`, made without a photograph or a poster as template.
 
 ## Provider marks
 

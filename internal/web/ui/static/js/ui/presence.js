@@ -1,18 +1,18 @@
 // The presence: the little life in the backdrop (css/presence.css; the
-// concept and its rules are in internal/web/DESIGN.md). The picture itself
-// is static markup and CSS; this module only
+// concept and its rules are in internal/web/DESIGN.md). The cartoon of
+// Barack Obama itself is static markup and CSS; this module only
 //
-//   - blinks the eyes, rarely and at irregular intervals,
-//   - lets the gaze drift toward the pointer (or the last touch, or the place
-//     where something needs the user), by a few pixels and with heavy easing,
-//   - sends one low pulse through the backdrop when an agent starts working,
+//   - blinks his eyes, rarely and at irregular intervals,
+//   - lets his pupils follow the pointer (or the last touch, or the place
+//     where something needs the user), with easing,
+//   - sends one warm pulse through the backdrop when an agent starts working,
 //     a question arrives or a production deployment starts,
-//   - lets the lids come down after a long time without anything happening.
+//   - lets him nod off after a long time without anything happening.
 //
 // It never runs per frame: every movement is one class or one transform
 // handed to the compositor, started from a timer or an event. Timers stop
-// while the tab is hidden, at level "off", in the work scene (where the eyes
-// are not shown) and under prefers-reduced-motion, which gets the still
+// while the tab is hidden, at level "off", in the work scene (where he
+// naps) and under prefers-reduced-motion, which gets the still
 // picture.
 
 import * as sse from '../core/sse.js';
@@ -29,7 +29,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce), (update: slow)');
 const IDLE_MS = 4 * 60_000;    // without input or activity, before the lids come down
 const GAZE_EVERY_MS = 320;     // the gaze follows at most this often
 const PULSE_EVERY_MS = 6000;   // a burst of events is one pulse
-const RANGE = { x: 9, y: 4 }; // px: how far the light in the eyes leans
+const RANGE = { x: 62, y: 16 }; // how far the pupils go, in % of their size
 
 let scene = 'page';
 let started = false;
@@ -84,8 +84,8 @@ function lookAt(x, y) {
   if (!centre) measure();
   const dx = Math.max(-1, Math.min(1, (x - centre.x) / (window.innerWidth * 0.6)));
   const dy = Math.max(-1, Math.min(1, (y - centre.y) / (window.innerHeight * 0.7)));
-  el.style.setProperty('--look', `${(dx * RANGE.x).toFixed(1)}px`);
-  el.style.setProperty('--look-y', `${(dy * RANGE.y).toFixed(1)}px`);
+  el.style.setProperty('--look', `${(dx * RANGE.x).toFixed(1)}%`);
+  el.style.setProperty('--look-y', `${(dy * RANGE.y).toFixed(1)}%`);
 }
 
 function lookAhead() {
@@ -146,7 +146,7 @@ export function pulse() {
 
 /**
  * Where the user is: 'page' (lists and overviews), 'work' (a session or a
- * terminal: the eyes are not shown) or 'door' (login and first run: the eyes
+ * terminal: his eyes are shut) or 'door' (login and first run: the eyes
  * open as the screen appears).
  */
 export function setScene(next) {

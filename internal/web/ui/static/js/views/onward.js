@@ -8,7 +8,7 @@ import { can, mayManage, mayUse } from '../core/me.js';
 import { onwardState, onwardSummary, ownActions, ownBody, ownGroups, ownOutcome, OWN_STATE } from '../lib/onward.js';
 import { autoText } from '../lib/auto-ideas.js';
 import { markdown } from '../ui/content.js';
-import { button, busy, confirm, empty, errorBox, field, note, pill, setting, sheet, skeleton, timeEl, toast, toastError, toggle } from '../ui/kit.js';
+import { button, busy, confirm, empty, errorBox, field, major, note, pill, setting, sheet, skeleton, timeEl, toast, toastError, toggle } from '../ui/kit.js';
 
 /** Asks why, which may stay empty; undefined when the user went back. */
 function askWhy({ title, message, label }) {
@@ -95,7 +95,7 @@ export function onwardPanel(panel, project, s) {
     r.session_id ? h('div', { class: 'idea-row-actions' }, button('Open session', { size: 'sm', kind: 'ghost', href: `/sessions/${r.session_id}` })) : null);
   }
 
-  const section = (title, sub, ...kids) => h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, title), sub), ...kids);
+  const section = (title, sub, ...kids) => h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(title)), sub), ...kids);
 
   function paint() {
     if (!o) return;

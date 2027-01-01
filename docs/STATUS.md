@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-31. Keep this file short: what was tried
+What is true now; last updated 2027-01-01. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -32,6 +32,10 @@ and why something is as it is to `DECISIONS.md`.
   server; before it had 4.7 GB, estimated afterwards are 0.3 to 0.7).
 - **One session can be cleaned or packed, disks are evened out while nobody works, and the system disk grows**
   (D194, D195). Tested with stand-ins and in a virtual machine, never on the real server.
+
+- **The console is Barack Obama** (D200), by the owner's wish: his name on navigation, tabs and titles with the real
+  meaning in small print, and cartoons of him for every picture. Rules in `internal/web/DESIGN.md`. An app that
+  is already installed on a phone may keep its old icon until it is added again.
 
 - **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
   build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two

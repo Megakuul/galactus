@@ -1022,3 +1022,12 @@ a picture by Codex there.
 
 **Audit:** [b] By the person's own last interaction, on all devices, also where a project is chosen
 (D199, R9.17). [ ] Not seen: on the real server; messages on Discord do not count.
+
+### Barack Obama, 2027-01-01
+"i think galactus looks to serious and threatening and it's to distopic. let's make it bore humorous and fun. please replace major text like tab labels and titles all with Barrack Obama and change all images of galactus to some variation of an obama image"
+
+**Audit:** [b] Navigation, tabs, titles, browser tab, login and app name (D200), each with what it is in
+small print. [b] All pictures: backdrop for desktop and phone, app icon, tab icon, push badge, tray icon. [b] The
+lines that sounded like something watching. Looked at with demo data in both themes at 360, 390, 1440 and 1920 pixels,
+contrast of the texts measured. Not changed: names the user gave, dialogs, running text, sounds, the avatar of the
+GitHub account. [ ] Not seen: an installed app on a phone, the tray on a real desktop.

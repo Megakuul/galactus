@@ -217,7 +217,7 @@ function notifications(s) {
     const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
     if (perm !== 'granted') { await check(); throw new Error('Notifications are not allowed for this site, so nothing can be shown.'); }
     const reg = await within(navigator.serviceWorker.ready, 5000, 'The service worker is not running. Reload the page and try again.');
-    await reg.showNotification('Galactus test', {
+    await reg.showNotification('Barack Obama: test', {
       body: 'This is how a notification looks on this device.',
       icon: new URL('../../icons/icon-192.png', import.meta.url).pathname,
       badge: new URL('../../icons/badge-96.png', import.meta.url).pathname,
@@ -295,7 +295,7 @@ function appearance(s) {
   sec.append(group(
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Theme'), h('div', { class: 'setting-hint' }, 'System follows the device between light and dark.')), theme),
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Density'), h('div', { class: 'setting-hint' }, 'Compact fits more on a desktop screen; its controls are small for fingers.')), density),
-    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Presence'), h('div', { class: 'setting-hint' }, 'What sits behind the interface. Full: it watches, blinks and follows. Subtle: dimmer and still. Off: a plain backdrop. Kept in this browser.')), presenceControl),
+    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Presence'), h('div', { class: 'setting-hint' }, 'Barack Obama behind the interface. Full: he blinks and his eyes follow the pointer. Subtle: dimmer, and he only blinks. Off: a plain backdrop. Kept in this browser.')), presenceControl),
     setting('Terminal text size', 'Auto picks a size for the screen. The − and + in a terminal change this too.',
       h('div', { class: 'st-step', role: 'group', aria: { label: 'Terminal text size' } }, less, value, more))));
   return sec;

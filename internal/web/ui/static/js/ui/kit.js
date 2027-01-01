@@ -2,6 +2,7 @@
 // returns an element. Views compose these; they do not invent their own.
 
 import { h, icon, mount, uid, copyText, isPhone, reducedMotion } from '../core/dom.js';
+import { NAME } from '../lib/name.js';
 import { fmtRelative, fmtTime, fmtCountdown, isZeroTime, STATE_LABEL, stateTone, sessionLabel, sessionTone, agentLabel, agentShort } from '../lib/format.js';
 import * as sound from './sound.js';
 import { toast } from './toast.js';
@@ -452,7 +453,7 @@ export function tabs(items, { initial, onchange, label: aria } = {}) {
   };
   for (const t of items) {
     const countEl = h('span', { class: 'count', hidden: t.count == null }, t.count ?? '');
-    const b = h('button', { class: 'tab', type: 'button', role: 'tab', id: `tab-${t.id}`, aria: { controls: `panel-${t.id}` } }, t.label, countEl);
+    const b = h('button', { class: 'tab', type: 'button', role: 'tab', id: `tab-${t.id}`, aria: { controls: `panel-${t.id}` } }, h('span', { class: 'tab-label' }, major(t.label)), countEl);
     b.addEventListener('click', () => { select_(t.id); if (onchange) onchange(t.id); });
     b.setCount = (n) => { countEl.hidden = n == null; countEl.textContent = n ?? ''; };
     btns.set(t.id, b);
@@ -563,18 +564,28 @@ export function gate(scope, host, state, { loading, content, retry }) {
 
 // ------------------------------------------------------------ page chrome
 
+/**
+ * The big words of a title or a tab: always the same name, with what it is
+ * really about in small print after it. Not for what the user named, nor for
+ * the title of a dialog that changes something: those say what is at stake.
+ */
+export const major = (what) => [h('span', { class: 'mj' }, NAME), ' ', h('span', { class: 'mj-what' }, what)];
+
 export function section(title, { count, actions, id } = {}) {
   const countEl = h('span', { class: 'count', hidden: count == null }, count ?? '');
   const el = h('section', { class: 'section', id },
-    h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, title), countEl,
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(title)), countEl,
       actions ? h('div', { class: 'section-actions' }, actions) : null));
   el.setCount = (n) => { countEl.hidden = n == null; countEl.textContent = n ?? ''; };
   return el;
 }
 
-/** Page head: optional back link, title, subtitle, actions on the right. */
-export function pageHead(title, { sub, back, actions } = {}) {
-  const titleEl = h('h1', { class: 'page-title', tabindex: '-1' }, title);
+/**
+ * Page head: optional back link, title, subtitle, actions on the right.
+ * named: the title is a name the user gave, which stays as it is.
+ */
+export function pageHead(title, { sub, back, actions, named = false } = {}) {
+  const titleEl = h('h1', { class: 'page-title', tabindex: '-1' }, named ? title : major(title));
   const subEl = h('div', { class: 'page-sub', hidden: !sub }, sub || '');
   const el = h('header', { class: 'page-head' },
     h('div', { class: 'grow' },
