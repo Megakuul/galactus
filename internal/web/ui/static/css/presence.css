@@ -95,6 +95,12 @@
   border: 1px solid var(--line); border-radius: var(--r-xl); background: color-mix(in srgb, var(--surface) 92%, transparent);
 }
 
+/* ---- a list that fills the screen (sessions, fleet) has no page column and
+   so no veil of its own; from 900px it is a pane with a ground (base.css). */
+@media (max-width: 899px) {
+  :root:not([data-presence='off']) .split-list { background: color-mix(in srgb, var(--bg) 84%, transparent); }
+}
+
 /* ---- phones */
 @media (max-width: 899px) and (orientation: portrait) {
   .presence {

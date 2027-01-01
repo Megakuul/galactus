@@ -179,7 +179,7 @@ function ideasPanel(panel, project, s, ctx) {
   };
   const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Unsorted ideas')), h('span', { class: 'small muted' }, 'not in a project yet')), other);
   const work = mayUse('project', project.id);
-  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(`Ideas for ${project.name}`))), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });

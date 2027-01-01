@@ -154,8 +154,9 @@ in `index.html`, life in `js/ui/presence.js`, tokens `--p-*`):
   the colour of his skin, placed in percent of the picture (`--lx`, `--ly`,
   `--rx`, `--ry`); `tools/draw-obama.py` prints the numbers.
 - **The veil**: behind the column of text (`.page-inner`) the cartoon is
-  darker (paler in the light theme), with soft edges; beside it, it is not. An empty
-  state alone in a pane gets a card below his face.
+  darker (paler in the light theme), with soft edges; beside it, it is not. A list
+  that fills a phone (sessions, fleet) has no such column and brings its own ground; an
+  empty state alone in a pane gets a card below his face.
 
 What it may do, each from one timer or event, as one transform or opacity
 change handed to the compositor (no script per frame, no layout):

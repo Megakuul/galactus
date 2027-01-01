@@ -109,8 +109,8 @@
   --diff-del: rgba(255, 112, 112, .12); --diff-del-strong: rgba(255, 112, 112, .32);
   /* The presence (css/presence.css): how much of the cartoon shows. At rest
      the text on it must keep AA; the door is the exception. */
-  --p-art: .58; --p-art-work: .11; --p-art-door: 1;
-  --p-veil: rgba(8, 9, 13, .71); --p-lid: #ad774e; --p-lash: #5b3522; --p-pulse: rgba(255, 200, 97, .16);
+  --p-art: .58; --p-art-work: .08; --p-art-door: 1;
+  --p-veil: rgba(8, 9, 13, .77); --p-lid: #ad774e; --p-lash: #5b3522; --p-pulse: rgba(255, 200, 97, .16);
 }
 
 :root[data-theme='light'] {
@@ -147,8 +147,8 @@
   --diff-add: rgba(11, 125, 76, .10); --diff-add-strong: rgba(11, 125, 76, .26);
   --diff-del: rgba(198, 40, 40, .08); --diff-del-strong: rgba(198, 40, 40, .24);
   /* The same cartoon in daylight, paler. */
-  --p-art: .5; --p-art-work: .12; --p-art-door: .95;
-  --p-veil: rgba(238, 241, 246, .78); --p-pulse: rgba(255, 176, 60, .14);
+  --p-art: .5; --p-art-work: .07; --p-art-door: .95;
+  --p-veil: rgba(238, 241, 246, .86); --p-pulse: rgba(255, 176, 60, .14);
   --agent-claude: #c15f3c;
   --agent-codex: #0c7f73;
   --agent-antigravity: #1f5fd0;
