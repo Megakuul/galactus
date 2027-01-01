@@ -1031,3 +1031,11 @@ small print. [b] All pictures: backdrop for desktop and phone, app icon, tab ico
 lines that sounded like something watching. Looked at with demo data in both themes at 360, 390, 1440 and 1920 pixels,
 contrast of the texts measured. Not changed: names the user gave, dialogs, running text, sounds, the avatar of the
 GitHub account. [ ] Not seen: an installed app on a phone, the tray on a real desktop.
+
+### Backup of the serious version, 2027-01-01
+"save a backup of the serious version, making it easy to restore"
+
+**Audit:** [b] `tools/serious-look.sh` (D201). Tried in copies of the repository: right away (all code and pictures equal
+to the version before); after a newer screen, new titles in five old screens, changed import lines and a retouched
+picture (all kept, except the picture; 21 screens opened in a browser without an error, no name undefined); after
+somebody changed the same lines (names the file; go on or back out); and there and back again. [ ] Not seen: on the real server.

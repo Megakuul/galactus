@@ -912,6 +912,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
   small print; cartoons of him are the backdrop, the app icon, the tab icon, the push badge
   and the tray icon. Names the user gave and dialogs that change something stay as they
   are. Real vendor marks, muted buttons, quiet sounds, soft movement; text always readable.
+  The serious look can be brought back: "save a backup of the serious version, making it
+  easy to restore" (`tools/serious-look.sh`, D201).
 - **Proof:** The owner laughs, and still finds Settings on the phone.
 - **Built:** yes. **Stand-ins:** with demo data. **For real:** no evidence yet.
 
