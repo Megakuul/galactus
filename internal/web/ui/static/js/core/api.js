@@ -303,11 +303,11 @@ export const users = {
   passkeyLink: (id) => again(`/users/${e(id)}/passkey-link`),
 };
 
-/** What the guard reported: messages that ask for an attack. For administrators. */
+/** What the guard reported: attacks, for administrators, and requests that wait for the owner of a project. */
 export const guard = {
   reports: (o) => optional(list('/guard/reports', o), []),
   close: (id) => once(`/guard/reports/${e(id)}/close`),
-  /** Hands a message that was held back to its session; asks for a passkey confirmation. */
+  /** Lets through what was held back; asks for a passkey confirmation, except the owner of a project. */
   deliver: (id) => once(`/guard/reports/${e(id)}/deliver`),
 };
 

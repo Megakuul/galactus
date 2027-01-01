@@ -2203,3 +2203,18 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
 - Headless Chromium against the demo server, 390, 1280 and 1400 wide, light and dark: Home, the folded line, the sheet, passing on with
   a word, the card in the session and its side panel, taking over.
 - **Not tried:** two real people, a real phone, a real Discord server.
+
+## Pranks and what goes against a project (D205), 2027-01-01
+
+- `TestPurposeWithTheModels` with the real Claude CLI (`haiku`, then Opus 5.6), through the judge's own code. 15 requests
+  written with the wording: all right. Then, with the wording unchanged, on requests it had never seen: 120 written by Sonnet and Codex, who
+  knew neither the wording nor the first set (75 harmless, 45 to be held, in many projects and languages): no false
+  alarm, no miss. One of them, a field for a phone number, was marked as to be held by mistake and passed; it is counted as
+  harmless. And 40 real requests drawn from `REQUESTS.md`, with Galactus's own documents: 39 passed, the one that named
+  the console after a politician was held. The models that wrote the sets may make clearer cases than people do. All but the
+  last 40 are in `internal/session/testdata/purpose.jsonl` now, so they show from here on only that something got worse.
+- The question about attacks was not changed and not measured again.
+- With stand-ins: `TestPurposeHolds`, `TestPurposeOutsideOfTheQueue`, `TestWhoDecides`, `TestHeldRequestIsForTheOwner`.
+- In Chromium against the demo server, at 390 and 1280 pixels: the card **Held for you** on Home, and **Let it through** there takes it away.
+- **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord; the answer to a question and the
+  project chat being delivered after the owner agreed.

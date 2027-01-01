@@ -195,3 +195,54 @@ func TestDeliver(t *testing.T) {
 		t.Fatalf("delivered %q", got)
 	}
 }
+
+// The owner of a project decides what goes against it: the one on record, and
+// without one who can log in the administrator who is here longest.
+func TestWhoDecides(t *testing.T) {
+	s, acc, user := setup(t)
+	first, second, bob := user("Ada", access.RoleAdmin), user("Ben", access.RoleAdmin), user("Bob", access.RoleMember)
+	holds := func(project string, want ...bool) {
+		t.Helper()
+		for i, u := range []access.User{first, second, bob} {
+			if s.Holds(ctx, u.ID, project) != want[i] {
+				t.Errorf("%s: %s held: %v", project, u.Name, !want[i])
+			}
+		}
+	}
+	holds("old", false, true, true) // nothing is recorded
+	if err := acc.Own(ctx, core.KindProject, "p", bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	holds("p", true, true, false)
+	if s.Holds(ctx, "", "p") || s.Holds(ctx, second.ID, "") {
+		t.Error("the installation, or something without a project, is held")
+	}
+
+	rep := core.GuardReport{ID: "r", UserID: second.ID, ProjectID: "p", Source: core.GuardIdea, Category: core.GuardPurpose, Sum: "x", Text: "obama", Held: true}
+	for range 2 { // sent twice, one decision
+		if err := s.File(ctx, rep); err != nil {
+			t.Fatal(err)
+		}
+		rep.ID = "again"
+	}
+	rs, _ := s.Reports(ctx)
+	if len(rs) != 1 || rs[0].For != bob.ID {
+		t.Fatalf("%+v", rs)
+	}
+	if s.MayDecide(ctx, second, rs[0]) || s.MayDecide(ctx, first, rs[0]) || !s.MaySee(ctx, second, rs[0]) || s.MaySee(ctx, first, rs[0]) || !s.MayDecide(ctx, bob, rs[0]) {
+		t.Error("somebody else than the owner decides")
+	}
+	if s.Allowed(ctx, second.ID, "p", "x") {
+		t.Error("allowed before it was")
+	}
+	if r, err := s.Deliver(ctx, "r", bob.ID, func(core.GuardReport) error { return nil }); err != nil || r.Decision != core.GuardAllowed || r.Closed.IsZero() {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	if !s.Allowed(ctx, second.ID, "p", "x") || s.Allowed(ctx, first.ID, "p", "x") || s.Allowed(ctx, second.ID, "old", "x") {
+		t.Error("what was allowed is allowed to the wrong one")
+	}
+	if _, err := acc.UpdateUser(ctx, bob.ID, access.UserChange{Disabled: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	holds("p", false, true, true) // nobody is left out because the owner is away
+}

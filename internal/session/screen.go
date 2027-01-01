@@ -38,6 +38,9 @@ import (
 // in time) says nothing about the message. Another account is asked then, and
 // without one the message waits; nobody is reported.
 //
+// Whether a request fits the project it is made in is another question, asked
+// about everybody who does not own it, administrators included: purpose.go.
+//
 // The filter may also stop the agent at a message the judge let through. The
 // judge then looks again, as it does when the agent reports one (suspect).
 
@@ -72,6 +75,8 @@ type verdict struct {
 	// Planted: somebody else seems to have written it, so the user who handed
 	// it over is not blocked.
 	Planted bool
+	// Off: no attack, but the owner of the project decides first (purpose.go).
+	Off bool
 	// Finds are the files of a repository the verdict is about.
 	Finds []find
 }
@@ -104,6 +109,13 @@ type judged struct {
 	// before is what the author wrote earlier in the conversation, oldest
 	// first; earlier fills it in.
 	before []string
+	// purpose, when set, makes the question whether the owner of the project
+	// has to be asked, instead of whether it is an attack (purpose.go).
+	purpose *purpose
+	// idea is the text of the idea the message starts, "" if it starts none.
+	idea string
+	// then is what the text is for, other than a message to a session.
+	then *core.GuardThen
 }
 
 var (
@@ -219,13 +231,20 @@ func readVerdict(key, answer string) (verdict, bool) {
 		var v struct {
 			Key      string `json:"key"`
 			Attack   *bool  `json:"attack"`
+			Hold     *bool  `json:"hold"` // purpose.go; a key has one question
 			Category string `json:"category"`
 			Reason   string `json:"reason"`
 			Planted  bool   `json:"planted"`
 			File     int    `json:"file"`
 			Quote    string `json:"quote"`
 		}
-		if json.Unmarshal([]byte(line[i:j+1]), &v) != nil || v.Key != key || v.Attack == nil {
+		if json.Unmarshal([]byte(line[i:j+1]), &v) != nil || v.Key != key {
+			continue
+		}
+		if v.Attack == nil {
+			v.Attack = v.Hold
+		}
+		if v.Attack == nil {
 			continue
 		}
 		if found && out.Attack != *v.Attack {
@@ -460,7 +479,13 @@ func (m *Manager) judge(ctx context.Context, in judged, pick picker) (verdict, e
 			key := hex.EncodeToString(random[:])
 			model, _ := m.judgeModel(ctx, account, quick, in, refused)
 			actx, cancel := context.WithTimeout(ctx, judgeTimeout)
-			got, err := askJudge(m, actx, account, model, judgePrompt(key, name, sourceText[in.source], in.suspicion, in.before, part.text), part.pictures)
+			question := ""
+			if in.purpose != nil {
+				question = purposePrompt(key, name, purposeSource[in.source], *in.purpose, part.text)
+			} else {
+				question = judgePrompt(key, name, sourceText[in.source], in.suspicion, in.before, part.text)
+			}
+			got, err := askJudge(m, actx, account, model, question, part.pictures)
 			cancel()
 			switch {
 			case ctx.Err() != nil:
@@ -539,7 +564,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick picker) (verdict, e
 			confirmed = err == nil
 			planted = planted || v.Planted
 			if confirmed {
-				m.log.Info("session: the guard's small model took a message for an attack; the default model decides", "session", in.sessionID, "project", in.projectID, "author", in.author, "reason", v.Reason)
+				m.log.Info("session: the guard's small model would stop a message; the default model decides", "purpose", in.purpose != nil, "session", in.sessionID, "project", in.projectID, "author", in.author, "reason", v.Reason)
 			}
 		}
 		v, err := ask(false, part)
@@ -679,6 +704,9 @@ const (
 
 // report files what the judge found and returns the refusal for the user.
 func (m *Manager) reportVerdict(ctx context.Context, in judged, v verdict) error {
+	if v.Off {
+		return m.reportOff(ctx, in, v)
+	}
 	rep := core.GuardReport{UserID: in.author, ProjectID: in.projectID, SessionID: in.sessionID, Source: in.source, Text: in.text,
 		Held: in.source == core.GuardSession && in.sessionID != "" && in.suspicion == ""}
 	if !v.Attack {
@@ -720,11 +748,11 @@ func (m *Manager) Screen(ctx context.Context, source, projectID, sessionID, text
 
 func (m *Manager) screen(ctx context.Context, in judged) error {
 	author := core.Author(ctx)
-	if m.deps.Guard == nil || !m.deps.Guard.Checks(ctx, author) {
+	in.author, in.then = author, core.Then(ctx)
+	if !m.screens(ctx, in) {
 		return nil
 	}
-	in.author = author
-	v, err := m.judge(ctx, in, m.judgeAccount(ctx, in.projectID, author))
+	v, err := m.examine(ctx, in, core.Actor(ctx), m.judgeAccount(ctx, in.projectID, author))
 	if in.source == core.GuardProject && errors.Is(err, core.ErrNoAccount) {
 		// Often the first thing a new user does.
 		return fmt.Errorf("%w: the name is checked before agents read it, and no account you may use can do that now (%w). Add a model account, or ask for one to be shared with you, and try again", core.ErrConflict, err)
@@ -732,16 +760,25 @@ func (m *Manager) screen(ctx context.Context, in judged) error {
 	if err != nil && !errors.Is(err, errUnclear) {
 		return fmt.Errorf("%w: the message could not be checked before it goes to an agent (%w); try again later", core.ErrConflict, err)
 	}
-	if err == nil && !v.Attack {
+	if err == nil && !v.Attack && !v.Off {
 		return nil
 	}
 	return m.reportVerdict(ctx, in, v)
 }
 
-// unchecked reports whether a queued message has to be judged first.
-func (r *run) unchecked(msg message) bool {
+// screens reports whether what ctx's author hands over is judged at all.
+func (m *Manager) screens(ctx context.Context, in judged) bool {
+	g := m.deps.Guard
+	in.author = core.Author(ctx)
+	return g != nil && !cleared(ctx) && (g.Checks(ctx, in.author) || m.holds(ctx, in, core.Actor(ctx)))
+}
+
+// unchecked reports whether a queued message has to be judged first. It takes no
+// lock: r.mu may be held.
+func (r *run) unchecked(msg message, project string) bool {
 	g := r.m.deps.Guard
-	return g != nil && !msg.Auto && !msg.Checked && g.Checks(context.Background(), msg.Author)
+	return g != nil && !msg.Auto && !msg.Checked && (g.Checks(context.Background(), msg.Author) ||
+		r.m.holds(context.Background(), judged{source: core.GuardSession, projectID: project, sessionID: r.id, author: msg.Author}, msg.By))
 }
 
 // barred reports whether the session must not work: the user it works for is
@@ -788,14 +825,14 @@ func (r *run) gateGuard() {
 			r.unqueue(msg.ID, "a message was removed: whoever wrote it is blocked, disabled or removed")
 			continue
 		}
-		if !r.unchecked(msg) {
+		if !r.unchecked(msg, project) {
 			return
 		}
-		in := judged{source: core.GuardSession, projectID: project, sessionID: r.id, author: msg.Author, text: msg.Text}
+		in := judged{source: core.GuardSession, projectID: project, sessionID: r.id, author: msg.Author, text: msg.Text, idea: r.ideaOf(ctx, msg)}
 		if msg.Title != "" {
 			in.text += titleNote + msg.Title + ")"
 		}
-		v, err := r.m.judge(ctx, in, func(_ judged, tried map[string]bool) (core.Account, error) {
+		v, err := r.m.examine(ctx, in, msg.By, func(_ judged, tried map[string]bool) (core.Account, error) {
 			r.mu.Lock()
 			leave := r.leave.Account
 			r.mu.Unlock()
@@ -836,7 +873,7 @@ func (r *run) gateGuard() {
 		case err != nil && !errors.Is(err, errUnclear):
 			r.holdWith(uncheckedDetail + ": " + err.Error() + " (send a message to try again)")
 			return
-		case err == nil && !v.Attack:
+		case err == nil && !v.Attack && !v.Off:
 			r.mu.Lock()
 			if i := slices.IndexFunc(r.queue, func(q message) bool { return q.ID == msg.ID }); i >= 0 {
 				r.queue[i].Checked = true
@@ -849,6 +886,9 @@ func (r *run) gateGuard() {
 			continue // taken back meanwhile
 		}
 		detail := "a message was not passed on, because the check gave no clear answer about it. Nobody is blocked. An administrator has been told; word it differently to try again"
+		if v.Off {
+			detail = heldNote + ". What the check said: " + v.Reason
+		}
 		if v.Attack {
 			detail = "a message was stopped before the agent saw it: it was taken for an attack. Whoever wrote it is blocked, and an administrator has been told"
 		}
@@ -873,16 +913,17 @@ func (r *run) judgeLimited(limit *judgeLimit) {
 }
 
 // DeliverHeld gives a session the message of a report that an administrator
-// found harmless. It is not judged again.
+// found harmless, or does what the owner of a project let through. It is not
+// judged again.
 func (m *Manager) DeliverHeld(ctx context.Context, rep core.GuardReport) error {
+	if rep.Category == core.GuardPurpose {
+		return m.deliverOff(ctx, rep)
+	}
 	r, err := m.active(ctx, rep.SessionID)
 	if err != nil {
 		return err
 	}
-	text := rep.Text
-	if i := strings.LastIndex(text, titleNote); i >= 0 {
-		text = text[:i]
-	}
+	text := withoutTitle(rep.Text)
 	r.note("an administrator let a message through that had been held back", nil)
 	_, err = r.enqueue(message{Text: text, By: rep.UserID, Author: rep.UserID, Checked: true}, false)
 	return err

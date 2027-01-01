@@ -639,6 +639,8 @@ type startAs struct {
 	resync bool
 	// memory: likewise, for the missing memory files (memory.go).
 	memory bool
+	// cleared: the owner of the project let the message through (purpose.go).
+	cleared bool
 	// id is the session's ID, "" for a new one.
 	id string
 }
@@ -848,7 +850,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours, own: ours}
+	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)

@@ -76,6 +76,16 @@ func (s *Service) OwnerOf(ctx context.Context, kind, id string) string {
 	return Everyone
 }
 
+// Decides returns who has the say in a project: its owner, or, when none is
+// recorded or the one who is cannot log in, the operator. So there is always
+// exactly one whom nobody holds up there. "" when there are no users.
+func (s *Service) Decides(ctx context.Context, projectID string) string {
+	if id := s.OwnerOf(ctx, core.KindProject, projectID); id != Everyone {
+		return id
+	}
+	return s.Operator(ctx)
+}
+
 // Operator is the administrator who has been here longest: whoever set the
 // installation up, and with it the Discord bot. "" when there are no users.
 func (s *Service) Operator(ctx context.Context) string {

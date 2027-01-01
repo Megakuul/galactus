@@ -241,6 +241,11 @@ func (a *App) build() error {
 	a.Access.OnPeople(a.readdress())
 	a.Guard = guard.New(a.Store, a.Access, a.Bus, log)
 	a.Guard.OnBlock = a.onBlock()
+	a.Guard.Dropped = func(i core.Idea) {
+		if err := a.Attachments.DropIdea(i.ID); err != nil {
+			log.Warn("app: the files of an idea that was refused could not be deleted", "idea", i.ID, "err", err)
+		}
+	}
 	a.Inbox.Barred = func(ctx context.Context, sessionID string) bool {
 		return a.Guard.Barred(ctx, a.Access.SessionActor(ctx, sessionID))
 	}

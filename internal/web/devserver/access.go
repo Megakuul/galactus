@@ -439,6 +439,9 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 		return false
 	}
 	if topic == core.TopicGuard {
+		if g, ok := payload.(core.GuardReport); ok && g.Category == core.GuardPurpose {
+			return g.For == u.ID || g.UserID == u.ID
+		}
 		return u.admin()
 	}
 	if v, ok := payload.(core.Seen); ok {

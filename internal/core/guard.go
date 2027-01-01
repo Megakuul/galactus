@@ -9,6 +9,9 @@ import (
 // ErrRefused: the guard did not let a message through to an agent.
 var ErrRefused = errors.New("not delivered")
 
+// ErrHeld: it waits for the owner of the project. Always with ErrRefused.
+var ErrHeld = errors.New("held back")
+
 // Where a message the guard looked at was going.
 const (
 	GuardSession  = "session"  // a message to a session, or its first one
@@ -34,9 +37,19 @@ const (
 	GuardUnclear = "unclear"
 	// GuardReported: an agent reported something that was not confirmed.
 	GuardReported = "reported"
+	// GuardPurpose: no attack, but a prank or something that clearly goes
+	// against what the project is for. Its owner decides, nobody is blocked.
+	GuardPurpose = "purpose"
 )
 
-// GuardReport tells the administrators what the guard stopped.
+// What was decided about a report of the category GuardPurpose.
+const (
+	GuardAllowed = "allowed"
+	GuardRefused = "refused"
+)
+
+// GuardReport tells the administrators what the guard stopped, or, of the
+// category GuardPurpose, the owner of the project.
 type GuardReport struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
@@ -53,9 +66,18 @@ type GuardReport struct {
 	// Reason is one or two sentences; Text the message, or its beginning.
 	Reason string `json:"reason"`
 	Text   string `json:"text"`
-	// Held: the message was on its way to a session, and an administrator can
-	// still have it delivered. Text is all of it then.
+	// Held: the message can still be delivered by whoever decides. Text is all
+	// of it then.
 	Held bool `json:"held,omitempty"`
+	// Decision is GuardAllowed or GuardRefused once the owner has decided.
+	Decision string `json:"decision,omitempty"`
+	// For is who decides about one of the category GuardPurpose: the owner of
+	// the project. Worked out anew whenever it is shown.
+	For string `json:"for,omitempty"`
+	// Sum names the whole text, so that it passes once it was allowed.
+	Sum string `json:"sum,omitempty"`
+	// Then is what the text was for, other than a message to a session.
+	Then *GuardThen `json:"then,omitempty"`
 	// Blocked: the user was blocked for this.
 	Blocked bool `json:"blocked"`
 	// Closed is when an administrator dealt with it, zero while it is open.
@@ -63,8 +85,19 @@ type GuardReport struct {
 	ClosedBy string    `json:"closed_by,omitempty"`
 }
 
+// GuardThen is what is done with a text that was held once it is let through.
+type GuardThen struct {
+	// Question is the ID of the question it answers.
+	Question string `json:"question,omitempty"`
+	// Idea is added as it is; its files are kept under its ID.
+	Idea *Idea `json:"idea,omitempty"`
+	// Again: it cannot be done from here (files came with it, or it changes
+	// something), so its author has to send it once more.
+	Again bool `json:"again,omitempty"`
+}
+
 // TopicGuard carries every report, new or changed. It is for administrators
-// only.
+// only; of the category GuardPurpose for who decides and who wrote it.
 const TopicGuard = "guard" // GuardReport
 
 // Guard decides whose messages are checked before an agent sees them, and
@@ -73,6 +106,12 @@ type Guard interface {
 	// Checks reports whether messages of the user are checked: everybody's
 	// but the administrators' and the installation's own ("").
 	Checks(ctx context.Context, userID string) bool
+	// Holds reports whether what the user asks for in the project is held
+	// back when it goes against what the project is for: everybody's but its
+	// owner's, administrators included.
+	Holds(ctx context.Context, userID, projectID string) bool
+	// Allowed reports whether the owner let this very text of the user through.
+	Allowed(ctx context.Context, userID, projectID, sum string) bool
 	// Barred reports whether agents must not work for the user: blocked,
 	// disabled or removed. Never an administrator who can log in.
 	Barred(ctx context.Context, userID string) bool
@@ -81,6 +120,21 @@ type Guard interface {
 	Violation(ctx context.Context, r GuardReport) error
 	// File files a report that blocks nobody.
 	File(ctx context.Context, r GuardReport) error
+}
+
+type thenKey struct{}
+
+// WithThen says what the text that ctx has checked is for.
+func WithThen(ctx context.Context, t GuardThen) context.Context {
+	return context.WithValue(ctx, thenKey{}, t)
+}
+
+// Then returns what WithThen said, nil if nothing.
+func Then(ctx context.Context) *GuardThen {
+	if t, ok := ctx.Value(thenKey{}).(GuardThen); ok {
+		return &t
+	}
+	return nil
 }
 
 type authorKey struct{}

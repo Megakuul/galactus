@@ -19,7 +19,7 @@ export const missesSecret = (dep) => / no value in the cluster /.test(dep.error 
  * and servers, what is wrong in the background, sessions that stopped and cannot be got going again, failed
  * deployments nobody works on. Not what finished, is tried again or goes on
  * when a limit lifts.
- * @param {{sessions, questions, accounts, deployments, clusters, trouble, followUps, deliveries}} d arrays;
+ * @param {{sessions, questions, accounts, deployments, clusters, trouble, followUps, deliveries, reports}} d arrays;
  *   followUps: core.FollowUp of the sessions, null while nobody could tell
  * @param {{seen?: Record<string,string>, now?: number}} opts
  *   each need has `for`, whom it concerns (lib/concerns.js), '' for nobody in particular;
@@ -33,6 +33,10 @@ export function needsOf(d, { seen = {}, now = Date.now(), ownerOf = () => '', st
   for (const q of d.questions || []) {
     if (q.answered) continue;
     needs.push({ kind: 'question', key: 'q:' + q.id, time: ts(q.asked_at), question: q, session: byID.get(q.session_id) || null, projectID: q.project_id, for: q.for || '', rank: 0 });
+  }
+  // What somebody else asked for that the guard holds until the owner of the project has decided.
+  for (const r of d.reports || []) {
+    if (r.category === 'purpose' && isZeroTime(r.closed_at)) needs.push({ kind: 'held', key: 'g:' + r.id, time: ts(r.at), report: r, projectID: r.project_id, for: r.for || '', rank: 0 });
   }
   // First of all: nothing runs on the account until somebody has logged in.
   for (const a of d.accounts || []) {

@@ -40,7 +40,7 @@ var readTimeout = time.Minute
 
 // ScreenFile judges a file for ctx's author, as Screen does a text.
 func (m *Manager) ScreenFile(ctx context.Context, projectID, sessionID string, f core.InFile) error {
-	if m.deps.Guard == nil || !m.deps.Guard.Checks(ctx, core.Author(ctx)) {
+	if !m.screens(ctx, judged{source: core.GuardFile, projectID: projectID, sessionID: sessionID}) {
 		return nil
 	}
 	got, err := m.readFile(ctx, f)
@@ -243,8 +243,7 @@ func (m *Manager) screenFiles(ctx context.Context, projectID string, files []cor
 // addScreened judges an upload in a directory no sandbox shows, and only then
 // puts it where the session reads.
 func (r *run) addScreened(ctx context.Context, name string, src io.Reader) (string, int64, error) {
-	g := r.m.deps.Guard
-	if g == nil || !g.Checks(ctx, core.Author(ctx)) {
+	if !r.m.screens(ctx, judged{source: core.GuardFile, projectID: r.session().ProjectID, sessionID: r.id}) {
 		return attach.Put(r.uploadsDir(), name, src, uploadLimits)
 	}
 	held := filepath.Join(r.base, "held-"+core.NewID())

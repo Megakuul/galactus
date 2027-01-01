@@ -66,9 +66,9 @@ func (s *Server) routes() {
 	h("DELETE /users/{id}", ruleCan(access.ManageUsers), s.deleteUser)
 	h("POST /users/{id}/unblock", ruleCan(access.ManageUsers), s.unblockUser)
 	h("POST /users/{id}/passkey-link", ruleCan(access.ManageUsers), s.invitePasskey)
-	h("GET /guard/reports", ruleCan(access.ManageUsers), s.listGuardReports)
-	once("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
-	once("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.deliverGuardReport)
+	h("GET /guard/reports", ruleOpen, s.listGuardReports)
+	once("POST /guard/reports/{id}/close", ruleOpen, s.closeGuardReport)
+	once("POST /guard/reports/{id}/deliver", ruleOpen, s.deliverGuardReport)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -1442,7 +1442,7 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	// The options an agent offered are its own words.
 	if !slices.Contains(q.Options, in.Answer) {
-		if err := s.screen(r.Context(), core.GuardQuestion, q.ProjectID, q.SessionID, in.Answer); err != nil {
+		if err := s.screen(core.WithThen(r.Context(), core.GuardThen{Question: q.ID}), core.GuardQuestion, q.ProjectID, q.SessionID, in.Answer); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
@@ -1485,12 +1485,6 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
 		return
 	}
-	// Agents of the project see its ideas before one is started. When it
-	// cannot be checked now, that happens when it goes to a session.
-	if err := s.screen(r.Context(), core.GuardIdea, in.ProjectID, "", in.Text); errors.Is(err, core.ErrRefused) {
-		s.writeErr(w, r, err)
-		return
-	}
 	files, ok := s.takeFiles(w, r, in.Files)
 	if !ok {
 		return
@@ -1499,21 +1493,34 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	idea := core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID, After: in.After}
+	idea := core.Idea{ID: cmp.Or(core.RequestID(r.Context(), "idea"), core.NewID()),
+		ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID, After: in.After}
 	var err error
+	if there, err := s.deps.Inbox.GetIdea(r.Context(), idea.ID); err == nil {
+		writeJSON(w, http.StatusOK, there) // sent again
+		return
+	}
 	if len(files) > 0 {
 		// Before the idea is there: it may be started the moment it is.
-		idea.ID = cmp.Or(core.RequestID(r.Context(), "idea"), core.NewID())
-		if there, err := s.deps.Inbox.GetIdea(r.Context(), idea.ID); err == nil {
-			writeJSON(w, http.StatusOK, there) // sent again
-			return
-		}
 		if idea.Files, err = s.deps.Attachments.KeepForIdea(idea.ID, files); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
 	}
-	kept := idea.ID
+	kept := ""
+	if len(idea.Files) > 0 {
+		kept = idea.ID
+	}
+	// Agents of the project see its ideas before one is started. When it
+	// cannot be checked now, that happens when it goes to a session. One that
+	// waits for the owner of the project keeps its files.
+	if err := s.screen(core.WithThen(r.Context(), core.GuardThen{Idea: &idea}), core.GuardIdea, in.ProjectID, "", in.Text); errors.Is(err, core.ErrRefused) {
+		if kept != "" && !errors.Is(err, core.ErrHeld) {
+			_ = s.deps.Attachments.DropIdea(kept)
+		}
+		s.writeErr(w, r, err)
+		return
+	}
 	idea, err = s.deps.Inbox.AddIdea(r.Context(), idea)
 	if err != nil {
 		if kept != "" {

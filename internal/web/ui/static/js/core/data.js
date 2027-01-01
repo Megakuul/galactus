@@ -53,7 +53,8 @@ export const installs = collection((m) => m.id, newest('started_at'));
 export const keys = collection((k) => k.id, byName);
 export const previews = collection((p) => p.id, newest('created_at'));
 export const users = collection((u) => u.id, (a, b) => byRole(a, b) || byName(a, b));
-/** What the guard reported (core.GuardReport), newest first; for administrators. */
+/** What the guard reported (core.GuardReport), newest first: for administrators, and of the category
+ *  `purpose` for the owner of the project and who wrote it. */
 export const guardReports = collection((r) => r.id, newest('at'));
 
 // ---------------------------------------------------------------- loading
@@ -104,7 +105,7 @@ resource('installs', deploys(() => api.machines.list().then((v) => v.installs ||
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
 resource('users', () => api.users.list(), (v) => users.replace(v));
-resource('guardReports', () => (can('users.manage') ? api.guard.reports() : Promise.resolve([])), (v) => guardReports.replace(v));
+resource('guardReports', () => api.guard.reports(), (v) => guardReports.replace(v));
 resource('shares', () => api.shares.get(), (v) => { if (v) shares.set({ project: v.project || {}, account: v.account || {}, node: v.node || {} }); });
 
 /** Loads the named collections (once). Rejects if any fails for the first time. */
@@ -141,8 +142,8 @@ const accountFor = (id) => ownerFor(shareInfo('account', id)?.owner, users.value
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, looked) => (
-  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
+const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, guardReports, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, g, looked) => (
+  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl, reports: g,
     followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked, ownerOf: accountFor, starterOf: (id) => ownerFor(id, users.value) })
     .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
 const ofMine = (n) => isFor(n.for, me.value);
@@ -156,7 +157,7 @@ export const waitsForName = (s) => forName(waitsFor(s, questions.value, me.value
 /** Whether there is anybody a question could be passed on to. */
 export const hasOthers = () => !!me.value && users.value.some((u) => u.id !== me.value.id && !u.disabled && !u.blocked);
 /** Loads what `needs` is made of. */
-export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries', 'users', 'shares').catch(() => {})]);
+export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries', 'users', 'shares', 'guardReports').catch(() => {})]);
 
 // Whether a session that stopped goes on by itself is the server's to say. It
 // is asked again when that may have changed.
@@ -588,6 +589,14 @@ sse.on('guard', (r) => {
   guardReports.upsert(r);
   recheckQuestions();
   if (stateOf('users').value.status === 'ready') refresh('users');
+  if (r.category === 'purpose') {
+    if (fresh && isFor(r.for, me.value)) notify({ id: `guard:${r.id}`, kind: 'guard', title: `${r.user_name || 'Somebody'}’s request in ${projectName(r.project_id) || 'a project'} waits for you`, body: r.text, url: '/#needs', tone: 'attention' });
+    if (r.decision && r.user_id === me.value?.id) {
+      const ok = r.decision === 'allowed';
+      notify({ id: `held:${r.id}`, kind: 'guard', title: !ok ? 'The owner refused your request' : r.then?.again ? 'The owner agreed: send it again' : 'The owner let your request through', body: r.text, url: r.session_id ? `/sessions/${r.session_id}` : `/projects/${r.project_id}`, tone: ok ? 'ok' : 'attention' });
+    }
+    return;
+  }
   if (fresh) notify({ id: `guard:${r.id}`, kind: 'guard', title: r.blocked ? `${r.user_name || 'Somebody'} was blocked` : 'The guard has a report', body: r.reason, url: '/settings#guard', tone: 'danger' });
 });
 sse.on('account.removed', (id) => accounts.remove(id));

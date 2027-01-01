@@ -1075,3 +1075,11 @@ ends, login, missing screen, empty states, start of a conversation, messages, er
 icon, tray icon, screen viewer. [b] The way back covers this too (D201), tried in copies. Looked at with demo data in
 both themes at 390 and 1440 pixels. Not changed: names the user gave, buttons, dialogs that change something; the push
 badge has one colour (his initials). [ ] Not seen: an installed app on a phone, the tray on a real desktop, the real server.
+
+### Written down as an idea, started 2027-01-01 (pranks in projects of others)
+"Let the guard that checks users' messages [...] also hold back trolling and requests that clearly go against what a project is for, when the author does not own the project. This includes other administrators." The owner is told "who wrote it, what it says and why it was held" and "can let it through or refuse it. Nobody is blocked for it"; "Owners are never held up in their own project"; "Harmless questions, small jokes and ordinary changes still get through"; "Real attacks are handled as before"; "Test with the real models on examples that the wording was not tuned to".
+
+**Audit:** [b] Held for everybody but the owner (D205, R11.13): messages, ideas, Ask, answers, files, project names. Not side
+questions, whose agent only reads. [b] The owner decides on Home, and is told by push and on Discord; the author hears the decision.
+[b] Without an owner on record the longest-serving administrator counts as the owner. [b] Measured, see `docs/VERIFIED.md`.
+[ ] Not seen: two real people.

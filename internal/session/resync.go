@@ -306,7 +306,7 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 		if q.Auto || strings.TrimSpace(q.Text) == "" || notAsked(q.Text) || task {
 			continue
 		}
-		if g := m.deps.Guard; !mayPass(q.Author) || g != nil && !q.Checked && g.Checks(ctx, q.Author) {
+		if g := m.deps.Guard; !mayPass(q.Author) || g != nil && !q.Checked && (g.Checks(ctx, q.Author) || g.Holds(ctx, q.Author, s.ProjectID)) {
 			left++
 			continue
 		}

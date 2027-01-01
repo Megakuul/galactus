@@ -30,9 +30,19 @@ type fakeGuard struct {
 	m       *Manager
 	blocked map[string]bool
 	reports []core.GuardReport
+	owner   string // of every project; "" holds nobody's requests
+	allowed string // the sum the owner let through
 }
 
 func (g *fakeGuard) Checks(_ context.Context, user string) bool { return user != "" && user != "admin" }
+func (g *fakeGuard) Holds(_ context.Context, user, project string) bool {
+	return g.owner != "" && user != "" && user != g.owner && project != ""
+}
+func (g *fakeGuard) Allowed(_ context.Context, _, _, sum string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.allowed == sum
+}
 func (g *fakeGuard) Barred(_ context.Context, user string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()

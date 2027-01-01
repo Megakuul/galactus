@@ -3,9 +3,13 @@
 //
 // It does not judge messages: the session manager does (internal/session,
 // screen.go), because that takes an agent CLI. This package is what follows.
-// An administrator's messages are never judged and an administrator is never
-// blocked; access.Service.Block refuses it as well, so a mistake here cannot
-// lock the installation.
+// An administrator's messages are never judged for attacks and an
+// administrator is never blocked; access.Service.Block refuses it as well, so a
+// mistake here cannot lock the installation.
+//
+// What goes against what a project is for is another matter: it is held until
+// the owner of the project has decided, whoever but the owner wrote it, and
+// blocks nobody.
 package guard
 
 import (
@@ -30,6 +34,8 @@ const (
 	// maxText and maxReason bound what a report repeats, in bytes.
 	maxText   = 8 << 10
 	maxReason = 1 << 10
+	// maxHeldText is how much of a text the owner decides about is kept.
+	maxHeldText = 64 << 10
 )
 
 type KV interface {
@@ -50,6 +56,10 @@ type Service struct {
 	// the others do.
 	OnBlock []func(ctx context.Context, userID string)
 
+	// Dropped is told of a held idea that will not be, whose files can go. Set
+	// before use.
+	Dropped func(idea core.Idea)
+
 	mu sync.Mutex // one change of the reports at a time
 }
 
@@ -66,6 +76,54 @@ func (s *Service) Checks(ctx context.Context, userID string) bool {
 	}
 	u, err := s.access.User(ctx, userID)
 	return err != nil || u.Role != access.RoleAdmin
+}
+
+// Holds implements core.Guard.
+func (s *Service) Holds(ctx context.Context, userID, projectID string) bool {
+	if userID == "" || projectID == "" {
+		return false
+	}
+	owner := s.access.Decides(ctx, projectID)
+	return owner != "" && owner != userID
+}
+
+// MayDecide reports whether the user has the say about a report: the owner of
+// the project about what goes against its purpose, administrators about the
+// rest. Nobody else may let a prank through, least of all its author.
+func (s *Service) MayDecide(ctx context.Context, u access.User, r core.GuardReport) bool {
+	if r.Category != core.GuardPurpose {
+		return u.Can(access.ManageUsers)
+	}
+	return u.Active() && s.access.Decides(ctx, r.ProjectID) == u.ID
+}
+
+// MaySee likewise: an author also sees what became of theirs.
+func (s *Service) MaySee(ctx context.Context, u access.User, r core.GuardReport) bool {
+	return s.MayDecide(ctx, u, r) || r.Category == core.GuardPurpose && r.UserID == u.ID
+}
+
+// WithFor fills in who decides.
+func (s *Service) WithFor(ctx context.Context, r core.GuardReport) core.GuardReport {
+	if r.Category == core.GuardPurpose {
+		r.For = s.access.Decides(ctx, r.ProjectID)
+	}
+	return r
+}
+
+// Allowed implements core.Guard.
+func (s *Service) Allowed(ctx context.Context, userID, projectID, sum string) bool {
+	all, err := s.Reports(ctx)
+	if err != nil {
+		s.log.Error("guard: what was allowed cannot be read", "err", err)
+	}
+	return slices.ContainsFunc(all, func(r core.GuardReport) bool {
+		return same(r, core.GuardReport{Category: core.GuardPurpose, UserID: userID, ProjectID: projectID, Sum: sum}) && r.Decision == core.GuardAllowed
+	})
+}
+
+// same: the same text of the same user in the same project.
+func same(a, b core.GuardReport) bool {
+	return a.Category == core.GuardPurpose && b.Category == a.Category && a.Sum != "" && a.Sum == b.Sum && a.UserID == b.UserID && a.ProjectID == b.ProjectID
 }
 
 // Barred implements core.Guard.
@@ -122,18 +180,52 @@ func (s *Service) File(ctx context.Context, r core.GuardReport) error {
 	if r.At.IsZero() {
 		r.At = s.now().UTC()
 	}
-	r.Held = r.Held && len(r.Text) <= maxText // half a message is none
-	r.Text, r.Reason = cut(r.Text, maxText), cut(r.Reason, maxReason)
+	most := maxText
+	if r.Category == core.GuardPurpose {
+		most = maxHeldText
+	}
+	r.Held = r.Held && len(r.Text) <= most // half a message is none
+	r.Text, r.Reason = cut(r.Text, most), cut(r.Reason, maxReason)
 	if u, err := s.access.User(ctx, r.UserID); err == nil {
 		r.UserName, r.Role = u.Name, string(u.Role)
 	}
+	r = s.WithFor(ctx, r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.Category == core.GuardPurpose {
+		// Sent once more while it waits: one decision, not two.
+		all, err := s.Reports(ctx)
+		if err != nil {
+			s.log.Error("guard: the reports cannot be read", "err", err)
+		}
+		for _, o := range all {
+			if same(o, r) && o.Closed.IsZero() && o.Source == r.Source && o.SessionID == r.SessionID && question(o) == question(r) {
+				if r.Then != nil && r.Then.Idea != nil && (o.Then == nil || o.Then.Idea == nil || o.Then.Idea.ID != r.Then.Idea.ID) {
+					s.drop(r)
+				}
+				return nil
+			}
+		}
+	}
 	if err := s.put(ctx, r); err != nil {
 		s.log.Error("guard: a report could not be stored", "user", r.UserID, "category", r.Category, "reason", r.Reason, "err", err)
 		return err
 	}
 	return s.prune(ctx)
+}
+
+func question(r core.GuardReport) string {
+	if r.Then == nil {
+		return ""
+	}
+	return r.Then.Question
+}
+
+// drop lets go of what a report kept for its message.
+func (s *Service) drop(r core.GuardReport) {
+	if r.Then != nil && r.Then.Idea != nil && s.Dropped != nil {
+		s.Dropped(*r.Then.Idea)
+	}
 }
 
 func (s *Service) put(ctx context.Context, r core.GuardReport) error {
@@ -167,6 +259,9 @@ func (s *Service) prune(ctx context.Context) error {
 		if err := s.kv.KVDelete(ctx, ns, r.ID); err != nil {
 			return err
 		}
+		if r.Closed.IsZero() {
+			s.drop(r)
+		}
 	}
 	return nil
 }
@@ -195,7 +290,21 @@ func (s *Service) Reports(ctx context.Context) ([]core.GuardReport, error) {
 	return out, nil
 }
 
-// Close marks a report as dealt with. It unblocks nobody.
+// Report returns one report.
+func (s *Service) Report(ctx context.Context, id string) (core.GuardReport, error) {
+	all, err := s.Reports(ctx)
+	if err != nil {
+		return core.GuardReport{}, err
+	}
+	i := slices.IndexFunc(all, func(r core.GuardReport) bool { return r.ID == id })
+	if i < 0 {
+		return core.GuardReport{}, fmt.Errorf("report %q: %w", id, core.ErrNotFound)
+	}
+	return all[i], nil
+}
+
+// Close marks a report as dealt with. It unblocks nobody. What waited for the
+// owner of a project is refused by it.
 func (s *Service) Close(ctx context.Context, id, by string) (core.GuardReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -207,11 +316,19 @@ func (s *Service) Close(ctx context.Context, id, by string) (core.GuardReport, e
 	if i < 0 {
 		return core.GuardReport{}, fmt.Errorf("report %q: %w", id, core.ErrNotFound)
 	}
-	return s.closeLocked(ctx, all[i], by)
+	r := all[i]
+	if r.Category == core.GuardPurpose && r.Closed.IsZero() {
+		r.Held, r.Decision = false, core.GuardRefused
+		s.drop(r)
+		r.Then = nil
+	}
+	return s.closeLocked(ctx, r, by)
 }
 
 // Deliver hands the message of an open report to deliver and closes the
-// report: an administrator found that the check stopped it by mistake.
+// report: an administrator found that the check stopped it by mistake, or the
+// owner of the project has nothing against it. What cannot be delivered from
+// here is allowed all the same, and passes when its author sends it again.
 func (s *Service) Deliver(ctx context.Context, id, by string, deliver func(core.GuardReport) error) (core.GuardReport, error) {
 	s.mu.Lock() // so that it is delivered once
 	defer s.mu.Unlock()
@@ -223,15 +340,27 @@ func (s *Service) Deliver(ctx context.Context, id, by string, deliver func(core.
 	switch {
 	case i < 0:
 		return core.GuardReport{}, fmt.Errorf("report %q: %w", id, core.ErrNotFound)
-	case !all[i].Held:
+	case all[i].Category == core.GuardPurpose && !all[i].Closed.IsZero():
+		return all[i], fmt.Errorf("%w: this was decided already", core.ErrConflict)
+	case !all[i].Held && all[i].Category != core.GuardPurpose:
 		return all[i], fmt.Errorf("%w: no message waits in this report", core.ErrConflict)
 	case s.Barred(ctx, all[i].UserID):
 		return all[i], fmt.Errorf("%w: whoever wrote the message is blocked, disabled or removed; unblock them first", core.ErrConflict)
 	}
-	if err := deliver(all[i]); err != nil {
-		return all[i], err
-	}
 	r := all[i]
+	if r.Held {
+		if err := deliver(r); err != nil {
+			return r, err
+		}
+	} else if r.Then == nil || !r.Then.Again {
+		r.Then = &core.GuardThen{Again: true} // too long to have been kept
+	}
+	if r.Category == core.GuardPurpose {
+		r.Decision = core.GuardAllowed
+		if r.Held {
+			r.Then = nil
+		}
+	}
 	r.Held = false
 	if !r.Closed.IsZero() {
 		return r, s.put(ctx, r) // unblocking its author had closed it
@@ -255,7 +384,11 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	all, err := s.Reports(ctx)
 	for _, r := range all {
 		if r.ProjectID == projectID {
-			r.ProjectID, r.SessionID, r.Text, r.Held = "", "", "", false
+			if r.Category == core.GuardPurpose && r.Closed.IsZero() {
+				r.Closed = s.now().UTC() // nobody has to decide any more
+				s.drop(r)
+			}
+			r.ProjectID, r.SessionID, r.Text, r.Held, r.Then = "", "", "", false, nil
 			err = errors.Join(err, s.put(ctx, r))
 		}
 	}
@@ -273,7 +406,7 @@ func (s *Service) Unblock(ctx context.Context, userID, by string) (access.User, 
 	defer s.mu.Unlock()
 	all, err := s.Reports(ctx)
 	for _, r := range all {
-		if r.UserID == userID {
+		if r.UserID == userID && r.Category != core.GuardPurpose {
 			_, cerr := s.closeLocked(ctx, r, by)
 			err = errors.Join(err, cerr)
 		}

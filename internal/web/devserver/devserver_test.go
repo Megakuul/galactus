@@ -2432,7 +2432,7 @@ func TestMaintainer(t *testing.T) {
 	}{
 		{"GET", "/settings/integrations", nil}, {"PUT", "/settings/integrations/github", obj{"owner": "x"}}, {"GET", "/settings/backups", nil},
 		{"GET", "/invites", nil}, {"POST", "/invites", obj{"name": "x"}}, {"PATCH", "/users/u-mira", obj{"role": "admin"}}, {"DELETE", "/users/u-mira", nil},
-		{"POST", "/users/u-ravi/unblock", nil}, {"GET", "/guard/reports", nil}, {"POST", "/guard/reports/guard-ravi/close", nil},
+		{"POST", "/users/u-ravi/unblock", nil}, {"POST", "/guard/reports/guard-ravi/close", nil},
 		{"PUT", "/disk", obj{}}, {"PUT", "/sessions/cleanup", obj{}}, {"PUT", "/ideas/auto", obj{}},
 		{"PUT", "/shares/project/birdsong", obj{"grants": obj{"*": "use"}}}, {"GET", "/sessions/showcase-claude/terminal", nil},
 	} {
@@ -2456,7 +2456,7 @@ func TestUnblock(t *testing.T) {
 	h := demo(t)
 	var reports []core.GuardReport
 	h.want(200, "GET", "/guard/reports", nil, &reports)
-	if len(reports) != 4 || reports[0].ID != "guard-ravi" || !reports[0].Blocked || !reports[0].Closed.IsZero() {
+	if len(reports) != 6 || reports[0].ID != "guard-held" || reports[2].ID != "guard-ravi" || !reports[2].Blocked || !reports[2].Closed.IsZero() {
 		t.Fatalf("%+v", reports)
 	}
 	var u struct {
@@ -2468,10 +2468,12 @@ func TestUnblock(t *testing.T) {
 		t.Errorf("%+v", u)
 	}
 	h.want(200, "POST", "/guard/reports/guard-jonas/close", nil, nil)
+	h.want(200, "POST", "/guard/reports/guard-held/deliver", nil, nil)
+	h.want(403, "POST", "/guard/reports/guard-mine/deliver", nil, nil) // their own, in a project of somebody else
 	h.want(200, "POST", "/guard/reports/guard-repo/close", nil, nil)
 	h.want(200, "GET", "/guard/reports", nil, &reports)
 	for _, r := range reports {
-		if r.Closed.IsZero() || r.ClosedBy == "" {
+		if r.ID != "guard-mine" && (r.Closed.IsZero() || r.ClosedBy == "") {
 			t.Errorf("still open: %+v", r)
 		}
 	}

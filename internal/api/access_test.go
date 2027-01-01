@@ -408,7 +408,8 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 		"GET /pull-requests": true, "GET /deliveries": true, "GET /sessions": true, "GET /questions": true, "GET /ideas": true,
 		"GET /accounts": true, "GET /accounts/at-limit": true, "GET /agents": true, "GET /nodes": true, "GET /previews": true,
 		"GET /events": true, "GET /push/key": true, "POST /push/subscribe": true, "POST /push/unsubscribe": true,
-		"GET /users": true, "GET /shares": true, "GET /ideas/auto": true, "GET /sessions/cleanup": true,
+		"GET /guard/reports": true, // what waits for them
+		"GET /users":         true, "GET /shares": true, "GET /ideas/auto": true, "GET /sessions/cleanup": true,
 		"GET /sessions/follow-ups": true,
 		"GET /disk":                true, "POST /attachments": true, "DELETE /attachments/{id}": true,
 		"POST /attachments/uploads": true, "PUT /attachments/uploads/{id}": true,

@@ -69,7 +69,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
 | `deploy` | `core.Deployments`: SSH keys, clusters of servers with pinned host keys, placement, the deploy pipeline, rollback, moving services, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `backup` | `core.BackupSettings`: where the backups go, as set in the console (D94), and the root service that backs up the data directory, which is galactusd started as `state-backup`. `deploy` imports it for the repository of project data. |
-| `guard` | Who is checked, blocking with everything that follows, and the reports for administrators. The judging itself is in `session` (`screen.go`; files in `screenfile.go`, repositories in `repotext.go`). |
+| `guard` | Who is checked, blocking with everything that follows, the reports for administrators, and what waits for a project's owner (D205). The judging itself is in `session` (`screen.go`; `purpose.go` for what goes against a project; files in `screenfile.go`, repositories in `repotext.go`). |
 | `filetext` | What can be read in an attached file: text, pictures, documents, archives, within limits. galactusd starts itself for that as a process of its own, in a sandbox and with a memory limit; what Go cannot parse goes to poppler and libarchive there. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |

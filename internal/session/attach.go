@@ -64,10 +64,20 @@ const resumePrompt = "A terminal was attached to this conversation while you wer
 // a turn the attach interrupted is picked up again.
 //
 // What is typed there goes to the CLI, or with "!" to a shell, without
-// passing the guard. So it is not for users whose messages are checked.
+// passing the guard. So it is not for users whose messages are checked, and in a
+// project of somebody else not for administrators either.
 func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) (core.Terminal, error) {
 	if g := m.deps.Guard; g != nil && g.Checks(ctx, core.Actor(ctx)) {
 		return nil, fmt.Errorf("%w: only administrators can open a session's terminal, because what is typed there cannot be checked", core.ErrForbidden)
+	}
+	if g := m.deps.Guard; g != nil {
+		s, err := m.deps.Store.GetSession(ctx, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		if g.Holds(ctx, core.Actor(ctx), s.ProjectID) {
+			return nil, fmt.Errorf("%w: only the owner of the project can open this session's terminal, because what is typed there cannot be checked", core.ErrForbidden)
+		}
 	}
 	r, err := m.active(ctx, sessionID)
 	if err != nil {

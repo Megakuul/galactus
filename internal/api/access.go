@@ -297,7 +297,8 @@ func (s *Server) uses(r *http.Request, k access.Kind) func(id string) bool {
 // reports of the guard for administrators.
 func (s *Server) visible(ctx context.Context, u access.User, topic string, payload any) bool {
 	if topic == core.TopicGuard {
-		return u.Admin()
+		g, ok := deref(payload).(core.GuardReport)
+		return ok && s.guard.MaySee(ctx, u, g)
 	}
 	if v, ok := payload.(core.Seen); ok || topic == core.TopicSeen {
 		return v.UserID == u.ID

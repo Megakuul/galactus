@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 	return nil, a.Attachments.Sweep(ctx, func(ctx context.Context, ideaID string) (bool, error) {
 		idea, err := a.Store.GetIdea(ctx, ideaID)
 		if errors.Is(err, core.ErrNotFound) {
-			return false, nil
+			return a.ideaHeld(ctx, ideaID)
 		}
 		if err != nil || idea.SessionID == "" {
 			return true, err
@@ -101,4 +102,12 @@ func (a *App) sessionNeedsFiles(ctx context.Context, sessionID string) (bool, er
 		return true, err
 	}
 	return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
+}
+
+// ideaHeld reports whether an idea waits for the owner of its project.
+func (a *App) ideaHeld(ctx context.Context, ideaID string) (bool, error) {
+	all, err := a.Guard.Reports(ctx)
+	return err != nil || slices.ContainsFunc(all, func(r core.GuardReport) bool {
+		return r.Closed.IsZero() && r.Then != nil && r.Then.Idea != nil && r.Then.Idea.ID == ideaID
+	}), err
 }

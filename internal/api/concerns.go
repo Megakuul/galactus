@@ -21,6 +21,14 @@ func (s *Server) concerns(ctx context.Context, payload any) string {
 		return s.access.Concerns(ctx, v.ID, v.ProjectID)
 	case core.Deployment:
 		return s.access.ConcernsDeployment(ctx, v, s.deliveries(ctx, v))
+	case core.GuardReport:
+		switch {
+		case v.Category != core.GuardPurpose:
+		case v.Closed.IsZero():
+			return s.access.Decides(ctx, v.ProjectID)
+		default:
+			return v.UserID
+		}
 	case core.Account:
 		return s.access.OwnerOf(ctx, core.KindAccount, v.ID)
 	}

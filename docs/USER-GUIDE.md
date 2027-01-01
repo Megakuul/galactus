@@ -683,7 +683,7 @@ jobs, previews, artifacts and open questions.
   a note; then what Galactus recorded has to do.
 - **Attach files** (paste, drop or the paper clip; up to 256 MB each, see section 7): they are stored next to the session, read-only for the
   agent, and the message refers to their path.
-- **Open terminal** (session menu, administrators only) attaches the CLI's own interactive UI to
+- **Open terminal** (session menu, administrators only, in their own projects) attaches the CLI's own interactive UI to
   the same conversation in the same sandbox, in your browser. The headless
   run pauses while the terminal is open and continues, with queued
   messages, when you close it. Use it when you want the raw CLI.
@@ -1817,7 +1817,7 @@ Inviting, changing a role and removing a user ask for your passkey again.
 
 | Role | Can do |
 |---|---|
-| Admin | Everything. Only administrators change roles, settings and GitHub apps, see security reports and unblock people. An administrator is never checked and never blocked |
+| Admin | Everything. Only administrators change roles, settings and GitHub apps, see security reports and unblock people. An administrator is never blocked, and checked only for pranks in projects of others |
 | Maintainer | Sees and works with everything: all projects, accounts and nodes, clusters and their keys, deployments, installing machines. No settings, no say over other people, and sharing only of what is their own |
 | Member | Create projects, add their own model accounts, enrol their own machines. These are theirs. Plus whatever is shared with them |
 | Guest | Only what is shared with them. Cannot create or add anything |
@@ -1969,6 +1969,15 @@ check has to confirm it with the user's own message, otherwise you only get the
 report. A message that only one answer calls an attack, or that keeps the check
 from answering, is not delivered and reported, without a block.
 
+**Pranks and what goes against a project.** When somebody asks for a prank, or for something that clearly
+goes against what a project is for, and the project is not theirs, it waits for the project's owner. That
+goes for administrators too, and nobody is blocked. The owner finds it on **Home** under **Held for you**, with who
+wrote it, what it says and why it waits, and gets a notification. **Let it through** sends it on, **Refuse**
+drops it; the author hears which. The owner is whoever owns the project under **Sharing**; without one who can
+log in, the administrator who has been here longest. Questions, small jokes and ordinary changes pass. A file, a changed
+idea or a new project name has to be sent again after **Let it through**. Side questions are not
+held: their agent can only read.
+
 Model providers have safety filters of their own, which often stop a model at an
 attack before it can say anything, and sometimes at harmless security work. That is
 no answer of the check: if the filter stops every model that checks a message, the
@@ -1980,8 +1989,8 @@ What to know:
 - Each checked message costs a short model call on the account the session runs
   on, and a few seconds. If that account is at its limit or logged out, or the
   provider has trouble, the message waits.
-- Only administrators can open a session's terminal, since what is typed there
-  cannot be checked.
+- Only administrators can open a session's terminal, and only in projects that are
+  theirs, since what is typed there cannot be checked.
 - A model decides, so it can miss an attack or be wrong. The providers' filters
   say themselves that they sometimes stop legitimate security work; whoever does
   such work here without being an administrator may have to word it differently. The sandbox, roles and
@@ -2007,7 +2016,7 @@ What to know:
   most. What is found later the agent is told once, in two short turns at most however
   much there is. This is done for every project, also when an administrator works
   in it: it is about the repository, and what administrators write or attach is
-  still never checked. Files over 1 MB, other branches, packages
+  still never checked for attacks, only for pranks in projects of others. Files over 1 MB, other branches, packages
   that are installed and web pages are not read.
 - Discord is not checked because the bot obeys only you. Deployments a blocked person started keep running, and machines they
   enrolled stay.

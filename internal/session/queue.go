@@ -146,7 +146,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	if wrote {
 		r.saveMeta()
 	}
-	checking := r.unchecked(msg)
+	checking := r.unchecked(msg, r.session().ProjectID)
 	if (busy || checking) && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
 		if !busy {
@@ -213,7 +213,7 @@ func (r *run) next() (message, *turn, bool) {
 		return message{}, nil, false
 	}
 	msg := r.queue[i]
-	if r.unchecked(msg) {
+	if r.unchecked(msg, r.s.ProjectID) {
 		// It moved to the front after gateGuard had looked.
 		r.kick()
 		return message{}, nil, false

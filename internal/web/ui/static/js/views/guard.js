@@ -31,7 +31,7 @@ export function unblockButton(u) {
 export function guard(s) {
   const sec = section('Security reports', { id: 'guard' });
   const host = h('div');
-  sec.append(h('p', { class: 'st-lead' }, 'What everybody but the administrators writes to an agent is checked first. Whoever asks for an attack on a server, a machine, a deployment, Galactus itself or somebody else’s project is blocked at once, their sessions stop, and the message is listed here. Attached files are checked too, with their pictures and what archives hold. Text in a repository that gives agents orders is listed as well: the agents are warned of it, and nobody is blocked.'), host);
+  sec.append(h('p', { class: 'st-lead' }, 'What everybody but the administrators writes to an agent is checked for attacks first. Whoever asks for an attack on a server, a machine, a deployment, Galactus itself or somebody else’s project is blocked at once, their sessions stop, and the message is listed here. Attached files are checked too, with their pictures and what archives hold. Text in a repository that gives agents orders is listed as well: the agents are warned of it, and nobody is blocked. A request that seems to be a prank, or to go against what a project is for, is no attack: it waits on the Home page of the project’s owner, whoever else wrote it, and blocks nobody.'), host);
   const open = h('div', { class: 'st-cards' });
   const old = h('details', { class: 'guard-old' });
 
@@ -48,7 +48,7 @@ export function guard(s) {
   load();
 
   function paint() {
-    const list = data.guardReports.value;
+    const list = data.guardReports.value.filter((r) => r.category !== 'purpose'); // those are on Home, for the owner
     const now = list.filter((r) => isZeroTime(r.closed_at));
     const done = list.filter((r) => !isZeroTime(r.closed_at));
     sec.setCount(now.length || null);

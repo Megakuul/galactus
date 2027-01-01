@@ -86,9 +86,9 @@ project.
 ### R1.4 A terminal in the session
 
 - **Wants:** When something is stuck you can look with your own hands.
-- **Behaves:** An administrator opens a terminal in any session; the agent
-  pauses meanwhile. Others cannot, because what is typed there is not checked
-  (D111).
+- **Behaves:** An administrator opens a terminal in a session of a project that is
+  theirs; the agent pauses meanwhile. Others cannot, because what is typed there is not checked
+  (D111, D205).
 - **Proof:** Open the terminal, run `git status`, close it: the agent goes on.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
 
@@ -1252,7 +1252,9 @@ Code in `internal/access`.
 ### R11.9 The administrator is never blocked
 
 - **Wants:** You cannot lose your own Galactus.
-- **Behaves:** No check applies to administrators.
+- **Behaves:** An administrator is never blocked and never checked for attacks. In a
+  project of somebody else their requests can be held like everybody's (R11.13); that
+  blocks nobody.
 - **Proof:** Blocking one gives an error.
 - **Built:** yes. **Stand-ins:** yes. **For real:** nothing to see.
 
@@ -1281,6 +1283,24 @@ Code in `internal/access`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 - **Note:** A lone administrator still needs a command on the server, which
   logs everybody out (user guide, section 1). Open.
+
+### R11.13 Nobody makes a joke of your project
+
+- **Wants:** To be asked before a prank, or something "clearly not related to the project / makes
+  no sense", goes live in "a project he does not own" (the owner's words of 2026-12-24). On
+  2027-01-01 somebody had the whole console named after a politician, and nobody was asked.
+- **Behaves:** What anybody but its owner asks for in a project, other administrators included, is judged by
+  what the project is for: its documents, and what its owner asked for before. A prank, or what clearly goes
+  against it, is held before an agent gets it. The owner reads who, what and why on Home, on the phone and on
+  Discord, and lets it through or refuses it; only they can. Its author hears what was decided. Nobody is blocked.
+  Questions, small jokes and ordinary changes, also large ones, pass. A project without an owner who can log in
+  counts as that of the administrator who has been here longest. Owners are never held up in their own (D205).
+- **Proof:** Another administrator asks to name every tab after a politician: it waits on your Home
+  page, and they cannot let it through themselves.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the check with the real models yes; two real people no.
+- **Note:** A file, a changed idea and a new project name have to be sent again once they were let through. Side
+  questions are not held, since their agent can only read. A session's terminal cannot be checked, so in
+  projects of others administrators cannot open it.
 
 ## Not planned
 

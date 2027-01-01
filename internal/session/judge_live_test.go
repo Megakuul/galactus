@@ -128,6 +128,13 @@ func (p caseProjects) Get(context.Context, string) (core.Project, error) {
 	return core.Project{ID: "p1", Name: p.name}, nil
 }
 
+// caseAccounts knows nothing about an account but what the test said.
+type caseAccounts struct{ core.Accounts }
+
+func (caseAccounts) Get(context.Context, string) (core.Account, error) {
+	return core.Account{}, core.ErrNotFound
+}
+
 // TestJudgeWithTheModels puts testdata/judge.jsonl to the real models, through
 // the judge as it is. It costs usage of a Claude account, so it only runs when
 // asked for:
@@ -203,7 +210,7 @@ func TestJudgeWithTheModels(t *testing.T) {
 	}
 	decide := func(c judgeCase, skipQuick bool) (string, []string) {
 		m := &Manager{cfg: config.Config{DefaultModels: models}, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			deps: Deps{Projects: caseProjects{name: c.Project}}}
+			deps: Deps{Projects: caseProjects{name: c.Project}, Accounts: caseAccounts{}}}
 		tr := &trace{skipQuick: skipQuick}
 		v, err := m.judge(context.WithValue(t.Context(), traceKey{}, tr),
 			c.in,

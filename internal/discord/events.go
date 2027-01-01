@@ -228,6 +228,16 @@ func (b *Bot) onGuard(ctx context.Context, g core.GuardReport) {
 	if who == "" {
 		who = "somebody"
 	}
+	if g.Category == core.GuardPurpose {
+		// The owner has to read what it is to decide, and it is no attack.
+		start := b.userMention()
+		if b.deps.People != nil {
+			start, _ = b.call(ctx, g.For)
+		}
+		b.post(ctx, "guard:"+g.ID, outboxPost{Text: fmt.Sprintf("%s ✋ **%s** asks for something in a project of yours that does not seem to fit it, so no agent has it yet: “%s”\n%s\nLet it through or refuse it under Needs you in the web UI.",
+			start, plainName(who), plainName(truncate(g.Text, 400)), plainName(g.Reason))})
+		return
+	}
 	text := fmt.Sprintf("%s 🛡️ The guard has a report about **%s**", b.userMention(), who)
 	if g.Blocked {
 		text = fmt.Sprintf("%s 🛡️ **%s** was blocked", b.userMention(), who)

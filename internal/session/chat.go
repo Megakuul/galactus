@@ -246,7 +246,7 @@ func (m *Manager) AskChat(ctx context.Context, projectID, id, question string, f
 	}
 	user := chatUser(ctx)
 	key := chatKey(projectID, user)
-	if err := m.Screen(ctx, core.GuardChat, projectID, "", question); err != nil {
+	if err := m.Screen(core.WithThen(ctx, core.GuardThen{Again: len(files) > 0}), core.GuardChat, projectID, "", question); err != nil {
 		return err
 	}
 	if err := m.screenFiles(ctx, projectID, files); err != nil {

@@ -8,7 +8,7 @@ const ORDER = { none: 0, read: 1, use: 2, manage: 3 };
 export const EVERYONE = '*';
 
 export const ROLES = [
-  { value: 'admin', label: 'Admin', text: 'Everything: also users and roles, settings, GitHub apps, backups, and unblocking. Is never checked or blocked.' },
+  { value: 'admin', label: 'Admin', text: 'Everything: also users and roles, settings, GitHub apps, backups, and unblocking. Is never blocked, and checked only for pranks in projects of others.' },
   { value: 'maintainer', label: 'Maintainer', text: 'All projects, accounts, machines and deployments, but no settings and no say over other people.' },
   { value: 'member', label: 'Member', text: 'Own projects, model accounts and machines, plus what is shared with them.' },
   { value: 'guest', label: 'Guest', text: 'Only what is shared with them. Cannot create or add anything.' },

@@ -28,7 +28,6 @@ func TestMaintainer(t *testing.T) {
 	for _, r := range [][3]string{
 		{"PATCH", "/users/" + bob.ID, `{"role":"admin"}`}, {"PATCH", "/users/" + lena.ID, `{"role":"admin"}`}, {"PATCH", "/users/" + admin.ID, `{"disabled":true}`},
 		{"DELETE", "/users/" + bob.ID, ""}, {"POST", "/users/" + bob.ID + "/unblock", ""},
-		{"GET", "/guard/reports", ""}, {"POST", "/guard/reports/x/close", ""},
 		{"GET", "/invites", ""}, {"POST", "/invites", `{"name":"x","role":"admin"}`},
 		{"GET", "/settings/integrations", ""}, {"PUT", "/settings/integrations/github", `{}`}, {"POST", "/settings/integrations/github/accounts", `{}`},
 		{"PUT", "/settings/integrations/git", `{}`}, {"GET", "/settings/backups", ""}, {"PUT", "/settings/backups/state", `{}`},
@@ -37,6 +36,14 @@ func TestMaintainer(t *testing.T) {
 	} {
 		wantStatus(t, e.do(r[0], "/api/v1"+r[1], r[2]), 403)
 	}
+	// Of the reports they only get what concerns their own projects.
+	if err := e.srv.guard.File(context.Background(), core.GuardReport{ID: "attack", UserID: bob.ID, Reason: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wantStatus(t, e.do("GET", "/api/v1/guard/reports", ""), 200); strings.TrimSpace(got) != "[]" {
+		t.Errorf("a maintainer sees %s", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/attack/close", ""), 404)
 	// What is their own they may share, but not give away.
 	if err := e.srv.access.SetOwner(context.Background(), access.Project, "p1", lena.ID); err != nil {
 		t.Fatal(err)
@@ -144,5 +151,39 @@ func TestReportsAreForAdministrators(t *testing.T) {
 	r.Closed = time.Now()
 	if n := p.forGuard(r); n != nil {
 		t.Errorf("a closed report is told again: %+v", n)
+	}
+}
+
+// What goes against a project is its owner's to decide, without a passkey, and
+// no administrator can let their own prank through.
+func TestHeldRequestIsForTheOwner(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, bob := e.admin(), e.user("Bob", access.RoleMember)
+	if err := e.srv.access.SetOwner(ctx, access.Project, "p1", bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := core.GuardReport{ID: "r1", UserID: admin.ID, ProjectID: "p1", Source: core.GuardIdea, Category: core.GuardPurpose, Text: "obama", Reason: "a joke", Sum: "s"}
+	if err := e.srv.guard.File(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.srv.concerns(ctx, r); got != bob.ID {
+		t.Errorf("%s is told", got)
+	}
+	e.loginAs(admin)
+	e.confirmAgo(time.Second)
+	if got := wantStatus(t, e.do("GET", "/api/v1/guard/reports", ""), 200); !strings.Contains(got, `"for":"`+bob.ID+`"`) {
+		t.Errorf("its author sees %s", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/deliver", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/close", ""), 403)
+	e.loginAs(bob)
+	e.confirmAgo(reauthWindow + time.Minute)
+	if got := wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/close", ""), 200); !strings.Contains(got, `"decision":"refused"`) {
+		t.Errorf("%s", got)
+	}
+	r.Closed, r.Decision = time.Now(), core.GuardRefused
+	if got := e.srv.concerns(ctx, r); got != admin.ID {
+		t.Errorf("%s hears what was decided", got)
 	}
 }

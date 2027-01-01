@@ -127,6 +127,23 @@ function needCard(n, ctx) {
       h('a', { class: 'need-foot', href: q.session_id ? `/sessions/${q.session_id}` : `/projects/${q.project_id}?tab=ideas` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
     return el;
   }
+  if (n.kind === 'held') {
+    const r = n.report;
+    const pass = button('Let it through', { size: 'sm', icon: 'check' });
+    pass.addEventListener('click', () => busy(pass, async () => {
+      const now = await api.guard.deliver(r.id);
+      data.guardReports.upsert(now);
+      toast(now.then?.again ? `Allowed. ${r.user_name || 'Who wrote it'} was asked to send it again.` : 'Let through.', { tone: 'ok' });
+    }));
+    const refuse = button('Refuse', { size: 'sm', kind: 'ghost' });
+    refuse.addEventListener('click', () => busy(refuse, async () => { data.guardReports.upsert(await api.guard.close(r.id)); toast('Refused. No agent has seen it.', { tone: 'ok' }); }));
+    return h('article', { class: 'card card-stripe need', dataset: { tone: 'attention', kind: n.kind } },
+      h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Held for you'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(r.at))),
+      h('div', { class: 'need-title' }, `${r.user_name || 'Somebody'} asks for this in `, projectRef(r.project_id, { size: 20 })),
+      h('blockquote', { class: 'guard-quote' }, r.text),
+      h('p', { class: 'small muted' }, `No agent has it yet, because it does not seem to fit your project. ${r.reason}`),
+      h('div', { class: 'need-actions' }, pass, refuse, r.session_id ? button('Open', { size: 'sm', kind: 'ghost', href: `/sessions/${r.session_id}` }) : null));
+  }
   if (n.kind === 'login') {
     const a = n.account;
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
@@ -288,7 +305,7 @@ export function mount(root, params, ctx) {
   // start work) in one request; the full lists load behind it.
   let state = 'loading';
   let loadError = null;
-  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'trouble', 'followUps', 'nodes'];
+  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'trouble', 'followUps', 'nodes', 'guardReports'];
   async function refresh() {
     await Promise.all([data.loadOverview().catch(() => false), data.refresh(...full)]);
   }

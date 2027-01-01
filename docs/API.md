@@ -343,7 +343,7 @@ the user's other devices as the SSE topic `seen`, in the same shape, and to nobo
 Further SSE topics: `project`, `deployment`, `clusters` (payload:
 `[ClusterView]`, every cluster, administrators and maintainers only), `machines` (payload: every
 `MachineInstall`, administrators and maintainers only), `guard` (payload:
-`GuardReport`, new or changed, administrators only), `disk` (payload: `DiskStatus`, when the
+`GuardReport`, new or changed, for administrators; of the category `purpose` for who decides and who wrote it), `disk` (payload: `DiskStatus`, when the
 level changes and every 30 s while space is short), `trouble` (payload: `[Trouble]`, all that
 is wrong in the background, when that changes and every minute while there is any;
 administrators and maintainers only), `preview`,
@@ -1387,7 +1387,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | `instance.manage` (administrators, maintainers) | `/server`, `/trouble`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `/disk/*` |
 | `settings.manage` (administrators) | `/settings/*`, `PUT /disk`, `PUT /sessions/cleanup`, `PUT /ideas/auto` |
 | `users.manage` (administrators) | `PATCH`, `DELETE /users/{id}`, `POST /users/{id}/unblock`, `/invites`, `/guard/reports` |
-| being an administrator | `/sessions/{id}/terminal`: what is typed there cannot be checked |
+| being an administrator | `/sessions/{id}/terminal`, and only in a project that is theirs: what is typed there cannot be checked |
 
 With the sandbox switched off (`sandbox.disabled`), routes that tell an
 agent something answer 403 for everyone but administrators.
@@ -1398,9 +1398,9 @@ agent something answer 403 for everyone but administrators.
 | PATCH | `/users/{id}` | `{"name"?, "role"?, "disabled"?}` -> the user. Re-authentication. 409 for one's own role or disabling, and for the last administrator. Disabling and a lower role end the user's logins and everything open on them; a higher role ends nothing |
 | DELETE | `/users/{id}` | -> `{}`. Re-authentication. What the user owned goes to the caller; their passkeys and logins are deleted. 409 for oneself and the last administrator |
 | POST | `/users/{id}/unblock` | -> the user. Re-authentication. Closes the reports that blocked them |
-| GET | `/guard/reports` | -> `[GuardReport]`, newest first |
-| POST | `/guard/reports/{id}/deliver` | lets a message to a session through that the check stopped (`held` on the report); once -> `GuardReport` |
-| POST | `/guard/reports/{id}/close` | -> `GuardReport`. Changes nothing about the user |
+| GET | `/guard/reports` | -> `[GuardReport]`, newest first. Administrators get all but the category `purpose`; of that everybody gets those they decide about (`for`) and those they wrote |
+| POST | `/guard/reports/{id}/deliver` | lets a message to a session through that the check stopped (`held` on the report); once -> `GuardReport`. Re-authentication, except for the category `purpose`, which only the owner of the project may let through: that is done as if its author had just sent it, or, with `then.again` in the answer, allowed for when they send it again |
+| POST | `/guard/reports/{id}/close` | -> `GuardReport`. Changes nothing about the user. For the category `purpose` it is the owner's refusal |
 | POST | `/users/{id}/passkey-link` | -> like `POST /invites`: a link with which an existing user registers a new passkey. Re-authentication. The invitation then has `user_id`, and its answer `existing` |
 | GET | `/invites` | -> `[{"id", "name", "role", "invited_by", "created_at", "expires_at"}]` |
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
@@ -1431,6 +1431,13 @@ next message makes it try again), and the others answer **409**.
 it an attack, or the provider's safety filter stopped the check: not delivered,
 not blocked) or `reported` (an agent's report that was not confirmed). Push
 notifications of `kind` `guard` go to administrators.
+
+The category `purpose` is no attack: somebody who does not own the project, maybe an administrator,
+asked for a prank or for something that clearly goes against what the project is for. It is
+held until the owner has decided, and blocks nobody. Such a report has `for` (who decides: the owner, or the
+administrator who has been here longest where none can), `decision` (`allowed` or `refused`), `sum` and
+`then` (what the text was for: `question`, `idea`, `again`). It goes to `for` and to its author only,
+as a push to the one it is news for. The request that was held answers **403** and says so.
 
 `user` events carry `by`, the ID of who wrote the message. A `state` event with
 `guard: true` and `cancelled` says that the guard removed a queued message.

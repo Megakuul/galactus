@@ -33,6 +33,9 @@ and why something is as it is to `DECISIONS.md`.
 - **One session can be cleaned or packed, disks are evened out while nobody works, and the system disk grows**
   (D194, D195). Tested with stand-ins and in a virtual machine, never on the real server.
 
+- **Pranks in projects of others wait for the owner** (D205, R11.13): also those of other administrators, and nobody is
+  blocked. Measured with the real models on 160 requests the wording was not tuned to: no false alarm, no miss
+  (`VERIFIED.md`). Not seen: two real people.
 - **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
   for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
 - **The console is Barack Obama** (D200, D204), by the owner's wish: only his name on navigation, menus, tabs and
