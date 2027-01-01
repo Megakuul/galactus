@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func trayIcon(s trayState) []byte { return iconPNG(64, s) }
+func trayIcon(s trayState) []byte { return iconPNG(64, s, false) }
 
 func trayPreflight(stateDir string, _ func() bool) (func(), error) {
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {

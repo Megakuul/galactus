@@ -137,7 +137,7 @@ function download(name, text) {
 }
 
 function buildDeployment(host, s, ctx, id, current) {
-  const head = pageHead('', { named: true, back: { href: '/deploy?tab=history', label: 'History' } });
+  const head = pageHead('', { back: { href: '/deploy?tab=history', label: 'History' } });
   head.classList.add('dp-head');
   const actions = h('div', { class: 'page-actions' });
   head.append(actions);
@@ -188,7 +188,7 @@ function buildDeployment(host, s, ctx, id, current) {
     const d = current();
     const c = data.clusters.get(d.cluster_id);
     const project = data.projectName(d.project_id);
-    ctx.setTitle(`${project} → ${data.clusterName(d.cluster_id)}`, { named: true });
+    ctx.setTitle(`${project} → ${data.clusterName(d.cluster_id)}`);
     head.setTitle(`${project} → ${data.clusterName(d.cluster_id)}`);
     head.setSub(h('span', { class: 'dp-sub' }, c ? h('a', { class: 'dp-host', href: clusterPath(c.id) }, c.name) : h('span', { class: 'faint' }, 'This cluster was deleted'),
       d.commit ? tag(shortCommit(d.commit), { icon: 'branch' }) : null));

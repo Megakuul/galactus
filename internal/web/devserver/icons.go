@@ -6,16 +6,14 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/web"
 )
 
 // Project icons (docs/API.md, Revision 5). The real server finds them in the
-// project's repository; here two of the seeded projects have one, both
+// project's repository; here two of the seeded projects have one, an SVG and
 // a PNG, and the others have none, so the UI shows both the image and its
 // fallback.
 
@@ -26,15 +24,13 @@ type fakeIcon struct {
 }
 
 var seededIcons = map[string]fakeIcon{
-	"galactus":   {contentType: "image/png", version: "5eed0001", data: appIcon()},
+	"galactus": {contentType: "image/svg+xml", version: "5eed0001", data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+		`<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6bff"/><stop offset="1" stop-color="#ff5fa2"/></linearGradient></defs>` +
+		`<rect width="64" height="64" rx="14" fill="#0b0a1c"/>` +
+		`<circle cx="32" cy="32" r="18" fill="none" stroke="url(#g)" stroke-width="5"/>` +
+		`<rect x="29.5" y="20" width="5" height="24" rx="2.5" fill="url(#g)"/>` +
+		`<circle cx="47.5" cy="22.5" r="4.5" fill="#fff"/></svg>`)},
 	"pathtracer": {contentType: "image/png", version: "5eed0002", data: fakeSphereIcon()},
-}
-
-// appIcon is the app mark of this repository.
-func appIcon() []byte {
-	rec := httptest.NewRecorder()
-	web.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/"+web.Version()+"/icons/icon-192.png", nil))
-	return rec.Body.Bytes()
 }
 
 // fakeSphereIcon renders a lit sphere over a dark tile, as a ray tracer's

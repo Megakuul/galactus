@@ -4,7 +4,7 @@
 import { h, icon, mount as fill, reconcile } from '../core/dom.js';
 import * as data from '../core/data.js';
 import { isMissing } from '../core/api.js';
-import { button, copyField, empty, errorBox, label, major, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
+import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
 import { fmtBytes, fmtBytesOf, fmtPercent } from '../lib/format.js';
 import { diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, loadTexts, serverState, sessionsText, since } from '../lib/server.js';
 import { commitURL, runningText, shortRev, updateState } from '../lib/server-update.js';
@@ -129,7 +129,7 @@ function updatePart() {
 }
 
 export function serverDetail(s, host, spark, focus) {
-  const title = h('h1', { class: 'page-title truncate', tabindex: '-1' }, major('This server'));
+  const title = h('h1', { class: 'page-title truncate', tabindex: '-1' }, 'This server');
   const state = h('div', { class: 'node-pills' });
   const meta = h('dl', { class: 'node-meta' });
   const tile = (name, field, labelText) => {
@@ -172,7 +172,7 @@ export function serverDetail(s, host, spark, focus) {
 
   const el = h('div', null,
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
-      h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
+      h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
     load, disks, usage, work, updates);
 

@@ -58,15 +58,14 @@
 
 /* Ask about a project: round, in the corner on every screen but a session. */
 .ask-fab {
-  position: fixed; z-index: 20; padding: 0; right: calc(var(--s-4) + var(--safe-r)); bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-4));
+  position: fixed; z-index: 20; right: calc(var(--s-4) + var(--safe-r)); bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-4));
   display: grid; place-items: center; width: 50px; height: 50px; border: 1px solid var(--line-2); border-radius: 50%;
   background: var(--surface-2); color: var(--accent); box-shadow: var(--shadow-2);
   transition: background var(--dur-1), transform var(--dur-1);
 }
 .ask-fab:hover { background: var(--surface-3); }
 .ask-fab:active { transform: scale(.95); }
-.ask-fab .face { width: 100%; height: 100%; }
-.ask-fab .icon { position: absolute; right: -5px; bottom: -3px; width: 22px; height: 22px; padding: 4px; border-radius: 50%; background: var(--accent-strong); color: var(--on-accent, #fff); }
+.ask-fab .icon { width: 23px; height: 23px; }
 .ask-fab[hidden], body.no-ask .ask-fab, body.chat-open .ask-fab { display: none; }
 /* Beside the button that starts a session on a phone, not over it. */
 .app:has(.fab:not([hidden])) .ask-fab { bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-4) + 62px); }
@@ -290,9 +289,6 @@ a.row:hover, button.row:hover { background: var(--surface-2); text-decoration: n
 .tab:hover { color: var(--text); }
 .tab[aria-selected='true'] { color: var(--text); }
 .tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
-/* As many as a project has fit beside each other on a laptop. */
-.tabs:has(> :nth-child(6)) .tab { padding: 0 var(--s-2); font-size: var(--fs-sm); }
-.tab .icon { width: 17px; height: 17px; }
 .tab-panel { padding-top: var(--s-5); }
 
 /* segmented control: one choice of a few */
@@ -356,33 +352,27 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
 .skel-row { display: flex; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); }
 .skel-card { height: 118px; border-radius: var(--r-lg); }
 
-/* ------------------------------------------------------- photographs */
-.face { flex: none; width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--surface-3); }
-.photo { display: block; aspect-ratio: 3 / 2; border-radius: var(--r-lg); object-fit: cover; background: var(--surface-3); box-shadow: var(--shadow-2); }
-.titled { display: flex; align-items: center; gap: var(--s-3); }
-.titled .face { width: 40px; height: 40px; }
-
 /* ------------------------------------------------------ empty and errors */
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-2); padding: var(--s-10) var(--s-5); color: var(--text-2); }
-/* One of the photographs (ui/photos.js), as large as it may be without pushing
-   the words out of sight. */
-.empty-photo { width: 300px; max-width: 100%; height: auto; margin-bottom: var(--s-3); }
-.empty.compact .empty-photo { width: 192px; margin-bottom: var(--s-2); }
+.empty-art { width: 84px; height: 84px; margin-bottom: var(--s-2); color: var(--text-3); position: relative; }
+.empty-art::before, .empty-art::after { content: ''; position: absolute; border-radius: 50%; border: 1px dashed var(--line-2); }
+.empty-art::before { inset: 0; }
+.empty-art::after { inset: 14px; border-style: solid; border-color: var(--line); }
+.empty-art .icon { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; color: var(--accent); }
 .empty-title { font: 600 var(--fs-lg)/1.3 var(--font-display); color: var(--text); }
 .empty-text { max-width: 44ch; font-size: var(--fs-sm); line-height: 1.5; }
 .empty .btn { margin-top: var(--s-3); }
 .empty.compact { padding: var(--s-6) var(--s-4); }
+.empty.compact .empty-art { display: none; }
 
 .error-box {
   display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4);
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); border-radius: var(--r-lg);
-  background: linear-gradient(var(--danger-soft), var(--danger-soft)) var(--surface);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); border-radius: var(--r-lg); background: var(--danger-soft);
 }
-.error-box > .face { width: 44px; height: 44px; box-shadow: 0 0 0 2px var(--danger); }
+.error-box > .icon { color: var(--danger); margin-top: 1px; }
 .error-box-title { font-weight: 600; }
 .error-box-text { color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .error-box .btn { margin-top: var(--s-2); }
-.error-box + .btn { margin-top: var(--s-3); }
 .inline-error { color: var(--danger); font-size: var(--fs-sm); margin-top: var(--s-2); overflow-wrap: anywhere; }
 
 .note {
@@ -390,11 +380,11 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5;
 }
 .note > .icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--text-3); }
-.note[data-tone='warning'] { background: linear-gradient(var(--warn-soft), var(--warn-soft)) var(--surface); border-color: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--text); }
+.note[data-tone='warning'] { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--text); }
 .note[data-tone='warning'] > .icon { color: var(--warn); }
-.note[data-tone='danger'] { background: linear-gradient(var(--danger-soft), var(--danger-soft)) var(--surface); border-color: color-mix(in srgb, var(--danger) 30%, transparent); color: var(--text); }
+.note[data-tone='danger'] { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 30%, transparent); color: var(--text); }
 .note[data-tone='danger'] > .icon { color: var(--danger); }
-.note[data-tone='accent'] { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); border-color: var(--accent-line); color: var(--text); }
+.note[data-tone='accent'] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
 .note[data-tone='accent'] > .icon { color: var(--accent); }
 
 /* ------------------------------------------------- sheets (and dialogs) */
@@ -487,17 +477,14 @@ dialog .toasts { top: calc(var(--safe-t) + var(--s-3)); left: 0; right: 0; }
 @media (min-width: 900px) { .toast { transform-origin: 50% 0; } .toast::after { inset: auto 0 100%; } }
 /* Behind a newer one: only its edge shows. */
 .toast[data-covered] { overflow: hidden; }
-.toast-pic, .toast-body > div, .toast-action, .toast-x { transition: opacity var(--dur-2), background var(--dur-1), color var(--dur-1); }
-.toast[data-covered] :is(.toast-pic, .toast-body > div, .toast-action, .toast-x) { opacity: 0; pointer-events: none; }
+.toast > .icon, .toast-body > div, .toast-action, .toast-x { transition: opacity var(--dur-2), background var(--dur-1), color var(--dur-1); }
+.toast[data-covered] :is(.icon, .toast-body > div, .toast-action, .toast-x) { opacity: 0; pointer-events: none; }
 .toast:has(.toast-action) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-/* His head, in a ring of the tone, with the sign of the tone at its edge. */
-.toast-pic { grid-area: 1 / 1 / span 2; position: relative; width: 30px; height: 30px; margin: -5px 2px -5px -4px; color: var(--text-2); }
-.toast-pic .face { width: 30px; height: 30px; box-shadow: 0 0 0 1.5px currentColor; }
-.toast-pic .icon { position: absolute; right: -5px; bottom: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface-2); }
-.toast[data-tone='ok'] .toast-pic { color: var(--ok); }
-.toast[data-tone='danger'] .toast-pic { color: var(--danger); }
-.toast[data-tone='warning'] .toast-pic { color: var(--warn); }
-.toast[data-tone='attention'] .toast-pic { color: var(--attention); }
+.toast > .icon { grid-area: 1 / 1; width: 16px; height: 16px; margin-top: 1px; color: var(--text-2); }
+.toast[data-tone='ok'] > .icon { color: var(--ok); }
+.toast[data-tone='danger'] > .icon { color: var(--danger); }
+.toast[data-tone='warning'] > .icon { color: var(--warn); }
+.toast[data-tone='attention'] > .icon { color: var(--attention); }
 /* The title shares its line with the buttons, the detail has the full width. */
 .toast-body { display: contents; font-weight: 500; }
 .toast-body > div { grid-area: 1 / 2; min-width: 0; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-//go:embed viewer/index.html viewer/viewer.js viewer/viewer.css viewer/favicon.png
+//go:embed viewer/index.html viewer/viewer.js viewer/viewer.css viewer/favicon.svg
 var viewerFS embed.FS
 
 // contentSecurityPolicy of every response. The page consists of its own
@@ -44,7 +44,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.asset("viewer/index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /viewer.js", s.asset("viewer/viewer.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /viewer.css", s.asset("viewer/viewer.css", "text/css; charset=utf-8"))
-	mux.HandleFunc("GET /favicon.png", s.asset("viewer/favicon.png", "image/png"))
+	mux.HandleFunc("GET /favicon.svg", s.asset("viewer/favicon.svg", "image/svg+xml"))
 	mux.HandleFunc("GET /status", s.serveStatus)
 	mux.HandleFunc("GET /video", s.serveVideo)
 	mux.HandleFunc("GET /video.mjpeg", s.serveMJPEG)

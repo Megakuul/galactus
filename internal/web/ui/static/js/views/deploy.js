@@ -31,9 +31,9 @@ function indexScreen(root, params, ctx) {
   };
   const head = pageHead('Deploy', { actions: button('New cluster', { icon: 'plus', onclick: create }) });
   const bar = tabs([
-    { id: 'clusters', label: 'Clusters', icon: 'production', render: (panel) => clustersTab(panel, s, ctx, params.query || {}) },
-    { id: 'history', label: 'History', icon: 'history', render: (panel) => { filterHistory = historyTab(panel, s, ctx, params.query || {}); } },
-    { id: 'keys', label: 'SSH keys', icon: 'key', render: (panel) => keysTab(panel, s) },
+    { id: 'clusters', label: 'Clusters', render: (panel) => clustersTab(panel, s, ctx, params.query || {}) },
+    { id: 'history', label: 'History', render: (panel) => { filterHistory = historyTab(panel, s, ctx, params.query || {}); } },
+    { id: 'keys', label: 'SSH keys', render: (panel) => keysTab(panel, s) },
   ], {
     initial: tab,
     label: 'Deploy sections',

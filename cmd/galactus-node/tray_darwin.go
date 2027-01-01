@@ -56,7 +56,7 @@ func cmdTray(args []string) error {
 		b, err := json.Marshal(struct {
 			trayView
 			Icon string `json:"icon"`
-		}{v, base64.StdEncoding.EncodeToString(iconPNG(44, v.State))})
+		}{v, base64.StdEncoding.EncodeToString(iconPNG(44, v.State, true))})
 		if err != nil || bytes.Equal(b, last) {
 			return err
 		}

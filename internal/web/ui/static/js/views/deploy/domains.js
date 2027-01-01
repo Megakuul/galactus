@@ -6,7 +6,7 @@ import { h, icon, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
-import { sheet, busy, button, copyButton, errorBox, major, pill, spinner, countdown, timeEl, toast } from '../../ui/kit.js';
+import { sheet, busy, button, copyButton, errorBox, pill, spinner, countdown, timeEl, toast } from '../../ui/kit.js';
 import { fmtTime, isZeroTime } from '../../lib/format.js';
 import { everyServer } from '../../lib/dns.js';
 import { certificateOf, certificateStatus, checkStatus, domainsOf, needsRecords, stepMark, stepTitle } from '../../lib/domains.js';
@@ -39,7 +39,7 @@ const value = (text, what) => h('span', { class: 'dns-value' }, h('code', null, 
 function recordTable(check, machines) {
   const records = everyServer(machines, check.records);
   if (!records.length) return null;
-  return h('div', null, h('h3', { class: 'dm-title' }, major(records.length > 1 ? 'Records to create' : 'Record to create', { face: true })),
+  return h('div', null, h('h3', { class: 'dm-title' }, records.length > 1 ? 'Records to create' : 'Record to create'),
     h('div', { class: 'dns-box' }, h('table', { class: 'dns' },
       h('thead', null, h('tr', null, ['Name', 'Type', 'Value'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', null, records.map((r) => h('tr', null,
@@ -82,7 +82,7 @@ export function openDomainCheck(service, domain) {
         c?.error && c.state !== 'waiting' ? [h('dt', null, 'Last attempt'), h('dd', null, c.error)] : null,
         c && !isZeroTime(c.next_try_at) ? [h('dt', null, 'Tried again'), h('dd', null, countdown(c.next_try_at, { prefix: 'in ', done: 'now' }))] : null,
       ].filter(Boolean);
-      mount(cert, facts.length ? [h('h3', { class: 'dm-title' }, major('Certificate', { face: true })), h('dl', { class: 'kv' }, facts),
+      mount(cert, facts.length ? [h('h3', { class: 'dm-title' }, 'Certificate'), h('dl', { class: 'kv' }, facts),
         h('p', { class: 'faint small dm-foot' }, c && !kept ? `Galactus orders it by itself as soon as the domain leads to the cluster.${served ? ' Until then visitors get the one above.' : ''}` : c ? 'Galactus renews it by itself when a third of its life is left.' : 'The server renews it by itself.')] : null);
       reissue.hidden = !c;
       reissue.disabled = c?.state === 'ordering';

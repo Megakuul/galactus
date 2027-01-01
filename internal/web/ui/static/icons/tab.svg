@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- icon.svg for a browser tab: the same eye with only what survives at 16 pixels. -->
+  <defs>
+    <linearGradient id="r" x1=".2" x2=".7" y2="1"><stop stop-color="#8f7dff"/><stop offset=".55" stop-color="#b46cff"/><stop offset=".85" stop-color="#ff7ac3"/><stop offset="1" stop-color="#ffd27a"/></linearGradient>
+    <linearGradient id="s" x2="0" y2="1"><stop stop-color="#ff9ed3"/><stop offset=".3" stop-color="#ffdf96"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#ff8fcb"/></linearGradient>
+    <radialGradient id="g"><stop stop-color="#7a2f9e"/><stop offset="1" stop-color="#12091f"/></radialGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="#08060f"/>
+  <circle cx="16" cy="16" r="11" fill="url(#g)" stroke="url(#r)" stroke-width="3.4"/>
+  <path fill="#c9b4ff" d="M0 16l5-2.2L9 16l-4 2.2zM32 16l-5-2.2L23 16l4 2.2z"/>
+  <path fill="#08060f" d="M16 1.5Q28 16 16 30.5Q4 16 16 1.5Z"/>
+  <path fill="url(#s)" d="M16 4Q24.4 16 16 28Q7.6 16 16 4Z"/>
+  <circle cx="24.4" cy="7.6" r="4.6" fill="#08060f"/><circle cx="24.4" cy="7.6" r="3.1" fill="#ffd27a"/>
+</svg>

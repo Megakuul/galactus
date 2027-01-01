@@ -9,7 +9,6 @@ import * as api from '../core/api.js';
 import * as auth from '../core/auth.js';
 import { inviteToken, ROLES } from '../lib/access.js';
 import { disablePush } from '../ui/notify.js';
-import { NAME } from '../lib/name.js';
 import { countdown, busy, field, note, errorBox, spinner, errMsg } from '../ui/kit.js';
 
 /** What the user should read for a failed ceremony, by status. */
@@ -29,15 +28,16 @@ export function mount(root, _params, ctx) {
 
   const body = h('div', { class: 'lg-body' });
   fill(root, h('div', { class: 'lg' },
+    h('div', { class: 'lg-sky', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
     h('div', { class: 'lg-card' },
       h('div', { class: 'lg-brand' },
-        h('img', { class: 'lg-mark', src: new URL('../../icons/icon-192.png', import.meta.url).href, alt: '', width: 72, height: 72 }),
-        h('h1', { class: 'lg-name', tabindex: '-1' }, NAME),
-        h('p', { class: 'lg-tag' }, 'Your coding agents and the machines they run on, in one console. Yes, we can.')),
+        h('img', { class: 'lg-mark', src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 56, height: 56 }),
+        h('h1', { class: 'lg-name', tabindex: '-1' }, 'Galactus'),
+        h('p', { class: 'lg-tag' }, 'Your fleet of coding agents and the machines they run on, in one console.')),
       body),
     h('p', { class: 'lg-foot' }, icon('shield'), 'Passkeys only. There is no password to steal.')));
 
-  const unsupported = () => note('This browser cannot use passkeys. Open this page over HTTPS in a current Safari, Chrome, Edge or Firefox.', { tone: 'danger', icon: 'alert' });
+  const unsupported = () => note('This browser cannot use passkeys. Open Galactus over HTTPS in a current Safari, Chrome, Edge or Firefox.', { tone: 'danger', icon: 'alert' });
   const enter = (user) => window.dispatchEvent(new CustomEvent('galactus:login', { detail: { user: user || null } }));
   // Logged in now: as whom, the server says.
   const done = async () => enter((await api.auth.state()).user);

@@ -217,7 +217,7 @@ function notifications(s) {
     const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
     if (perm !== 'granted') { await check(); throw new Error('Notifications are not allowed for this site, so nothing can be shown.'); }
     const reg = await within(navigator.serviceWorker.ready, 5000, 'The service worker is not running. Reload the page and try again.');
-    await reg.showNotification('Barack Obama: test', {
+    await reg.showNotification('Galactus test', {
       body: 'This is how a notification looks on this device.',
       icon: new URL('../../icons/icon-192.png', import.meta.url).pathname,
       badge: new URL('../../icons/badge-96.png', import.meta.url).pathname,
@@ -271,7 +271,7 @@ function appearance(s) {
     { value: 'full', label: 'Full' },
     { value: 'subtle', label: 'Subtle' },
     { value: 'off', label: 'Off' },
-  ], presence.level(), (v) => prefs.presence.set(v), { label: 'Barack Obama in photographs' });
+  ], presence.level(), (v) => prefs.presence.set(v), { label: 'Presence' });
   s.on(prefs.theme, (v) => theme.set(v));
   s.on(prefs.density, (v) => density.set(v));
   s.on(prefs.presence, () => presenceControl.set(presence.level()));
@@ -295,7 +295,7 @@ function appearance(s) {
   sec.append(group(
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Theme'), h('div', { class: 'setting-hint' }, 'System follows the device between light and dark.')), theme),
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Density'), h('div', { class: 'setting-hint' }, 'Compact fits more on a desktop screen; its controls are small for fingers.')), density),
-    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Barack Obama'), h('div', { class: 'setting-hint' }, 'The large photographs at the top and the end of a page and at the login. Subtle: paler. Off: none of them; the small ones stay. Kept in this browser.')), presenceControl),
+    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Presence'), h('div', { class: 'setting-hint' }, 'What sits behind the interface. Full: it watches, blinks and follows. Subtle: dimmer and still. Off: a plain backdrop. Kept in this browser.')), presenceControl),
     setting('Terminal text size', 'Auto picks a size for the screen. The − and + in a terminal change this too.',
       h('div', { class: 'st-step', role: 'group', aria: { label: 'Terminal text size' } }, less, value, more))));
   return sec;

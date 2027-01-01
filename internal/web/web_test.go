@@ -104,7 +104,7 @@ func TestStaticContentTypesAndCaching(t *testing.T) {
 		v + "/icons/sprite.svg":                           "image/svg+xml",
 		v + "/vendor/fonts/inter-latin-wght-normal.woff2": "font/woff2",
 		v + "/css/kit.css":                                "text/css; charset=utf-8",
-		v + "/photos/koala.webp":                          "image/webp",
+		v + "/icons/icon.svg":                             "image/svg+xml",
 		v + "/icons/icon-192.png":                         "image/png",
 		v + "/vendor/xterm/xterm.mjs":                     "text/javascript; charset=utf-8",
 		v + "/vendor/xterm/addon-fit.mjs":                 "text/javascript; charset=utf-8",

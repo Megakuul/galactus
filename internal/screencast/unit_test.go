@@ -409,7 +409,7 @@ func TestHandlerWithoutScreen(t *testing.T) {
 		return w
 	}
 	for path, typ := range map[string]string{
-		"/": "text/html", "/viewer.js": "text/javascript", "/viewer.css": "text/css", "/favicon.png": "image/png", "/status": "application/json",
+		"/": "text/html", "/viewer.js": "text/javascript", "/viewer.css": "text/css", "/favicon.svg": "image/svg+xml", "/status": "application/json",
 	} {
 		w := get(path, "localhost:4000")
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), typ) {

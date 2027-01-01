@@ -10,7 +10,7 @@ import * as api from '../core/api.js';
 import { can, level, mayManage, mayUse, shares } from '../core/me.js';
 import { ownerTag, shareSetting } from '../ui/share.js';
 import {
-  busy, button, confirm, copyField, countdown, empty, errMsg, errorBox, field, gate, iconButton, label, major, meter, note, pill,
+  busy, button, confirm, copyField, countdown, empty, errMsg, errorBox, field, gate, iconButton, label, meter, note, pill,
   pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle, vendorMark,
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
@@ -284,7 +284,7 @@ function fleetList(s, spark, getSelected) {
   const ownCard = can('instance.manage') ? serverCard(s, spark) : null;
   const scroller = h('div', { class: 'fleet-scroll' },
     h('header', { class: 'page-head fleet-head' },
-      h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, major('Fleet')), sub),
+      h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, 'Fleet'), sub),
       can('nodes.enrol') ? button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() }) : null),
     ownCard, totals, can('instance.manage') ? installList(s) : null, host);
   pullToRefresh(scroller, () => data.refresh('nodes', 'installs', ...(ownCard ? ['server'] : [])));
@@ -292,7 +292,7 @@ function fleetList(s, spark, getSelected) {
   const online = h('div', { class: 'node-list' });
   const offlineLabel = h('div', { class: 'label fleet-group' }, 'Offline');
   const offline = h('div', { class: 'node-list' });
-  const none = !can('nodes.enrol') ? empty('fleet', 'No machine is shared with you', 'Machines appear here as soon as their owner or an administrator shares them with you.') : empty('fleet', 'No machine yet. Yes, you can.', 'A node is any machine that lends cores, memory or a GPU to your agents. Add one and its capabilities show up here.',
+  const none = !can('nodes.enrol') ? empty('fleet', 'No machine is shared with you', 'Machines appear here as soon as their owner or an administrator shares them with you.') : empty('fleet', 'No machine answers yet', 'A node is any machine that lends cores, memory or a GPU to your agents. Add one and its capabilities show up here.',
     button('Add a node', { icon: 'plus', onclick: () => openEnrol() }));
 
   const render = () => {
@@ -354,7 +354,7 @@ function overview(s) {
   capSec.append(h('div', { class: 'card fleet-capacity' }, coreUse, memUse));
 
   const el = h('div', { class: 'page' }, h('div', { class: 'page-inner fleet-overview' },
-    h('header', { class: 'page-head' }, h('div', { class: 'grow' }, h('h2', { class: 'page-title' }, major('Overview')),
+    h('header', { class: 'page-head' }, h('div', { class: 'grow' }, h('h2', { class: 'page-title' }, 'Overview'),
       h('div', { class: 'page-sub' }, 'Choose a node to set its limits, follow its load and see its jobs.'))),
     h('div', { class: 'stats' }, cpu.el, mem.el, gpu.el, lent.el),
     capSec, gpuSec, canSec, careSec));
@@ -466,7 +466,7 @@ function detailHead(n) {
   const pills = h('div', { class: 'node-pills' });
   const meta = h('dl', { class: 'node-meta' });
   const el = h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
-    h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
+    h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
     h('div', { class: 'node-title' }, glyph, title, rename, pills),
     meta));
   let sig = '';
@@ -919,7 +919,7 @@ function jobsSection(s, n, fold) {
   const count = h('span', { class: 'count', hidden: true });
   const setCount = (text) => { count.hidden = !text; count.textContent = text || ''; };
   const details = h('details', { class: 'node-jobs', open: fold.open },
-    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, major('Jobs', { face: true })), count));
+    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, 'Jobs'), count));
   details.addEventListener('toggle', () => { fold.open = details.open; });
   const host = h('div');
   const list = h('div', { class: 'list boxed' });
@@ -1124,8 +1124,8 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     if (access) access.append(h('div', { class: 'card' }, share));
     fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n, jobsFold), access, capabilities(n), manage ? removeSection(n, ctx) : null);
     let { name } = n;
-    ctx.setTitle(name, { named: true });
-    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name, { named: true }); } head.update(node); load.update(node); limits?.update(node); isolation?.update(node); screen?.update(node); }, focus: head.focusTitle };
+    ctx.setTitle(name);
+    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); isolation?.update(node); screen?.update(node); }, focus: head.focusTitle };
   };
   s.watch([data.nodes, shares], () => {
     const n = findNode(idOrName);
@@ -1135,7 +1135,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
       if (built) built.scope.dispose();
       built = null;
       ctx.setTitle('Fleet');
-      fill(host, h('a', { class: 'back missing-back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
+      fill(host, h('a', { class: 'back missing-back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
         empty('fleet', 'This node is not in the fleet', 'It may have been removed, or the link is from another installation.', h('a', { class: 'btn', href: '/nodes' }, 'Back to the fleet')));
       return;
     }

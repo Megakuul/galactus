@@ -10,7 +10,7 @@ import * as api from '../../core/api.js';
 import { answerView, questionBubble } from '../../ui/answer.js';
 import { askUntilAnswered } from '../../lib/chat.js';
 import * as ambience from '../../ui/ambience.js';
-import { iconButton, autoGrow, major } from '../../ui/kit.js';
+import { iconButton, autoGrow } from '../../ui/kit.js';
 import { attachments, dropZone, sentFiles, settleFiles } from '../../ui/attach.js';
 
 /**
@@ -43,7 +43,8 @@ export function createAside(sessionID, { copies = () => true, onClose } = {}) {
   const closeBtn = iconButton('x', 'Close and discard', { small: true, onclick: () => close() });
   const el = h('section', { class: 'aside-win', hidden: true, aria: { label: 'Side questions' } },
     h('header', { class: 'aside-head' },
-      h('div', { class: 'grow' }, h('div', { class: 'aside-title' }, major('Side questions', { face: true })), h('div', { class: 'xs faint' }, 'Not part of the session')),
+      h('span', { class: 'aside-ic' }, icon('message')),
+      h('div', { class: 'grow' }, h('div', { class: 'aside-title' }, 'Side questions'), h('div', { class: 'xs faint' }, 'Not part of the session')),
       freshBtn, closeBtn),
     thread,
     files.el,

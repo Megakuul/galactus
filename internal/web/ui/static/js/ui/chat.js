@@ -13,7 +13,6 @@ import { agentLabel, shortCommit } from '../lib/format.js';
 import { iconButton, autoGrow, confirm, select, timeEl, errorBox, skeleton, toastError } from './kit.js';
 import * as ambience from './ambience.js';
 import { attachments, attachedFiles, dropZone, sentFiles, settleFiles } from './attach.js';
-import { face } from './photos.js';
 import { answerView, answerDone, questionBubble } from './answer.js';
 
 const STARTERS = ['What is going on right now?', 'What is waiting for me?', 'What was finished last?', 'What is still missing?'];
@@ -54,7 +53,7 @@ function build() {
   const clearBtn = iconButton('trash', 'Forget this chat', { small: true, onclick: () => clear() });
   const pickSlot = h('div', { class: 'grow chat-pick' });
   const el = h('section', { class: 'aside-win chat-win', hidden: true, aria: { label: 'Project chat' } },
-    h('header', { class: 'aside-head' }, face('pint', 'aside-face'), pickSlot, clearBtn, iconButton('x', 'Close (the chat is kept)', { small: true, onclick: () => hide() })),
+    h('header', { class: 'aside-head' }, h('span', { class: 'aside-ic' }, icon('question')), pickSlot, clearBtn, iconButton('x', 'Close (the chat is kept)', { small: true, onclick: () => hide() })),
     thread,
     files.el,
     h('div', { class: 'aside-box' }, files.button, files.input, input, stopBtn, sendBtn));
