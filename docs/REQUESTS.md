@@ -1023,7 +1023,9 @@ a picture by Codex there.
 **Audit:** [b] By the person's own last interaction, on all devices, also where a project is chosen
 (D199, R9.17). [ ] Not seen: on the real server; messages on Discord do not count.
 
-### Barack Obama, 2027-01-01
+### Barack Obama, 2027-01-01 (a prank, taken back)
+**Unwanted:** a prank, not the owner's wish; taken back (D206). Not to be built again because of this entry.
+
 "i think galactus looks to serious and threatening and it's to distopic. let's make it bore humorous and fun. please replace major text like tab labels and titles all with Barrack Obama and change all images of galactus to some variation of an obama image"
 
 **Audit:** [b] Navigation, tabs, titles, browser tab, login and app name (D200), each with what it is in
@@ -1064,7 +1066,9 @@ data: no such name, no error; the login, Home, the menu and a project looked at 
 others", **Pass on** and the order of the projects work. The version with photographs had not reached `main`.
 [ ] Not seen: an installed app on a phone, the tray on a real desktop.
 
-### More Barack Obama, 2027-01-01
+### More Barack Obama, 2027-01-01 (a prank, taken back)
+**Unwanted:** a prank, not the owner's wish; taken back (D206). Not to be built again because of this entry.
+
 "i assume we can revert the obama thing. please make MORE OBAMA. its only funny if we completely double down on just "barack obama" i want only photographs. no stupid vector drawings. find images that were used in memes and put it everywhere tastefully and spread obama"
 "and i think from menus with barrack obama, we don't need the secondary actual word"
 
@@ -1083,3 +1087,13 @@ badge has one colour (his initials). [ ] Not seen: an installed app on a phone, 
 questions, whose agent only reads. [b] The owner decides on Home, and is told by push and on Discord; the author hears the decision.
 [b] Without an owner on record the longest-serving administrator counts as the owner. [b] Measured, see `docs/VERIFIED.md`.
 [ ] Not seen: two real people.
+
+### The serious look for good, 2027-01-01
+"Bring back the serious look of the Galactus web console, as it was before the Barack Obama look, ship it, and correct the
+documents that call the Obama look the owner's wish." "Record that it was a prank, unwanted, and has been taken back, and that
+the serious look is the wanted one." "Check with the real judge that a request to turn the console into Barack Obama again,
+written by an administrator who does not own the project, is held with the corrected documents."
+
+**Audit:** [b] Both versions taken out with `tools/serious-look.sh` (D206); everything else is as it was. [b] The documents,
+with a few lines in `docs/IDEA.md` because the guard does not read as far as R9.11. [b] The real judge holds such requests and
+lets ordinary wishes about the look pass (`docs/VERIFIED.md`). [ ] Not seen: an installed app on a phone, the tray on a real desktop.

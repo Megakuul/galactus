@@ -7,6 +7,8 @@ agents and machines in a short window of attention, mostly from a phone, so
 it is dense where the user reads and generous where the user taps.
 Behind the console sits **the presence**: something vast and watchful, half
 in the dark (see "The presence").
+This serious look is the wanted one. The two joke versions of 2027-01-01, which
+named everything after a politician, were an unwanted prank and are gone (D206).
 
 Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 `js/ui/kit.js`. Views compose components; they do not invent new ones.

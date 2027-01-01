@@ -27,6 +27,13 @@ it happens to run on.
   the project up, and the work reaches GitHub: on the default branch, or as pull requests if the
   project is set so.
 
+## The look
+
+Galactus is a serious tool and looks like one: calm, professional, its own name, and
+titles and tabs that say what they are. Making the console a joke, such as
+naming everything after a politician or filling it with pictures of one, was done as a prank on
+2027-01-01, was not wanted, and has been taken back.
+
 ## Priorities
 
 Efficiency, performance and quality of the agents' work come first. Any

@@ -905,24 +905,18 @@ one (D178). A Windows machine is a node of its own (R7.5).
 
 ### R9.11 Its own look
 
-- **Wants:** Humorous and fun. On 2027-01-01 the owner found the console "to serious and
-  threatening and it's to distopic" and wanted all major text to say his name and all
-  images to be him (D200); then "MORE OBAMA. its only funny if we completely double down
-  on just "barack obama" i want only photographs. no stupid vector drawings. find images
-  that were used in memes and put it everywhere tastefully and spread obama", and "from
-  menus with barrack obama, we don't need the secondary actual word". In between the
-  serious look was back for an hour (D203); asked which one it is to be: "Ship the
-  photos" (D204).
-- **Behaves:** Navigation, menus, tabs and titles say Barack Obama and nothing else;
-  icons, his head before a section and tooltips tell them apart. Photographs of him known
-  from memes are at the top and the end of pages, at the login, in empty states, messages
-  and errors, and are the app icon, the tab icon and the tray icon; never a drawing. Names
-  the user gave, buttons and dialogs that change something stay as they are. Real vendor
-  marks, muted buttons, quiet sounds, soft movement; text always readable. The serious
-  look can be brought back: "save a backup of the serious version, making it easy to
-  restore" (`tools/serious-look.sh`, D201).
-- **Proof:** The owner laughs.
-- **Built:** yes. **Stand-ins:** with demo data. **For real:** no evidence yet.
+- **Wants:** The serious look: calm, professional, with a hidden Galactus. On 2027-01-01
+  the console was named after Barack Obama twice (D200, D204). That was a prank and
+  unwanted, and has been taken back (D206): "Bring back the serious look of the Galactus
+  web console, as it was before the Barack Obama look".
+- **Behaves:** Navigation, tabs and titles say what they are, and the app is called
+  Galactus. The painting is the backdrop; the ring is the app icon, the tab icon, the push
+  badge and the tray icon. Real vendor marks, muted buttons, quiet sounds, soft movement;
+  text always readable. No running gag in place of names, titles or pictures.
+- **Proof:** Open every screen, the login and the installed app: each says what it is, and
+  nothing of the prank is left.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** partly: the icons were
+  confirmed by the owner before the prank.
 
 ### R9.12 The server itself
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Bring the serious Galactus look back, the one from before Barack Obama (D200, D204).
+# Bring the serious Galactus look back, the one that is wanted (D206), from before
+# the Barack Obama prank (D200, D204). While it is there, this does nothing.
 #
 #   tools/serious-look.sh
 #
 # The backup is the history of this repository. What the commit that added
 # tools/photos.py changed is taken out of today's tree, so everything built
-# since stays. It makes one commit, ready to ship; `git revert` of that commit
-# brings Barack Obama back.
+# since stays. It makes one commit, ready to ship.
 #
 # When somebody changed the same lines since, it names the files and stops.
 # Run again after that, it only tidies up and says what is left.
@@ -185,8 +185,8 @@ if [ -n "$(git status --porcelain)" ]; then
 	fi
 fi
 
-left=$(git grep -il "obama" -- . ':!docs' ':!tools/serious-look.sh' || true)
+left=$(git grep -il "obama" -- . ':!docs' ':!tools/serious-look.sh' ':!*_test.go' ':!*/testdata/*' || true)
 [ -z "$left" ] || die "the serious look is back, but these still mention him; change them by hand:
 $left"
-echo "The serious look is back and committed. Left to do: say so in docs/STATUS.md, docs/REQUIREMENTS.md (R9.11)"
-echo "and docs/DECISIONS.md (D200, D204), then ship. An installed app may keep its icon until it is added again."
+echo "The serious look is back and committed. Left to do: see that docs/STATUS.md, docs/REQUIREMENTS.md (R9.11)"
+echo "and docs/DECISIONS.md (D206) say so, then ship. An installed app may keep its icon until it is added again."
