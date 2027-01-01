@@ -439,11 +439,11 @@ func TestClusterDeploy(t *testing.T) {
 	}
 
 	// Back to the first, and not further.
-	r, err := w.svc.Rollback(context.Background(), "proj1", "main", "")
+	r, err := w.svc.Rollback(core.WithActor(context.Background(), "u1"), "proj1", "main", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r = w.wait(r.ID); r.State != core.DeployRolledBack {
+	if r = w.wait(r.ID); r.State != core.DeployRolledBack || r.StartedBy != "u1" {
 		t.Fatalf("%+v\n%s", r, w.log(r.ID))
 	}
 	if v, _ := w.at("web"); v.StorePath != web.StorePath {

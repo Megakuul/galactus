@@ -390,7 +390,7 @@ export function createTimelineView(model) {
   s.on(model.streamed, () => { paintStream(); if (pinned) toBottom(); });
   s.on(model.hasEarlier, paintTop);
   s.on(model.loadingEarlier, paintTop);
-  for (const sig of [model.jobs, model.questions, model.previews, model.deployments, model.artifacts, model.pr]) s.on(sig, refreshDeps);
+  for (const sig of [model.jobs, model.questions, model.answersRead, model.previews, model.deployments, model.artifacts, model.pr]) s.on(sig, refreshDeps);
   s.add(() => {
     io.disconnect();
     ro.disconnect();

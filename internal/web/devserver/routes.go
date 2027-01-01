@@ -331,9 +331,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	// --- inbox
 	api("GET /questions", func(r *http.Request) (any, error) {
 		pid := r.URL.Query().Get("project")
+		sid := r.URL.Query().Get("session")
 		out := []*core.Question{}
 		for _, q := range sorted(s.questions, func(a, b *core.Question) bool { return a.AskedAt.After(b.AskedAt) }) {
-			if s.open(q) && (pid == "" || q.ProjectID == pid) {
+			if (sid != "" && q.SessionID == sid || sid == "" && s.open(q)) && (pid == "" || q.ProjectID == pid) {
 				out = append(out, q)
 			}
 		}

@@ -128,6 +128,9 @@ type Deployment struct {
 	Rollback bool `json:"rollback"`
 	// Automatic: started by an update of the project's default branch.
 	Automatic bool `json:"automatic,omitempty"`
+	// StartedBy is the user who started it by hand, "" for a session, an
+	// update, Discord, and for those from before this was kept.
+	StartedBy string `json:"started_by,omitempty"`
 	// URL is the project's address in the cluster when this began.
 	URL       string    `json:"url,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -136,9 +139,10 @@ type Deployment struct {
 
 // ShippedBy is the session a deployment comes from, also when an update of the
 // default branch started it: whose work that was is in the deliveries. "" when
-// nobody knows.
+// nobody knows, and when a user started it: then it is theirs, whoever wrote
+// the commit.
 func ShippedBy(d Deployment, deliveries []Delivered) string {
-	if d.SessionID == "" && d.Commit != "" {
+	if d.SessionID == "" && d.Automatic {
 		for _, x := range deliveries {
 			if x.Commit == d.Commit {
 				return x.SessionID

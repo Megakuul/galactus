@@ -54,6 +54,20 @@ func TestPushOnlyToWhomItConcerns(t *testing.T) {
 	mine.next("my account")
 	hers.none("my account")
 
+	// Anna's session wrote the commit. An update that fails is hers; what I
+	// start by hand is mine.
+	e.srv.deps.Deliveries = func(context.Context, string, int) ([]core.Delivered, error) {
+		return []core.Delivered{{Commit: "c1", SessionID: "s1"}}, nil
+	}
+	failed := core.Deployment{ID: "d1", ProjectID: "p1", ClusterID: "c", Commit: "c1", State: core.DeployFailed, Automatic: true}
+	e.bus.Publish(core.TopicDeployment, failed)
+	hers.next("her update")
+	mine.none("her update")
+	failed.ID, failed.Automatic, failed.StartedBy = "d2", false, me
+	e.bus.Publish(core.TopicDeployment, failed)
+	mine.next("my deployment")
+	hers.none("my deployment")
+
 	var people []struct{ ID string }
 	if err := json.Unmarshal([]byte(readBody(t, e.do("GET", "/api/v1/questions/q1/people", ""))), &people); err != nil || len(people) != 2 {
 		t.Errorf("who could answer: %v, %v", people, err)

@@ -25,6 +25,12 @@ export function ownerFor(owner, users) {
   return u && !u.disabled && !u.blocked ? owner : EVERYONE;
 }
 
+/** "Anna answered". Without a name nobody is claimed to have: it came from Discord, or from before names were kept. */
+export function answerLabel(who, me, users) {
+  if (!me || who === me.id) return 'You answered';
+  return who ? `${users.find((u) => u.id === who)?.name || 'Somebody else'} answered` : 'Answer';
+}
+
 /** "2 for Anna, 1 for Ben": what waits for others, whoever has most first. */
 export function othersText(needs, users) {
   const n = new Map();

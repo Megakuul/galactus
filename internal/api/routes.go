@@ -1398,8 +1398,20 @@ func (s *Server) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 
 // -------------------------------------------------------------------- inbox
 
+// listQuestions lists the open ones, or all a session asked, answered ones too.
 func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
-	v, err := s.deps.Inbox.Open(r.Context(), r.URL.Query().Get("project"))
+	list := func() ([]core.Question, error) { return s.deps.Inbox.Open(r.Context(), r.URL.Query().Get("project")) }
+	if id := r.URL.Query().Get("session"); id != "" {
+		list = func() ([]core.Question, error) {
+			sess, err := s.deps.Sessions.Get(r.Context(), id)
+			if err != nil {
+				return nil, err
+			}
+			all, err := s.deps.Inbox.Asked(r.Context(), sess.ProjectID)
+			return keep(all, func(q core.Question) bool { return q.SessionID == id }), err
+		}
+	}
+	v, err := list()
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

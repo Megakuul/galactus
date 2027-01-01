@@ -560,6 +560,8 @@ export const disk = {
 
 export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
+  /** All a session asked, answered ones too. */
+  ofSession: (session, o) => list('/questions' + qs({ session }), o),
   answer: (id, answer) => create(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
   /** Hands it to another user ('*' for everyone who may answer) -> Question. */
   pass: (id, to, note = '') => create(`/questions/${e(id)}/pass`, { to, note }),

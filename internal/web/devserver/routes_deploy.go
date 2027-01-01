@@ -474,7 +474,7 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 			return nil, conflict("there is no earlier version in the cluster %s to go back to", c.Name)
 		}
 		d := &core.Deployment{ID: core.NewID(), ProjectID: in.ProjectID, ClusterID: c.ID, Commit: commit, Rollback: true,
-			State: core.DeployPending, StartedAt: time.Now().UTC()}
+			State: core.DeployPending, StartedBy: s.userL(r).ID, StartedAt: time.Now().UTC()}
 		s.deployments[d.ID] = d
 		s.logs["dep:"+d.ID] = &logBuf{}
 		s.publish(core.TopicDeployment, d)

@@ -33,6 +33,8 @@ export function createModel(id) {
     loadingEarlier: signal(false),
     jobs: signal([]),
     questions: signal([]),
+    /** bumped when the answers given before this page was open are known */
+    answersRead: signal(0),
     previews: signal([]),
     deployments: signal([]),
     artifacts: signal([]),
@@ -106,6 +108,7 @@ export function createModel(id) {
     settle(api.sessions.artifacts(id), (v) => m.artifacts.set(v));
     settle(api.sessions.checkout(id), (v) => m.checkout.set(v));
     data.need('questions').then(() => m.questions.set(data.questions.value.filter(mine))).catch(() => {});
+    settle(api.questions.ofSession(id), (v) => { data.rememberAnswers(v); m.answersRead.update((n) => n + 1); });
     data.need('accounts', 'clusters').catch(() => {});
     if (sess) {
       if (can('instance.manage')) settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));

@@ -13,6 +13,9 @@ type people struct{}
 
 func (people) Concerns(context.Context, string, string) string { return "anna" }
 func (people) OwnerOf(context.Context, string, string) string  { return "anna" }
+func (people) ConcernsDeployment(context.Context, core.Deployment, []core.Delivered) string {
+	return "anna"
+}
 func (people) Addressee(_ context.Context, id string) (string, bool) {
 	return map[string]string{"anna": "Anna", "linus": "Linus"}[id], id != "anna"
 }

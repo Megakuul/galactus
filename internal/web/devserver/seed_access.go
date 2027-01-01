@@ -82,6 +82,9 @@ func (s *server) seedAccess(now time.Time) {
 		q.For = other
 		s.sess[q.SessionID].For = other
 	}
+	if q := s.questions["q-orbit-db"]; q != nil {
+		q.AnsweredBy = other
+	}
 	if q := s.questions["q-rp-id"]; q != nil {
 		q.PassedBy, q.PassNote = other, "You set up the domain, I only know the login."
 	}

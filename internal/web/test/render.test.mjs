@@ -141,10 +141,13 @@ test('overview: needs and digest', () => {
   assert.deepEqual(keys({ followUps: null }), ['q:q1', 'm:m1', 't:disk/main', 'a:c', 'd:d1', 't:backup/state', 's:s3']);
   // The agent that shipped what failed is at work on it, unless a secret is missing.
   const by = (state, error) => ({ ...stands(), questions: [], sessions: [{ id: 's9', state }], deliveries: [{ commit: 'c', session_id: 's9' }],
-    deployments: [{ ...d.deployments[0], commit: 'c', error }] });
+    deployments: [{ ...d.deployments[0], commit: 'c', automatic: true, error }] });
   assert.ok(!keys(by('running')).includes('d:d1'));
   assert.ok(keys(by('idle')).includes('d:d1'));
   assert.ok(keys(by('running', 'web needs KEY, which has no value in the cluster main yet.')).includes('d:d1'));
+  // Who started it by hand is told, not whoever wrote the commit; whom an update brought it from otherwise.
+  const whose = (more) => needsOf({ ...by('idle'), sessions: [{ id: 's9', state: 'idle', for: 'anna' }], deployments: [{ ...d.deployments[0], commit: 'c', ...more }] }, { now }).find((n) => n.key === 'd:d1').for;
+  assert.deepEqual([whose({ automatic: true }), whose({ started_by: 'linus' }), whose({})], ['anna', 'linus', '']);
   assert.ok(!needsOf(d, { now, seen: { 'd:d1': t(39) } }).some((n) => n.kind === 'deploy-failed'), 'put aside');
   assert.ok(!needsOf(d, { now: now + 8 * 86400000 }).some((n) => n.kind === 'deploy-failed'), 'long ago');
   assert.equal(o.limits.length, 1);

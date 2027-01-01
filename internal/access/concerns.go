@@ -52,6 +52,19 @@ func (s *Service) Concerns(ctx context.Context, sessionID, projectID string) str
 	return Everyone
 }
 
+// ConcernsDeployment returns whom a deployment concerns: who started it by
+// hand, else whoever the session concerns whose work it is, among deliveries
+// when an update started it.
+func (s *Service) ConcernsDeployment(ctx context.Context, d core.Deployment, deliveries []core.Delivered) string {
+	if id := core.ShippedBy(d, deliveries); id != "" {
+		return s.Concerns(ctx, id, d.ProjectID)
+	}
+	if d.StartedBy != "" && s.MayAnswer(ctx, d.StartedBy, d.ProjectID) {
+		return d.StartedBy
+	}
+	return Everyone
+}
+
 // OwnerOf returns who owns a thing, Everyone when that is nobody who can log
 // in now.
 func (s *Service) OwnerOf(ctx context.Context, kind, id string) string {

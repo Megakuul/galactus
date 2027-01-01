@@ -116,7 +116,7 @@ export function depSignature(item, model) {
     if (v.sub === 'run') {
       const want = JSON.stringify(v.argv);
       sig = model.jobs.value.filter((j) => JSON.stringify(j.argv) === want || (text && text.includes(j.id))).map((j) => `${j.id}:${j.state}:${j.exit ? j.exit.exit_code : ''}`).join(',');
-    } else if (v.sub === 'ask') sig = model.questions.value.map((q) => `${q.id}:${passSig(q)}`).join(',');
+    } else if (v.sub === 'ask') sig = model.questions.value.map((q) => `${q.id}:${passSig(q)}`).join(',') + model.answersRead.value;
     else if (v.sub === 'preview') sig = model.previews.value.map((p) => p.id).join(',');
     else if (v.sub === 'deploy') sig = model.deployments.value.map((d) => `${d.id}:${d.state}`).join(',');
     else if (v.sub === 'pr') sig = model.pr.value ? model.pr.value.pr.url : '';

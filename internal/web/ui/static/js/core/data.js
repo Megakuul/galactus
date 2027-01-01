@@ -17,7 +17,7 @@ import { byRole } from '../lib/access.js';
 import { needsOf } from '../lib/overview.js';
 import { lastUsed, projectOf, recentFirst } from '../lib/recent.js';
 import { clusterPath, failedOver, restoreView, restoresEnded, lostServers, lostText, serverMatter } from '../lib/cluster.js';
-import { isFor, nameFor, ownerFor, waitsFor } from '../lib/concerns.js';
+import { isFor, nameFor, ownerFor, waitsFor, answerLabel } from '../lib/concerns.js';
 import { me, can, isAdmin, mayUse, mayManage, shares, seesAll, shareInfo, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
@@ -143,7 +143,7 @@ const accountFor = (id) => ownerFor(shareInfo('account', id)?.owner, users.value
  */
 const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, looked) => (
   needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
-    followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked, ownerOf: accountFor })
+    followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked, ownerOf: accountFor, starterOf: (id) => ownerFor(id, users.value) })
     .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
 const ofMine = (n) => isFor(n.for, me.value);
 export const needs = computed([allNeeds], (all) => all.filter(ofMine));
@@ -242,13 +242,22 @@ for (const [kind, c] of [['project', projects], ['account', accounts], ['node', 
 
 // ----------------------------------------------------- answering questions
 
-/** question id -> {question, text, confirmed}: the answers given while the app is open. */
+/** question id -> {question, text, confirmed}: the answers given while the app is open, and those of the sessions looked at. */
 const answers = new Map();
 
 const isOpen = (q) => !q.answered && !answers.has(q.id);
 
-/** The answer to a question that is no longer open, as far as it was seen: {question, text}. */
-export const answerTo = (match) => [...answers.values()].reverse().find((a) => match(a.question)) || null;
+/** The answer to a question that is no longer open, as far as it is known: {question, text}; of several, the one asked closest to `near`. */
+export function answerTo(match, near = Date.now()) {
+  const off = (a) => Math.abs(new Date(a.question.asked_at || 0).getTime() - near);
+  return [...answers.values()].reverse().filter((a) => match(a.question)).sort((a, b) => off(a) - off(b))[0] || null;
+}
+/** Takes in questions that were answered before the page was open. */
+export function rememberAnswers(list) {
+  for (const q of list) if (q.answered && !answers.get(q.id)?.confirmed) answers.set(q.id, { question: q, text: q.answer, confirmed: true });
+}
+/** The heading of an answer: who gave it, as far as that is known. */
+export const answeredBy = (q) => answerLabel(q.answered_by, me.value, users.value);
 
 /**
  * Answers a question. It counts as answered at once, everywhere in the app;
@@ -257,7 +266,7 @@ export const answerTo = (match) => [...answers.values()].reverse().find((a) => m
  */
 export async function answerQuestion(q, text) {
   if (answers.has(q.id)) return;
-  const given = { question: q, text, confirmed: false };
+  const given = { question: { ...q, answered_by: me.value?.id || '' }, text, confirmed: false };
   answers.set(q.id, given);
   questions.remove(q.id);
   try {

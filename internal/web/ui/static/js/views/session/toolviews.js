@@ -550,8 +550,8 @@ function askCard(first, env) {
       || (!item.done && !item.stale ? list.find((q) => new Date(q.asked_at).getTime() >= new Date(item.time).getTime() - 3000) : null);
     if (open) { asked = open; return { open }; }
     const session = env.model.session.value;
-    const given = data.answerTo((q) => (asked ? q.id === asked.id : !!session && q.session_id === session.id && norm(q.text) === norm(v.question)));
-    if (given) return { answered: true, text: given.text, by: data.forName(given.question.answered_by) };
+    const given = data.answerTo((q) => (asked ? q.id === asked.id : !!session && q.session_id === session.id && norm(q.text) === norm(v.question)), new Date(item.time).getTime() || undefined);
+    if (given) return { answered: true, text: given.text, by: data.answeredBy(given.question) };
     if (!item.done || item.isError) return {};
     // Its open questions are gone with a closed session, so this may be one.
     if (v.noWait && session && session.state === 'closed') return { filed: true };
@@ -564,7 +564,7 @@ function askCard(first, env) {
     const v = item.view;
     const theirs = open ? data.forName(open.for) : '';
     const el = cardShell(item, {
-      ic: 'question', eyebrow: theirs ? `Question for ${theirs}` : 'Question for you', title: '', tone: theirs ? 'muted' : open ? 'attention' : answered ? 'ok' : 'muted',
+      ic: 'question', eyebrow: theirs ? `Question for ${theirs}` : open ? 'Question for you' : 'Question', title: '', tone: theirs ? 'muted' : open ? 'attention' : answered ? 'ok' : 'muted',
       pillEl: theirs ? pill(`Waits for ${theirs}`, 'muted') : open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : filed ? pill('Asked', 'muted') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
     });
     el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
@@ -573,7 +573,7 @@ function askCard(first, env) {
       if (mayUse('project', open.project_id)) el.append(answerBox(open), row);
       else el.append(...[questionDetails(open), pictureChoice(open, null), row].filter(Boolean));
     } else if (text) {
-      el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, by ? `${by} answered` : 'You answered'), h('div', null, text)));
+      el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, by || 'Answer'), h('div', null, text)));
     } else if (answered) {
       if (v.noWait) el.append(h('p', { class: 'faint small' }, 'Filed without waiting; the answer arrives later.'));
     } else if (v.options.length) {

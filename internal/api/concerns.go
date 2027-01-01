@@ -9,7 +9,7 @@ import (
 
 // concerns returns the user a message of the bus is for, core.Everyone when it
 // is for all who may see it. A question says it itself; a session concerns who
-// asked for its work, a failed deployment who shipped it, and a lost login the
+// asked for its work, a failed deployment who started or shipped it, and a lost login the
 // owner of the account, who alone has the password.
 func (s *Server) concerns(ctx context.Context, payload any) string {
 	switch v := deref(payload).(type) {
@@ -20,24 +20,23 @@ func (s *Server) concerns(ctx context.Context, payload any) string {
 	case core.Session:
 		return s.access.Concerns(ctx, v.ID, v.ProjectID)
 	case core.Deployment:
-		if id := s.shippedBy(ctx, v); id != "" {
-			return s.access.Concerns(ctx, id, v.ProjectID)
-		}
+		return s.access.ConcernsDeployment(ctx, v, s.deliveries(ctx, v))
 	case core.Account:
 		return s.access.OwnerOf(ctx, core.KindAccount, v.ID)
 	}
 	return core.Everyone
 }
 
-func (s *Server) shippedBy(ctx context.Context, d core.Deployment) string {
-	if d.SessionID != "" || s.deps.Deliveries == nil {
-		return d.SessionID
+// deliveries are those a deployment that an update started may come from.
+func (s *Server) deliveries(ctx context.Context, d core.Deployment) []core.Delivered {
+	if !d.Automatic || s.deps.Deliveries == nil {
+		return nil
 	}
 	all, err := s.deps.Deliveries(ctx, d.ProjectID, 200)
 	if err != nil {
-		return ""
+		s.log.Warn("api: whose work was deployed", "deployment", d.ID, "err", err)
 	}
-	return core.ShippedBy(d, all)
+	return all
 }
 
 // withFor fills in Session.For on the way to a browser.

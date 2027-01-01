@@ -24,9 +24,10 @@ export const missesSecret = (dep) => / no value in the cluster /.test(dep.error 
  * @param {{seen?: Record<string,string>, now?: number}} opts
  *   each need has `for`, whom it concerns (lib/concerns.js), '' for nobody in particular;
  *   ownerOf: account ID -> whom its login concerns
+ *   starterOf: who started a deployment by hand -> whom it concerns
  *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
  */
-export function needsOf(d, { seen = {}, now = Date.now(), ownerOf = () => '' } = {}) {
+export function needsOf(d, { seen = {}, now = Date.now(), ownerOf = () => '', starterOf = (id) => id } = {}) {
   const byID = new Map((d.sessions || []).map((s) => [s.id, s]));
   const needs = [];
   for (const q of d.questions || []) {
@@ -59,9 +60,9 @@ export function needsOf(d, { seen = {}, now = Date.now(), ownerOf = () => '' } =
     const later = d.deployments.some((o) => o.project_id === dep.project_id && o.cluster_id === dep.cluster_id && ts(o.started_at) > ts(dep.started_at));
     if (later) continue;
     // The agent that shipped it is at work and sees to it. A secret only the user has.
-    const by = byID.get(dep.session_id || shippedBy.get(dep.commit));
+    const by = byID.get(dep.session_id || (dep.automatic ? shippedBy.get(dep.commit) : ''));
     if (by && by.state === 'running' && !missesSecret(dep)) continue;
-    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, for: by?.for || '', rank: 1 });
+    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, for: by?.for || (dep.started_by ? starterOf(dep.started_by) : ''), rank: 1 });
   }
   return needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
 }

@@ -184,7 +184,7 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 		return fail(err)
 	}
 	rec := &record{
-		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindDeploy), core.NewID()), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID, Automatic: req.Automatic,
+		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindDeploy), core.NewID()), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID, Automatic: req.Automatic, StartedBy: startedBy(ctx, req.SessionID, req.Automatic),
 			Commit: src.commit, State: core.DeployPending, URL: url, StartedAt: s.now()},
 		Kind: kindDeploy, SkipBackup: req.SkipBackup, Services: d.Services,
 	}
@@ -194,6 +194,14 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	}
 	ok = true
 	return rec, lg, src, nil
+}
+
+// startedBy is the user who pressed the button, "" when a session or an update did.
+func startedBy(ctx context.Context, sessionID string, automatic bool) string {
+	if sessionID != "" || automatic {
+		return ""
+	}
+	return core.Actor(ctx)
 }
 
 // mine are the services of one project, by name.
@@ -465,7 +473,7 @@ func (s *Service) prepareRollback(ctx context.Context, c core.Cluster, projectID
 		return nil, nil, err
 	}
 	rec := &record{
-		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindRollback), core.NewID()), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID,
+		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindRollback), core.NewID()), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID, StartedBy: startedBy(ctx, sessionID, false),
 			Commit: to.Commit, State: core.DeployPending, URL: s.projectURL(projectID, c.ID), StartedAt: s.now(), Rollback: true},
 		Kind: kindRollback, Services: to.Services,
 	}

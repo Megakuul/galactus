@@ -104,7 +104,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/questions?project={id}` | open questions -> `[Question]`, without those of closed sessions that no other continues and of sessions whose user is blocked or disabled (D123). Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty |
+| GET | `/questions?project={id}` | open questions -> `[Question]`, without those of closed sessions that no other continues and of sessions whose user is blocked or disabled (D123). Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty. With `?session={id}` instead: all that session asked, answered ones too, with `answer` and `answered_by` |
 | POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
 | POST | `/questions/{id}/pass` | `{"to": user ID or "*", "note"?: "..."}` -> `Question`. Hands an open question to somebody else, or to everyone who may answer; also how one takes over what is for another. 400 when they may not answer it, 409 once it is answered |
 | GET | `/questions/{id}/people` | who may answer it -> `[{"id", "name", "role"}]` |
@@ -168,7 +168,7 @@ started it (the longest-serving administrator for one from Discord), else the pr
 answer there is passed over. Only `pass` sets another one, for that question alone, with `passed_by` and `pass_note`.
 `for` is no right: everybody with `use` on the project still sees the question and may answer it. Push messages, the
 console's counters and mentions on Discord follow it. A lost login concerns the owner of the account, a failed
-deployment whoever its session concerns; servers and the background concern everyone who runs the installation.
+deployment whoever started it by hand (`started_by`), else whoever the session concerns that delivered the commit; servers and the background concern everyone who runs the installation.
 
 ## Push notifications
 

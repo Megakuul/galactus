@@ -14,6 +14,7 @@ type People interface {
 	// Concerns returns the user a session needs when it needs somebody,
 	// core.Everyone for all.
 	Concerns(ctx context.Context, sessionID, projectID string) string
+	ConcernsDeployment(ctx context.Context, d core.Deployment, deliveries []core.Delivered) string
 	OwnerOf(ctx context.Context, kind, id string) string
 	// Addressee returns a user's name and whether the operator is meant.
 	Addressee(ctx context.Context, userID string) (name string, operator bool)
@@ -43,6 +44,21 @@ func (b *Bot) callForSession(ctx context.Context, sessionID, projectID string) (
 		return b.userMention(), true
 	}
 	return b.call(ctx, b.deps.People.Concerns(ctx, sessionID, projectID))
+}
+
+// callForDeployment is call for whom a deployment concerns.
+func (b *Bot) callForDeployment(ctx context.Context, d core.Deployment) (string, bool) {
+	if b.deps.People == nil {
+		return b.userMention(), true
+	}
+	var all []core.Delivered
+	if d.Automatic && b.deps.Deliveries != nil {
+		var err error
+		if all, err = b.deps.Deliveries(ctx, d.ProjectID, 200); err != nil {
+			b.log.Warn("whose work was deployed", "deployment", d.ID, "err", err)
+		}
+	}
+	return b.call(ctx, b.deps.People.ConcernsDeployment(ctx, d, all))
 }
 
 // plainName keeps a name from formatting or mentioning.

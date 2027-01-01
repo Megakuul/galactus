@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as data from '../ui/static/js/core/data.js';
 import { me } from '../ui/static/js/core/me.js';
-import { isFor, ownerFor, othersText, passTo, waitsFor } from '../ui/static/js/lib/concerns.js';
+import { isFor, ownerFor, othersText, passTo, waitsFor, answerLabel } from '../ui/static/js/lib/concerns.js';
 
 const people = [{ id: 'linus', name: 'Linus', role: 'admin' }, { id: 'anna', name: 'Anna', role: 'admin' }, { id: 'ben', name: 'Ben', role: 'member', disabled: true }];
 
@@ -43,4 +43,14 @@ test('a waiting session waits for who has its question, not for who started it',
   assert.equal(waitsFor(s, open('anna', 'linus'), people[0]), 'linus');
   assert.equal(waitsFor(s, [], people[0]), 'linus');
   assert.equal(waitsFor({ ...s, state: 'running' }, open('anna'), people[0]), '');
+});
+
+test('an answer names who gave it, also one from before the page was open', () => {
+  assert.deepEqual(['linus', 'anna', 'gone', ''].map((w) => answerLabel(w, people[0], people)), ['You answered', 'Anna answered', 'Somebody else answered', 'Answer']);
+  data.rememberAnswers([
+    { id: 'old', text: 'Which?', answered: true, answer: 'A', answered_by: 'anna', asked_at: '2027-01-01T08:00:00Z' },
+    { id: 'new', text: 'Which?', answered: true, answer: 'B', answered_by: 'linus', asked_at: '2027-01-01T12:00:00Z' },
+  ]);
+  const near = (t) => data.answerTo((q) => q.text === 'Which?', Date.parse(t)).text;
+  assert.deepEqual([near('2027-01-01T08:00:01Z'), near('2027-01-01T12:00:01Z')], ['A', 'B'], 'asked twice in the same words');
 });
