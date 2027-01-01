@@ -184,7 +184,7 @@ export function mount(root, params, ctx) {
         render(host, empty('projects', 'Nothing is shared with you yet', 'Projects appear here as soon as their owner or an administrator shares them with you.'));
         return;
       }
-      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it. One that is in another Galactus can be imported, below.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
+      render(host, empty('projects', 'No project yet. Yes, you can.', 'A project is a repository with its memory files. Create one, then start an agent on it. One that is in another Galactus can be imported, below.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
       return;
     }
     if (!grid.isConnected) render(host, grid);

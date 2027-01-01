@@ -12,7 +12,7 @@ import * as seen from '../core/seen.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, atWork, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
-import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
+import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner, major } from '../ui/kit.js';
 import { openGoBack } from './go-back.js';
 import { openExport } from './move-project.js';
 import { openChat } from '../ui/chat.js';
@@ -179,9 +179,9 @@ function ideasPanel(panel, project, s, ctx) {
       || [i.auto ? 'Started automatically' : 'Started', 'ok'];
     return pill(text, tone, { dot: false });
   };
-  const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Unsorted ideas'), h('span', { class: 'small muted' }, 'not in a project yet')), other);
+  const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Unsorted ideas', { face: true })), h('span', { class: 'small muted' }, 'not in a project yet')), other);
   const work = mayUse('project', project.id);
-  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(`Ideas for ${project.name}`, { face: true }))), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
@@ -332,7 +332,7 @@ export function mount(root, params, ctx) {
     const work = mayUse('project', id);
     const manage = mayManage('project', id);
     const withSettings = hasProjectSettings() && manage;
-    ctx.setTitle(project.name);
+    ctx.setTitle(project.name, { named: true });
     seen.markOpened(id);
     const moreBtn = iconButton('more-v', 'Project actions', { onclick: () => menu(moreBtn, [
       project.github_repo ? { icon: 'external', label: 'Open on GitHub', href: `https://github.com/${project.github_repo}`, external: true } : null,
@@ -369,6 +369,7 @@ export function mount(root, params, ctx) {
       tag(project.default_branch || 'main', { title: 'Default branch' }), h('span', { class: 'hstack gap-1 small muted' }, avatar(project.default_agent, { small: true }), agentLabel(project.default_agent)),
       ownerTag('project', id), work ? null : tag('view only', { icon: 'eye', title: 'You can look at its sessions but not steer them' }), projectBadges(project));
     const head = pageHead(project.name, {
+      named: true,
       back: { href: '/projects', label: 'Projects' },
       sub: sub(),
       actions: [work ? button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }) : null, work ? button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }) : null, work ? resyncBtn : null, work || project.github_repo ? moreBtn : null],
@@ -376,13 +377,13 @@ export function mount(root, params, ctx) {
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
     tabsEl = tabs([
-      { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s, ctx) },
-      { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
-      { id: 'ideas', label: 'Ideas', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
-      { id: 'onward', label: 'On its own', render: (p) => onwardPanel(p, project, s) },
-      { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
-      !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
-      withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
+      { id: 'memory', label: 'Memory', icon: 'file', render: (p) => memoryPanel(p, project, s, ctx) },
+      { id: 'sessions', label: 'Sessions', icon: 'agents', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
+      { id: 'ideas', label: 'Ideas', icon: 'bulb', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
+      { id: 'onward', label: 'On its own', icon: 'bolt', render: (p) => onwardPanel(p, project, s) },
+      { id: 'prs', label: 'Pull requests', icon: 'pr', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
+      !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', icon: 'rocket', render: (p) => deployPanel(p, project, s, ctx) },
+      withSettings ? { id: 'settings', label: 'Settings', icon: 'settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
       // Settings are visited, not lived in: the next project opens on the tab used before them.
     ].filter(Boolean), { initial: params.query.tab || prefs.ui.get('project.tab', 'memory'), label: 'Project sections', onchange: (t) => { if (t !== 'settings') prefs.ui.set('project.tab', t); history.replaceState(null, '', `/projects/${id}?tab=${t}`); } });
     render(page.firstChild, head, tabsEl);
@@ -394,7 +395,7 @@ export function mount(root, params, ctx) {
       const sig = [project.name, project.github_repo, project.default_branch, project.default_agent, badgeSig(project), project.icon].join('|');
       if (sig === headSig) return;
       headSig = sig;
-      ctx.setTitle(project.name);
+      ctx.setTitle(project.name, { named: true });
       head.setTitle(project.name);
       // setTitle replaced the title's content; the mark goes back in front.
       head.querySelector('.page-title').prepend(projectMark(project, { size: 32 }));

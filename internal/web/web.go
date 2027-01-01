@@ -131,9 +131,10 @@ func build(fsys fs.FS) (*site, error) {
 	for _, n := range names {
 		if rel, ok := strings.CutPrefix(n, "static/"); ok {
 			s.static[rel] = newAsset(rel, raw[n], cacheImmutable)
-			// The terminal emulator is large and only needed on one screen;
-			// it is cached when first used instead of at install.
-			if !strings.HasPrefix(rel, "vendor/xterm/") && !strings.HasSuffix(rel, ".txt") && !strings.HasSuffix(rel, ".md") {
+			// The terminal emulator is large and only needed on one screen, and
+			// there are many photographs; they are cached when first used
+			// instead of at install.
+			if !strings.HasPrefix(rel, "vendor/xterm/") && !strings.HasPrefix(rel, "photos/") && !strings.HasSuffix(rel, ".txt") && !strings.HasSuffix(rel, ".md") {
 				shell = append(shell, base+"/"+rel)
 			}
 		}

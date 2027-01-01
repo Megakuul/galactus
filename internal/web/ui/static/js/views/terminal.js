@@ -160,13 +160,13 @@ export function mount(root, params, ctx) {
   if (login) {
     s.watch([data.accounts], () => {
       const a = data.accounts.get(id);
-      if (a) { title.textContent = `Log in: ${a.label}`; fill(sub, avatar(a.provider, { size: 16 }), ' ', agentLabel(a.provider)); ctx.setTitle(`Log in: ${a.label}`); }
+      if (a) { title.textContent = `Log in: ${a.label}`; fill(sub, avatar(a.provider, { size: 16 }), ' ', agentLabel(a.provider)); ctx.setTitle(`Log in: ${a.label}`, { named: true }); }
     });
     data.need('accounts').catch(() => {});
   } else {
     s.watch([data.sessions, data.projects], () => {
       const x = data.sessions.get(id);
-      if (x) { title.textContent = data.sessionTitle(x); fill(sub, avatar(x.agent, { size: 16 }), ` ${agentLabel(x.agent)} · ${data.projectName(x.project_id)}`); ctx.setTitle(`Terminal: ${data.sessionTitle(x)}`); }
+      if (x) { title.textContent = data.sessionTitle(x); fill(sub, avatar(x.agent, { size: 16 }), ` ${agentLabel(x.agent)} · ${data.projectName(x.project_id)}`); ctx.setTitle(`Terminal: ${data.sessionTitle(x)}`, { named: true }); }
     });
     data.need('sessions', 'projects').catch(() => {});
   }

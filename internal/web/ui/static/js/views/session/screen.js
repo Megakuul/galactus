@@ -125,7 +125,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     if (!sess) return;
     const title = data.sessionTitle(sess);
     titleEl.textContent = title;
-    ctx.setTitle(title);
+    ctx.setTitle(title, { named: true });
     mount(pillSlot, sessionPill(sess, data.waitsForName(sess)));
     mount(mark, avatar(sess.agent, { live: atWork(sess) }));
     mount(subEl, h('a', { href: `/projects/${sess.project_id}` }, data.projectName(sess.project_id)), ' · ', agentShort(sess.agent),

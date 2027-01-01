@@ -165,66 +165,48 @@ a.ac-fact:hover { color: var(--text); }
   display: flex; flex-direction: column; align-items: center; gap: var(--s-5);
   padding: calc(var(--s-8) + var(--safe-t)) calc(var(--s-5) + var(--safe-r)) calc(var(--s-6) + var(--safe-b)) calc(var(--s-5) + var(--safe-l));
 }
-/* The orbit motif: still rings around the mark, each carrying one body.
-   Only with the presence off; otherwise the backdrop is the picture. */
-:root:not([data-presence='off']) .lg-sky { display: none; }
-.lg-sky {
-  position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-  background: radial-gradient(520px 420px at 50% 34%, var(--accent-soft), transparent 70%);
-  -webkit-mask-image: radial-gradient(120% 90% at 50% 34%, #000 35%, transparent 78%);
-  mask-image: radial-gradient(120% 90% at 50% 34%, #000 35%, transparent 78%);
-}
-.lg-sky i { position: absolute; left: 50%; top: 34%; border: 1px solid var(--line-2); border-radius: 50%; translate: -50% -50%; }
-.lg-sky i::after { content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); translate: -50% -50%; }
-.lg-sky i:nth-child(1) { width: 340px; height: 340px; }
-.lg-sky i:nth-child(1)::after { left: 85.4%; top: 14.6%; }
-.lg-sky i:nth-child(2) { width: 560px; height: 560px; border-style: dashed; opacity: .8; }
-.lg-sky i:nth-child(2)::after { left: 3.4%; top: 31.9%; background: var(--attention); width: 5px; height: 5px; }
-.lg-sky i:nth-child(3) { width: 820px; height: 820px; opacity: .65; }
-.lg-sky i:nth-child(3)::after { left: 93.3%; top: 75%; background: var(--live); width: 6px; height: 6px; }
-.lg-sky i:nth-child(4) { width: 1140px; height: 1140px; border-style: dashed; opacity: .5; }
-.lg-sky i:nth-child(4)::after { left: 25%; top: 6.7%; background: var(--text-3); width: 4px; height: 4px; }
 .lg-card { width: min(100%, 400px); margin-top: auto; }
 .lg-foot { display: inline-flex; align-items: center; gap: var(--s-2); margin-bottom: auto; color: var(--text-3); font-size: var(--fs-xs); }
 .lg-foot .icon { width: 15px; height: 15px; }
 .lg-brand { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin-bottom: var(--s-8); text-align: center; }
-.lg-mark { width: 64px; height: 64px; margin-bottom: var(--s-2); filter: drop-shadow(0 10px 26px color-mix(in srgb, var(--accent-strong) 45%, transparent)); }
+.lg-mark { width: 72px; height: 72px; margin-bottom: var(--s-2); border-radius: 50%; box-shadow: var(--shadow-2); }
 .lg-name { font-size: var(--fs-3xl); letter-spacing: -.035em; }
-.lg-tag { max-width: 32ch; color: var(--text-2); line-height: 1.5; }
+.lg-tag { max-width: 32ch; text-wrap: balance; color: var(--text-2); line-height: 1.5; }
 .lg-body > * + *, .lg-form > * + * { margin-top: var(--s-4); }
 .lg-step-title { margin-top: 4px; font-size: var(--fs-lg); }
 .lg-hint { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; text-align: center; }
 .lg-err:empty { display: none; }
 .lg-err .inline-error { margin-top: 0; text-align: center; }
 .lg-wait { display: grid; place-items: center; min-height: 120px; }
-/* On a phone the brand sits at the top with the rings around it, fading
-   out before they reach the form. */
+/* On a phone the photograph has the upper half, and the form begins where it
+   fades, without the small picture. */
 @media (max-width: 599px) {
-  .lg { padding-top: calc(11dvh + var(--safe-t)); }
   .lg-card { margin-top: 0; }
   .lg-foot { margin-top: auto; margin-bottom: 0; }
-  .lg-sky {
-    background: radial-gradient(360px 300px at 50% calc(11dvh + var(--safe-t) + 32px), var(--accent-soft), transparent 70%);
-    -webkit-mask-image: linear-gradient(#000 0, #000 calc(11dvh + 40px), transparent calc(11dvh + 190px));
-    mask-image: linear-gradient(#000 0, #000 calc(11dvh + 40px), transparent calc(11dvh + 190px));
+  :root:not([data-presence='off']) .lg { padding-top: calc(50dvh + var(--safe-t)); }
+  :root:not([data-presence='off']) .lg-mark { display: none; }
+  :root:not([data-presence='off']) .lg-brand { margin-bottom: var(--s-6); }
+  /* The ground under the form comes with it when it scrolls. */
+  :root:not([data-presence='off']) .lg-card { position: relative; }
+  :root:not([data-presence='off']) .lg-card::before {
+    content: ''; position: absolute; z-index: -1; inset: -90px -50vw -100dvh; pointer-events: none;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 80%, transparent) 84px, var(--bg) 150px);
   }
-  .lg-sky i { top: calc(11dvh + var(--safe-t) + 32px); }
 }
 @media (min-width: 600px) {
   .lg-card {
     padding: var(--s-10) var(--s-8) var(--s-8); border: 1px solid var(--line); border-radius: var(--r-xl);
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-2);
   }
 }
-/* The backdrop is the picture: the card leaves it the right of a desktop, and
-   the top of a phone. */
-@media (min-width: 1000px) {
-  :root:not([data-presence='off']) .lg { align-items: flex-start; padding-left: clamp(var(--s-10), 9vw, 260px); }
-  :root:not([data-presence='off']) .lg-foot { width: 400px; justify-content: center; }
+@media (min-width: 600px) {
+  :root:not([data-presence='off']) .lg-foot { padding: 6px 14px 6px 10px; border-radius: var(--r-full); background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--text-2); }
 }
-@media (max-width: 599px) {
-  :root:not([data-presence='off']) .lg { padding-top: calc(29dvh + var(--safe-t)); }
+/* The card leaves the two of them the right of a desktop. */
+@media (min-width: 1000px) {
+  :root:not([data-presence='off']) .lg { align-items: flex-start; padding-left: clamp(var(--s-8), 5vw, 200px); }
+  :root:not([data-presence='off']) .lg-foot { align-self: flex-start; }
 }
 /* ===== /login ===== */
 

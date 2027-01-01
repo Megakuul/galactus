@@ -9,6 +9,7 @@ import * as prefs from '../core/prefs.js';
 import { spring, advance, settle } from '../lib/spring.js';
 import { deck, clearOf } from '../lib/deck.js';
 import * as sound from './sound.js';
+import { toneFace } from './photos.js';
 
 const TONE_ICON = { ok: 'circle-check', danger: 'alert-circle', warning: 'alert', attention: 'question', info: 'info' };
 const MAX = 6;
@@ -221,7 +222,7 @@ export function toast(message, { tone = 'info', ms, action, sound: audible = tru
   const m = typeof message === 'string' ? { body: message } : message;
   if (tone === 'ok' && !prefs.toastSuccess.value) { whisper(host, m); return () => {}; }
   const el = h('div', { class: 'toast', dataset: { tone }, role: tone === 'danger' ? 'alert' : 'status' },
-    icon(TONE_ICON[tone] || 'info'),
+    h('span', { class: 'toast-pic' }, toneFace(tone), icon(TONE_ICON[tone] || 'info')),
     h('div', { class: 'toast-body' }, m.title ? h('div', { class: 'toast-title' }, m.title) : null, m.body ? h('div', { class: m.title ? 'clamp-2 muted' : '' }, m.body) : null));
   const it = { el, y: spring(-28, 0), scale: spring(0.86, 1), fade: spring(0, 1), width: 0, height: 0, drag: false, timer: null };
   const close = () => {

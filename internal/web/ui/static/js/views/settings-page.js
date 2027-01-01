@@ -3,7 +3,7 @@
 
 import { h, icon, mount as fill } from '../core/dom.js';
 import { scope } from '../core/store.js';
-import { pageHead } from '../ui/kit.js';
+import { major, pageHead } from '../ui/kit.js';
 
 /** Rows in one box. */
 export const group = (...rows) => h('div', { class: 'list boxed st-group' }, rows);
@@ -19,7 +19,7 @@ export function settingsPage(root, ctx, { path, title, sub, sections, build }) {
     h('div', { class: 'page-inner narrow st-page' },
       pageHead(title, { sub }),
       h('nav', { class: 'st-nav', aria: { label: 'Sections' } },
-        sections.map((x) => h('a', { class: 'chip', href: `${path}#${x.id}` }, icon(x.icon), x.label))),
+        sections.map((x) => h('a', { class: 'chip', href: `${path}#${x.id}` }, icon(x.icon), h('span', { class: 'chip-label' }, major(x.label))))),
       sections.map((x) => build[x.id](s)))));
 
   const toHash = (smooth) => {

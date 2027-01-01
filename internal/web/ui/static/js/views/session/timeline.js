@@ -11,6 +11,7 @@ import { fmtTime } from '../../lib/format.js';
 import { search, preparing } from '../../lib/timeline.js';
 import { markdown, setMarkdown } from '../../ui/content.js';
 import { spinner, empty, toastError } from '../../ui/kit.js';
+import { startPhoto } from '../../ui/photos.js';
 import { fill, renderList, depSignature, holderKind } from './items.js';
 
 // Build contents this far outside the viewport, so a fling rarely shows a
@@ -186,7 +187,7 @@ export function createTimelineView(model) {
 
   function paintTop() {
     if (!tl.items.length && !tl.stream.text && !tl.stream.tool) {
-      mount(top, empty('message', 'Awaiting instruction', 'Tell the agent what you want done. It works in the background and files a question if it needs a decision.'));
+      mount(top, empty('message', 'Let us be clear', 'Tell the agent what you want done. It works in the background and files a question if it needs a decision.'));
       return;
     }
     if (model.hasEarlier.value) {
@@ -194,7 +195,7 @@ export function createTimelineView(model) {
       mount(top, model.loadingEarlier.value ? h('div', { class: 'tl-loading' }, spinner(), 'Loading earlier messages…') : btn);
     } else {
       const sess = model.session.value;
-      mount(top, h('div', { class: 'divider' }, icon('play'), `Session started${sess ? ' ' + fmtTime(sess.created_at) : ''}`));
+      mount(top, sess ? startPhoto(sess.id) : null, h('div', { class: 'divider' }, icon('play'), `Session started${sess ? ' ' + fmtTime(sess.created_at) : ''}`));
     }
   }
 

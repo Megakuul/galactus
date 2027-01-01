@@ -10,7 +10,7 @@ import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, sessionLabel, sessionTone, atWork, fmtCountdown } from '../lib/format.js';
 import { needing } from '../lib/overview.js';
 import { filterSessions, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
-import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
+import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton, major } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
 import { mountSession } from './session/screen.js';
 import { mountDraft } from './session/new.js';
@@ -61,7 +61,7 @@ export function mount(root, params, ctx) {
   const newBtn = iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() });
   s.watch([data.projects, shares], () => { newBtn.hidden = !data.mayStart(); });
   const listPane = h('aside', { class: 'split-list', aria: { label: 'Sessions' } },
-    h('div', { class: 'pane-head' }, h('h1', { class: 'pane-title grow' }, 'Agents'),
+    h('div', { class: 'pane-head' }, h('h1', { class: 'pane-title grow' }, major('Agents')),
       newBtn),
     h('div', { class: 'pane-tools' }, filterEl, search),
     scroller);
@@ -128,7 +128,7 @@ export function mount(root, params, ctx) {
     } else {
       ctx.setTitle('Agents');
       const running = data.sessions.value.filter(atWork).length;
-      render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. All of it is watched.` : 'Pick a session',
+      render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. Yes, they can.` : 'Pick a session',
         data.mayStart() ? 'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.' : 'Select a session to read its conversation.',
         !data.mayStart() ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));
     }
