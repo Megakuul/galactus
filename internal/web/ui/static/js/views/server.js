@@ -172,7 +172,7 @@ export function serverDetail(s, host, spark, focus) {
 
   const el = h('div', null,
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
-      h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
+      h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
     load, disks, usage, work, updates);
 

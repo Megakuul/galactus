@@ -909,13 +909,18 @@ one (D178). A Windows machine is a node of its own (R7.5).
   Galactus; on 2027-01-01 the owner found that "to serious and threatening and it's to
   distopic": "replace major text like tab labels and titles all with Barrack Obama and
   change all images of galactus to some variation of an obama image" (D200).
-- **Behaves:** Navigation, tabs and titles say Barack Obama, with what they are in
-  small print; cartoons of him are the backdrop, the app icon, the tab icon, the push badge
-  and the tray icon. Names the user gave and dialogs that change something stay as they
-  are. Real vendor marks, muted buttons, quiet sounds, soft movement; text always readable.
-  The serious look can be brought back: "save a backup of the serious version, making it
-  easy to restore" (`tools/serious-look.sh`, D201).
-- **Proof:** The owner laughs, and still finds Settings on the phone.
+  The same day: "make MORE OBAMA. its only funny if we completely double down on just
+  "barack obama" i want only photographs. no stupid vector drawings. find images that were
+  used in memes and put it everywhere tastefully and spread obama", and "from menus with
+  barrack obama, we don't need the secondary actual word" (D203).
+- **Behaves:** Navigation, menus, tabs and titles say Barack Obama and nothing else; icons,
+  his head before a section and tooltips tell them apart. Photographs of him known from memes are at the
+  top and the end of every page, at the login, in empty states, messages and errors, and are the app icon,
+  the tab icon and the tray icon; never a drawing, hardly ever the same one twice. Names the user gave,
+  buttons and dialogs that change something stay as they are. Real vendor marks, muted buttons, quiet
+  sounds, soft movement; text always readable. The serious look can be brought back: "save a backup of the
+  serious version, making it easy to restore" (`tools/serious-look.sh`, D201).
+- **Proof:** The owner laughs.
 - **Built:** yes. **Stand-ins:** with demo data. **For real:** no evidence yet.
 
 ### R9.12 The server itself

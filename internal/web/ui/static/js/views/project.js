@@ -179,9 +179,9 @@ function ideasPanel(panel, project, s, ctx) {
       || [i.auto ? 'Started automatically' : 'Started', 'ok'];
     return pill(text, tone, { dot: false });
   };
-  const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Unsorted ideas')), h('span', { class: 'small muted' }, 'not in a project yet')), other);
+  const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Unsorted ideas', { face: true })), h('span', { class: 'small muted' }, 'not in a project yet')), other);
   const work = mayUse('project', project.id);
-  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(`Ideas for ${project.name}`))), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(`Ideas for ${project.name}`, { face: true }))), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
@@ -377,13 +377,13 @@ export function mount(root, params, ctx) {
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
     tabsEl = tabs([
-      { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s, ctx) },
-      { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
-      { id: 'ideas', label: 'Ideas', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
-      { id: 'onward', label: 'On its own', render: (p) => onwardPanel(p, project, s) },
-      { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
-      !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
-      withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
+      { id: 'memory', label: 'Memory', icon: 'file', render: (p) => memoryPanel(p, project, s, ctx) },
+      { id: 'sessions', label: 'Sessions', icon: 'agents', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
+      { id: 'ideas', label: 'Ideas', icon: 'bulb', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
+      { id: 'onward', label: 'On its own', icon: 'bolt', render: (p) => onwardPanel(p, project, s) },
+      { id: 'prs', label: 'Pull requests', icon: 'pr', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
+      !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', icon: 'rocket', render: (p) => deployPanel(p, project, s, ctx) },
+      withSettings ? { id: 'settings', label: 'Settings', icon: 'settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
       // Settings are visited, not lived in: the next project opens on the tab used before them.
     ].filter(Boolean), { initial: params.query.tab || prefs.ui.get('project.tab', 'memory'), label: 'Project sections', onchange: (t) => { if (t !== 'settings') prefs.ui.set('project.tab', t); history.replaceState(null, '', `/projects/${id}?tab=${t}`); } });
     render(page.firstChild, head, tabsEl);

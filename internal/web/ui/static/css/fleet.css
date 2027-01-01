@@ -232,7 +232,6 @@
 }
 .enrol-wait .orbit { color: var(--accent); }
 .enrol-stage .empty { padding: var(--s-2) 0 var(--s-4); }
-.enrol-stage .empty-art .icon { color: var(--ok); }
 
 /* Small buttons are a desktop size; under a thumb they get the full target. */
 @media (max-width: 899px) {

@@ -262,17 +262,17 @@ export function mount(root, params, ctx) {
 
   const newBtn = h('span', { class: 'wide-only' }, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }));
   const ideaBtn = button('New idea', { icon: 'bulb', onclick: () => openIdeaCapture() });
-  const captureSec = h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Capture an idea'))), h('div', { class: 'card' }, capture), autoIdeasBar(s));
+  const captureSec = h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Capture an idea', { face: true }))), h('div', { class: 'card' }, capture), autoIdeasBar(s));
   const page = h('div', { class: 'page home' }, h('div', { class: 'page-inner' },
     h('header', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', { class: 'page-title', tabindex: '-1' }, major(greeting())), sub),
       h('div', { class: 'page-actions' }, ideaBtn, newBtn, moreBtn)),
     stats,
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
-        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Needs you')), needsCount), needsHost, othersHost),
+        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Needs you', { face: true })), needsCount), needsHost, othersHost),
         captureSec,
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
-      h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, major('While you were away')), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
+      h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, major('While you were away', { face: true })), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
   const fab = h('button', { class: 'fab', type: 'button', onclick: () => ctx.newSession() }, icon('plus'), 'New session');
   render(root, page, fab);
   // Someone who may only look has nothing to start and nowhere to put an idea.
@@ -402,7 +402,7 @@ export function mount(root, params, ctx) {
         h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Galactus’s own · ' : null, timeEl(idea.created_at))),
         h('div', { class: 'idea-row-actions' }, ideaButtons(idea), proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ projectID: '', prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
     };
-    if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Ideas to sort')), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
+    if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Ideas to sort', { face: true })), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
     ideasHost.querySelector('.count').textContent = String(unsorted.length);
     reconcile(ideasHost.querySelector('.idea-list'), unsorted, (i) => `${i.id}:${i.priority}:${ideaSig(i)}`, rowFor);
   }

@@ -54,10 +54,48 @@ much between them. Together 111 KiB, cached with the app shell.
 Markdown, syntax highlighting, diffing and ANSI colour parsing are small
 modules of our own under `ui/static/js/lib/` (with tests), not libraries.
 The icon set (`ui/static/icons/sprite.svg`) was drawn for this project.
-So were the pictures of Barack Obama: the app mark (`icons/icon.svg` and the PNGs
-rendered from it), its small form for browser tabs (`icons/tab.svg`, `tab.ico`) and
-the backdrops (`icons/presence-wide.svg`, `icons/presence-tall.svg`). They are
-cartoons from `tools/draw-obama.py`, made without a photograph or a poster as template.
+
+## Photographs of Barack Obama
+
+`ui/static/photos/`, the icons in `ui/static/icons/` (`portrait`),
+`cmd/galactus-node/tray.png` and `internal/screencast/viewer/favicon.png`, all made by
+`tools/photos.py`.
+
+- Source: Wikimedia Commons, where each is marked as in the public domain, as a work of
+  the White House (seen 2027-01-01). Fetched at up to 1920 pixels.
+- Cropped and scaled, nothing else.
+- The White House asks that its photographs are not used in a way that suggests it or the
+  persons in them approve of something. This console is its owner's own, and says nothing of the
+  kind.
+
+| Name | Taken | By | Source |
+|---|---|---|---|
+| `arms` | 2015-02-09 | The White House | <https://commons.wikimedia.org/wiki/File:Barack_Obama_jokes_with_Joe_Biden_in_the_Oval_Office,_Feb._9,_2015.jpg> |
+| `biden` | 2009-11-05 | The White House | <https://commons.wikimedia.org/wiki/File:Barack_Obama_smiling_at_Joe_Biden,_November_2009.jpg> |
+| `cheers` | 2012-03-17 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_celebrates_Saint_Patrick%27s_Day_2012.jpg> |
+| `crowd` | 2012-03-17 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_in_an_Irish_pub_on_Saint_Patrick%27s_Day_2012.jpg> |
+| `facepalm` | 2009-07-30 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_reacts_to_a_comment_during_a_briefing_with_Joe_Biden,_July_2009.jpg> |
+| `feet` | 2009-12-12 | The White House | <https://commons.wikimedia.org/wiki/File:P121209PS-0101_(4504044818).jpg> |
+| `football` | 2014-01-06 | The White House | <https://commons.wikimedia.org/wiki/File:P010614PS-0248_(14084698345).jpg> |
+| `golf` | 2010-12-26 | The White House | <https://commons.wikimedia.org/wiki/File:P122610PS-0346_(5384983501).jpg> |
+| `hoops` | 2009-05-09 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_playing_basketball.jpg> |
+| `hush` | 2011-04-08 | The White House | <https://commons.wikimedia.org/wiki/File:P040811PS-0157_(5640471667).jpg> |
+| `koala` | 2014-11-15 | Pete Souza | <https://commons.wikimedia.org/wiki/File:President_Obama_holding_a_koala_2.jpg> |
+| `lightsaber` | 2009-09-16 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_and_Tim_Morehouse_2.jpg> |
+| `mic-drop` | 2016-04-30 | The White House | <https://commons.wikimedia.org/wiki/File:Barack_Obama_Mic_Drop_2016.jpg> |
+| `not-impressed` | 2012-11-15 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_with_artistic_gymnastic_McKayla_Maroney_(Obama_cropped).jpg> |
+| `peek` | 2009-07-01 | Pete Souza | <https://commons.wikimedia.org/wiki/File:P070109PS-0667_(3817333091).jpg> |
+| `pint` | 2011-05-23 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_in_Ollie_Hayes_Pub_(cropped).jpg> |
+| `pirate` | 2009-05-09 | Pete Souza | <https://commons.wikimedia.org/wiki/File:U.S._President_Barack_Obama_%22meets%22_with_speechwriter_Cody_Keenan,_who_dressed_as_a_pirate_for_an_Oval_Office_photo_taken_for_use_in_the_President%27s_humorous_speech_to_the_White_House_Correspondents_Association_dinner_May_9,_2009.jpg> |
+| `pirate-laugh` | 2009-05-09 | Pete Souza | <https://commons.wikimedia.org/wiki/File:U.S._President_Barack_Obama_reacts_to_seeing_speechwriter_Cody_Keenan_outside_the_Oval_Office_on_May_8,_2009.jpg> |
+| `portrait` | 2012-12-06 | Pete Souza | <https://commons.wikimedia.org/wiki/File:President_Barack_Obama.jpg> |
+| `punch` | 2015-03-05 | The White House | <https://commons.wikimedia.org/wiki/File:P030515PS-0002_(20904640935).jpg> |
+| `putt` | 2009-09-30 | Samantha Appleton | <https://commons.wikimedia.org/wiki/File:Barack_Obama_takes_a_practice_putt_in_the_Oval_Office.jpg> |
+| `run` | 2009-03-15 | Pete Souza | <https://commons.wikimedia.org/wiki/File:President_Barack_Obama_runs_down_the_East_Colonnade_with_family_dog,_Bo,_on_the_dog%27s_initial_visit_to_the_White_House_on_March_15,_2009.jpg> |
+| `scale` | 2010-08-09 | The White House | <https://commons.wikimedia.org/wiki/File:White_House_Trip_Director_Marvin_Nicholson_stopped_to_weigh_himself_on_a_scale,_August_2010_(2).jpg> |
+| `spider` | 2012-10-26 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_with_Spider-Man.jpg> |
+| `tan-suit` | 2014-08-28 | The White House | <https://commons.wikimedia.org/wiki/File:Barack_Obama_delivers_a_statement,_Aug_2014.jpg> |
+| `under-desk` | 2009-03-03 | Pete Souza | <https://commons.wikimedia.org/wiki/File:Barack_Obama_looking_under_Resolute_desk.jpg> |
 
 ## Provider marks
 

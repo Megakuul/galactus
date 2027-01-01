@@ -95,7 +95,7 @@ export function onwardPanel(panel, project, s) {
     r.session_id ? h('div', { class: 'idea-row-actions' }, button('Open session', { size: 'sm', kind: 'ghost', href: `/sessions/${r.session_id}` })) : null);
   }
 
-  const section = (title, sub, ...kids) => h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(title)), sub), ...kids);
+  const section = (title, sub, ...kids) => h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major(title, { face: true })), sub), ...kids);
 
   function paint() {
     if (!o) return;

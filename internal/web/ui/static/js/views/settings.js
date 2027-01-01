@@ -37,7 +37,7 @@ function about(s) {
   const body = h('div', { class: 'st-about' });
   sec.append(body);
   const brand = h('div', { class: 'st-brand' },
-    h('img', { src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 40, height: 40 }),
+    h('img', { src: new URL('../../icons/icon-192.png', import.meta.url).href, alt: '', width: 48, height: 48 }),
     h('div', { class: 'grow' }, h('div', { class: 'st-brand-name' }, NAME), h('div', { class: 'muted small' }, 'A console for a fleet of coding agents and the machines they run on.')));
 
   s.watch([data.meta, data.stateOf('meta')], (meta, st) => {
@@ -58,6 +58,6 @@ function about(s) {
       meta.node_url ? h('div', { class: 'st-node' }, h('span', { class: 'label' }, 'Node URL'), copyField(meta.node_url, { label: 'Copy node URL' }), h('p', { class: 'st-foot' }, 'The address machines use to join the fleet.')) : null);
   });
   data.need('meta').catch(() => {});
-  if (can('instance.manage')) sec.append(h('h3', { class: 'st-disk-title' }, major('What uses the disks')), diskRoom(s), diskUsage(s));
+  if (can('instance.manage')) sec.append(h('h3', { class: 'st-disk-title' }, major('What uses the disks', { face: true })), diskRoom(s), diskUsage(s));
   return sec;
 }

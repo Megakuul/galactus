@@ -107,10 +107,8 @@
   --syn-type: #7fd4ee; --syn-fn: #8fb8ff; --syn-prop: #eeb4d8; --syn-tag: #ff9aa8; --syn-attr: #f2b36f; --syn-op: #98a1b8; --syn-meta: #c3a6ff;
   --diff-add: rgba(63, 212, 147, .12); --diff-add-strong: rgba(63, 212, 147, .30);
   --diff-del: rgba(255, 112, 112, .12); --diff-del-strong: rgba(255, 112, 112, .32);
-  /* The presence (css/presence.css): how much of the cartoon shows. At rest
-     the text on it must keep AA; the door is the exception. */
-  --p-art: .58; --p-art-work: .08; --p-art-door: 1;
-  --p-veil: rgba(8, 9, 13, .77); --p-lid: #ad774e; --p-lash: #5b3522; --p-pulse: rgba(255, 200, 97, .16);
+  /* How much of a photograph shows (css/presence.css). */
+  --p-photo: 1;
 }
 
 :root[data-theme='light'] {
@@ -146,9 +144,6 @@
   --syn-type: #0b6d8a; --syn-fn: #2452c7; --syn-prop: #a3246d; --syn-tag: #b3263c; --syn-attr: #a04a00; --syn-op: #555c72; --syn-meta: #6a35c9;
   --diff-add: rgba(11, 125, 76, .10); --diff-add-strong: rgba(11, 125, 76, .26);
   --diff-del: rgba(198, 40, 40, .08); --diff-del-strong: rgba(198, 40, 40, .24);
-  /* The same cartoon in daylight, paler. */
-  --p-art: .5; --p-art-work: .07; --p-art-door: .95;
-  --p-veil: rgba(238, 241, 246, .86); --p-pulse: rgba(255, 176, 60, .14);
   --agent-claude: #c15f3c;
   --agent-codex: #0c7f73;
   --agent-antigravity: #1f5fd0;

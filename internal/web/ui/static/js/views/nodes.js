@@ -466,7 +466,7 @@ function detailHead(n) {
   const pills = h('div', { class: 'node-pills' });
   const meta = h('dl', { class: 'node-meta' });
   const el = h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
-    h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
+    h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
     h('div', { class: 'node-title' }, glyph, title, rename, pills),
     meta));
   let sig = '';
@@ -919,7 +919,7 @@ function jobsSection(s, n, fold) {
   const count = h('span', { class: 'count', hidden: true });
   const setCount = (text) => { count.hidden = !text; count.textContent = text || ''; };
   const details = h('details', { class: 'node-jobs', open: fold.open },
-    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, major('Jobs')), count));
+    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, major('Jobs', { face: true })), count));
   details.addEventListener('toggle', () => { fold.open = details.open; });
   const host = h('div');
   const list = h('div', { class: 'list boxed' });
@@ -1135,7 +1135,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
       if (built) built.scope.dispose();
       built = null;
       ctx.setTitle('Fleet');
-      fill(host, h('a', { class: 'back missing-back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
+      fill(host, h('a', { class: 'back missing-back', href: '/nodes' }, icon('chevron-left'), major('Fleet')),
         empty('fleet', 'This node is not in the fleet', 'It may have been removed, or the link is from another installation.', h('a', { class: 'btn', href: '/nodes' }, 'Back to the fleet')));
       return;
     }

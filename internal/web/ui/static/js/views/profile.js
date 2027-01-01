@@ -271,7 +271,7 @@ function appearance(s) {
     { value: 'full', label: 'Full' },
     { value: 'subtle', label: 'Subtle' },
     { value: 'off', label: 'Off' },
-  ], presence.level(), (v) => prefs.presence.set(v), { label: 'Presence' });
+  ], presence.level(), (v) => prefs.presence.set(v), { label: 'Barack Obama in photographs' });
   s.on(prefs.theme, (v) => theme.set(v));
   s.on(prefs.density, (v) => density.set(v));
   s.on(prefs.presence, () => presenceControl.set(presence.level()));
@@ -295,7 +295,7 @@ function appearance(s) {
   sec.append(group(
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Theme'), h('div', { class: 'setting-hint' }, 'System follows the device between light and dark.')), theme),
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Density'), h('div', { class: 'setting-hint' }, 'Compact fits more on a desktop screen; its controls are small for fingers.')), density),
-    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Presence'), h('div', { class: 'setting-hint' }, 'Barack Obama behind the interface. Full: he blinks and his eyes follow the pointer. Subtle: dimmer, and he only blinks. Off: a plain backdrop. Kept in this browser.')), presenceControl),
+    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Barack Obama'), h('div', { class: 'setting-hint' }, 'The large photographs at the top and the end of a page and at the login. Subtle: paler. Off: none of them; the small ones stay. Kept in this browser.')), presenceControl),
     setting('Terminal text size', 'Auto picks a size for the screen. The − and + in a terminal change this too.',
       h('div', { class: 'st-step', role: 'group', aria: { label: 'Terminal text size' } }, less, value, more))));
   return sec;

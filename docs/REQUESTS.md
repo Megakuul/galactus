@@ -1050,3 +1050,13 @@ into a good design of this"
 counters, the bell, push, Discord, stopped sessions, failed deployments and lost logins. [b] **Pass on** with a word,
 **Take over**, **Undo**, **Whoever knows**. [b] "Waiting for others" on Home; lists and status lines name who is waited
 for. Looked at with demo data at 390, 1280 and 1400 pixels in both themes. [ ] Not seen: two real people on two phones, a real Discord server.
+
+### More Barack Obama, 2027-01-01
+"i assume we can revert the obama thing. please make MORE OBAMA. its only funny if we completely double down on just "barack obama" i want only photographs. no stupid vector drawings. find images that were used in memes and put it everywhere tastefully and spread obama"
+"and i think from menus with barrack obama, we don't need the secondary actual word"
+
+**Audit:** [b] No second word in any menu, tab or title (D203). [b] All drawings gone; 26 photographs: page tops, page
+ends, login, missing screen, empty states, start of a conversation, messages, errors, confirmations, chat, app icon, tab
+icon, tray icon, screen viewer. [b] The way back covers this too (D201). Looked at with demo data in both themes at 390 and
+1440 pixels. Not changed: names the user gave, buttons, dialogs that change something; the push badge has one colour (his
+initials). [ ] Not seen: an installed app on a phone, the tray on a real desktop, the real server.

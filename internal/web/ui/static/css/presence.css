@@ -1,131 +1,110 @@
-/* The presence: Barack Obama behind the interface, in a good mood.
-   One fixed layer under the app shell: a cartoon (icons/presence-*.svg, drawn
-   by tools/draw-obama.py) and a little life in its eyes. See "The presence" in
-   internal/web/DESIGN.md for what it may and may not do.
+/* The presence: Barack Obama in photographs behind the interface. Which one is
+   where is decided in js/ui/photos.js; js/ui/presence.js hands them over as
+   --cover (top of a page), --side (top of the list beside it), --end (under the
+   last thing on a page) and --whole (a screen from edge to edge), each with
+   --…-in, 1 once it is loaded. See "The presence" in internal/web/DESIGN.md.
 
-   The cartoon is static. What moves are opacity and transform on a few small
-   elements, and nothing animates while it is at rest. Text on the bare
-   backdrop stays readable through the veil behind the content column. */
+   Text never lies on a photograph, only where it has faded into the ground. */
 
-.presence {
-  position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
-  contain: strict; background: var(--bg);
-  --art: url(../icons/presence-wide.svg); --ratio: 1.7768;
-  /* his eyes in the cartoon: centre of each, and their width (the script prints them) */
-  --lx: 70.5%; --ly: 36.24%; --rx: 77.45%; --ry: 37.1%; --ew: 3.74%; --tilt: 4deg;
-}
 .app { position: relative; z-index: 1; }
-:root:not([data-presence='off']) .app { background: none; }
-:root[data-presence='off'] .presence { display: none; }
 
-/* Covers the screen like background-size: cover, as a box with the ratio of
-   the cartoon, so that the eyes can be placed in percent of it. The head
-   stays in the picture; what is cropped is the empty left and the ground. */
-.presence-art {
-  position: absolute; top: 0; right: 0;
-  width: max(100vw, 100vh * var(--ratio)); aspect-ratio: var(--ratio);
-  background: var(--art) center / 100% 100% no-repeat;
-  opacity: var(--p-art);
-  transition: opacity .9s var(--ease);
+/* ---- level subtle: paler */
+:root[data-presence='subtle'] { --p-photo: .45; }
+
+/* ---- the top of a page. It scrolls away with the page. */
+.page, .fleet-scroll { position: relative; isolation: isolate; }
+:root:not([data-presence='off']) :is(.page, .fleet-scroll)::before {
+  content: ''; position: absolute; z-index: -1; inset: 0 0 auto auto; pointer-events: none;
+  width: 100%; height: calc(232px + var(--safe-t));
+  background: var(--cover, none) 50% var(--cover-y, 30%) / cover no-repeat;
+  opacity: calc(var(--cover-in, 0) * var(--p-photo));
+  transition: opacity .6s var(--ease);
+  mask: linear-gradient(0deg, transparent, rgba(0, 0, 0, .2) 24%, #000 62%);
 }
-
-/* A low swell of light from behind it when something starts or asks. */
-.presence-pulse {
-  position: absolute; inset: 0; opacity: 0;
-  background: radial-gradient(ellipse 60% 70% at 78% 22%, var(--p-pulse), transparent 100%);
-}
-.presence.is-pulse .presence-pulse { animation: presence-pulse 2.8s var(--ease) 1; }
-@keyframes presence-pulse { 30% { opacity: 1; } 100% { opacity: 0; } }
-
-/* The cartoon has the whites of the eyes. Over each lie a pupil, which goes
-   where the gaze goes, and a lid in the colour of his skin that slides down. */
-.eye {
-  position: absolute; left: var(--lx); top: var(--ly); width: var(--ew); aspect-ratio: 2.1;
-  translate: -50% -50%; rotate: var(--tilt); overflow: hidden; border-radius: 50% / 62% 62% 50% 50%;
-}
-.eye-r { left: var(--rx); top: var(--ry); }
-.eye::before {
-  content: ''; position: absolute; left: 50%; top: 50%; width: 40%; aspect-ratio: 1; margin: -20% 0 0 -20%; border-radius: 50%;
-  background: radial-gradient(circle at 64% 30%, #fff 15%, transparent 19%), #3a2118;
-  translate: var(--look, 0%) var(--look-y, 0%);
-  transition: translate .9s cubic-bezier(.22, .7, .2, 1), scale .5s var(--ease);
-}
-.eye > i {
-  position: absolute; inset: -2px; translate: 0 -104%;
-  background: var(--p-lid); border-bottom: 2px solid var(--p-lash);
-  transition: translate .2s var(--ease);
-}
-.presence.is-blink .eye > i { translate: 0 0; transition-duration: .09s; }
-/* long idle: he nods off */
-.presence.is-drowsy .eye > i { translate: 0 -38%; transition-duration: 3s; }
-.presence.is-drowsy.is-blink .eye > i { translate: 0 0; transition-duration: .12s; }
-/* he noticed something */
-.presence.is-pulse .eye::before { scale: 1.25; }
-/* closed: before he opens his eyes at the door */
-.presence.is-shut .eye > i { translate: 0 0; transition-duration: 0s; }
-.presence.is-opening .eye > i { transition: translate 1.1s cubic-bezier(.5, 0, .3, 1); }
-
-/* ---- level: subtle (the default on phones). Dimmer, no gaze, no swell. */
-:root[data-presence='subtle'] .presence-art { opacity: calc(var(--p-art) * .72); }
-:root[data-presence='subtle'] .presence-pulse { visibility: hidden; }
-
-/* ---- scene: work (a session, a terminal). He sinks back and takes a nap. */
-.presence[data-scene='work'] .presence-art { opacity: var(--p-art-work); }
-.presence[data-scene='work'] .eye > i { translate: 0 0; }
-
-/* ---- scene: door (login, first run). The one place it comes forward; the
-   card stands in the empty sky on his right. */
-.presence[data-scene='door'] .presence-art { opacity: var(--p-art-door); }
-
-/* ---- the veil: behind the column of text the cartoon is darker, beside it
-   it is not. Belongs to the page, so it is as wide as the text is. */
-:root:not([data-presence='off']) .page-inner { position: relative; }
-:root:not([data-presence='off']) .page-inner::before {
-  content: ''; position: absolute; z-index: -1; inset: 0 -32px; pointer-events: none;
-  background: var(--p-veil);
-  /* Feathered at the sides, and at the end of a page shorter than the screen. */
-  mask: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent), linear-gradient(0deg, transparent, #000 88px);
-  mask-composite: intersect;
-}
-
-/* What stands alone in an empty pane would lie across his face: it
-   gets a card, below it. */
-:root:not([data-presence='off']) .pane-empty:has(> .empty) { place-items: end center; }
-:root:not([data-presence='off']) .pane-empty > .empty {
-  border: 1px solid var(--line); border-radius: var(--r-xl); background: color-mix(in srgb, var(--surface) 92%, transparent);
-}
-
-/* ---- a list that fills the screen (sessions, fleet) has no page column and
-   so no veil of its own; from 900px it is a pane with a ground (base.css). */
-@media (max-width: 899px) {
-  :root:not([data-presence='off']) .split-list { background: color-mix(in srgb, var(--bg) 84%, transparent); }
-}
-
-/* ---- phones */
-@media (max-width: 899px) and (orientation: portrait) {
-  .presence {
-    --art: url(../icons/presence-tall.svg); --ratio: .5628;
-    --lx: 43.22%; --ly: 23.08%; --rx: 56.26%; --ry: 22.56%; --ew: 7.01%; --tilt: -4deg;
+:root:not([data-presence='off']) :is(.page-inner .page-head:first-child, .fleet-head) { padding-top: calc(146px + var(--safe-t)); }
+/* A page without a title (something that is gone or could not be loaded) begins
+   where the photograph has faded, and that one photograph is enough. */
+:root[data-scene='page']:not([data-presence='off']) .page-inner:not(:has(.page-head:first-child)),
+:root:not([data-presence='off']) .page-inner .page-head:first-child:empty { padding-top: calc(206px + var(--safe-t)); }
+:root[data-scene='page']:not([data-presence='off']) .page-inner:not(:has(.page-head:first-child)) > .empty > .empty-photo,
+:root[data-scene='page']:not([data-presence='off']) .page-inner:not(:has(.page-head:first-child))::after { display: none; }
+@media (min-width: 900px) {
+  :root[data-scene='page']:not([data-presence='off']) .page-inner:not(:has(.page-head:first-child)),
+  :root:not([data-presence='off']) .page-inner .page-head:first-child:empty { padding-top: 300px; }
+  :root:not([data-presence='off']) .page::before {
+    width: min(68%, 1000px); height: 340px;
+    mask: linear-gradient(90deg, transparent, rgba(0, 0, 0, .12) 18%, #000 52%), linear-gradient(0deg, transparent, #000 56%);
+    mask-composite: intersect;
   }
-  .presence-art { right: 50%; translate: 50% 0; }
-  /* The text covers the whole width here, badges included. */
-  :root:not([data-presence='off']) .page-inner::before { inset: 0; mask: linear-gradient(0deg, transparent, #000 88px); }
+  /* Beside a narrow column it begins where the words end. */
+  :root:not([data-presence='off']) .page:has(> .page-inner.narrow)::before { width: min(54%, 820px); }
+  :root:not([data-presence='off']) .page-inner .page-head:first-child { padding-top: 150px; }
+  /* The buttons follow the title, so that none lies on his face. */
+  :root:not([data-presence='off']) .page-inner .page-head:first-child { column-gap: var(--s-8); }
+  :root:not([data-presence='off']) .page-inner .page-head:first-child:has(> .page-actions) > .grow { flex: 0 1 auto; }
+  :root:not([data-presence='off']) .page-inner .page-head:first-child > .page-actions { margin-left: 0; }
+  /* Nor does the table of a machine. */
+  :root:not([data-presence='off']) .node-head .node-meta { max-width: 46%; }
+  :root:not([data-presence='off']) .page-inner .page-head:first-child .page-title { font-size: var(--fs-3xl); }
 }
+/* What stands on it there: buttons and the way back get a ground. */
+:root:not([data-presence='off']) .page-inner .page-head:first-child :is(.btn:not(.btn-primary), .icon-btn, .back) { background: color-mix(in srgb, var(--surface-2) 88%, transparent); }
 
-/* A display that cannot animate cheaply, or a user who asked for stillness,
-   gets the still picture: eyes open, nothing moves (presence.js schedules
-   nothing either). */
-@media (prefers-reduced-motion: reduce), (update: slow) {
-  .presence-art, .eye > i, .eye::before { transition: none !important; }
-  .presence.is-pulse .presence-pulse { animation: none; }
+/* ---- the top of a list that stands beside something (sessions, fleet) */
+:root:not([data-presence='off']) .split-list > .pane-head {
+  position: relative; isolation: isolate; align-items: flex-end; min-height: calc(150px + var(--safe-t));
+}
+:root:not([data-presence='off']) .split-list > .pane-head::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  background: var(--side, none) 50% var(--side-y, 20%) / cover no-repeat;
+  opacity: calc(var(--side-in, 0) * var(--p-photo));
+  transition: opacity .6s var(--ease);
+  mask: linear-gradient(0deg, transparent, rgba(0, 0, 0, .2) 24%, #000 62%);
+}
+:root:not([data-presence='off']) .fleet-scroll::before { background-image: var(--side, none); background-position-y: var(--side-y, 100%); opacity: calc(var(--side-in, 0) * var(--p-photo)); }
+
+/* ---- what stands alone in a pane: the photograph fills the pane and the
+   words lie on a card at its foot, which needs none of its own then. */
+:root[data-scene='page']:not([data-presence='off']) .split-detail > .pane-empty,
+:root[data-scene='lost']:not([data-presence='off']) .view > .pane-empty { place-items: end center; }
+:root[data-scene='page']:not([data-presence='off']) .split-detail > .pane-empty { position: relative; isolation: isolate; }
+:root[data-scene='page']:not([data-presence='off']) .split-detail > .pane-empty::before {
+  content: ''; position: absolute; z-index: -1; inset: 0;
+  background: var(--cover, none) 60% 30% / cover no-repeat;
+  opacity: calc(var(--cover-in, 0) * var(--p-photo)); transition: opacity .6s var(--ease);
+}
+:root:is([data-scene='page'], [data-scene='lost']):not([data-presence='off']) :is(.split-detail, .view) > .pane-empty:has(> .empty) > .empty {
+  padding: var(--s-6) var(--s-8); border: 1px solid var(--line); border-radius: var(--r-xl);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-2);
+}
+:root[data-scene='page']:not([data-presence='off']) .split-detail > .pane-empty > .empty > .empty-photo,
+:root[data-scene='lost']:not([data-presence='off']) .view > .pane-empty > .empty > .empty-photo { display: none; }
+
+/* ---- a whole screen: the login, and where there is none */
+.presence { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; contain: strict; background: var(--bg); }
+.presence-art {
+  position: absolute; inset: 0;
+  background: var(--whole, none) 50% 22% / cover no-repeat;
+  opacity: calc(var(--whole-in, 0) * var(--p-photo)); transition: opacity .8s var(--ease);
+}
+:root:is([data-scene='door'], [data-scene='lost']):not([data-presence='off']) .app { background: none; }
+:root[data-scene='lost'] .rail { background: var(--surface); }
+@media (max-width: 899px) and (orientation: portrait) { .presence-art { background-position: 50% 0; } }
+
+/* ---- the end of a page: one more, like the last picture in an album */
+:root:not([data-presence='off']) .page-inner::after {
+  content: ''; display: block; width: min(100%, 440px); aspect-ratio: 3 / 2; margin: var(--s-12) auto 0; border-radius: var(--r-xl);
+  background: var(--end, none) center / cover no-repeat; box-shadow: var(--shadow-2);
+  opacity: calc(var(--end-in, 0) * var(--p-photo)); transition: opacity .6s var(--ease);
 }
 
 @media print { .presence { display: none; } }
 
 /* ---- the mark as the loading state: he holds still, the ring turns. */
 .boot { display: grid; place-items: center; gap: var(--s-3); color: var(--text-3); }
-.boot-mark { position: relative; width: 44px; height: 44px; }
-.boot-mark img { width: 44px; height: 44px; border-radius: 11px; }
+.boot-mark { position: relative; width: 64px; height: 64px; }
+.boot-mark img { width: 64px; height: 64px; border-radius: 50%; }
 .boot-mark::after {
   content: ''; position: absolute; inset: -9px; border-radius: 50%;
   border: 1.5px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent-line);

@@ -5,9 +5,9 @@ instruments, small mono "telemetry" labels, one quiet slate-blue accent,
 and an orbit as the mark of activity. It is a tool for directing a fleet of
 agents and machines in a short window of attention, mostly from a phone, so
 it is dense where the user reads and generous where the user taps.
-Behind the console sits **the presence**: Barack Obama, in a good mood (see
-"The presence" and "The name on everything"). The owner found the earlier one,
-a tentacled giant in the dark, too serious, threatening and dystopian.
+Over it all stands **Barack Obama**, in photographs known from memes (see
+"The photographs" and "The name on everything"). The owner found what was there
+before, a tentacled giant in the dark, too serious, threatening and dystopian.
 
 Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 `js/ui/kit.js`. Views compose components; they do not invent new ones.
@@ -42,7 +42,7 @@ and sections; it is the one decorative type treatment.
 ## Colour
 
 Dark is the home theme; light is equal in function: a pale, cold variant
-(blue-grey paper, white cards) in which the presence is only a faint shadow.
+(blue-grey paper, white cards). The photographs are the same in both and fade into the ground.
 Both are defined as the same token names. Text tokens meet WCAG AA on their surfaces (`--text-3`,
 the weakest, is ≥ 4.5:1 on `--surface`).
 
@@ -66,8 +66,7 @@ Short and purposeful: 110ms for hover/press, 190ms for state changes, 300ms
 for sheets. One easing (`--ease`); toasts hang on a spring instead
 (`lib/spring.js`), because their stack changes while it moves. Things that are **live** move: the orbit
 spinner, the pulsing dot of a working pill, the streaming caret. Nothing
-else loops (the presence does not loop either: it is still until a timer or
-an event moves it once). Everything is switched off under `prefers-reduced-motion`.
+else loops. Everything is switched off under `prefers-reduced-motion`.
 Live updates never move what the user is reading: lists are reconciled by
 key in place, the session timeline keeps its scroll anchor, and new output
 while scrolled up shows a "jump to latest" pill instead of scrolling.
@@ -114,85 +113,63 @@ Sizes as for provider marks, plus 40 on a project's own card; below 24px the
 tile holds one letter. The image is someone else's drawing: it is never
 recoloured, cropped or animated.
 
-**The app mark** (`icons/icon.svg`) is a cartoon of Barack Obama with a grin in
-front of a sunrise; `icons/tab.svg` is the same for 16 pixels. All pictures of him
-are drawn by `tools/draw-obama.py` (one head, varied); `tools/render-icons.py`
-renders the PNGs and `tab.ico`. Change the scripts, not the files. The push badge
-and the macOS menu bar icon have one colour only: they are line drawings with hair,
-ears and a smile, never a filled face. The tray icon is drawn in
-`cmd/galactus-node/trayicon.go`. The mark is also the loading state: it holds
-still and one thin arc turns around it.
-
-He is drawn as a friend would draw him: natural proportions, warm, no exaggerated
-features, nothing that makes fun of him. No edited photographs.
+**The app mark** (`icons/icon-*.png`, `maskable-512.png`, `tab.ico`) is his official
+portrait, closer the smaller it is. It is the tray icon too (`cmd/galactus-node/tray.png`,
+grey without a connection, with a ball while jobs run) and the icon of the screen
+viewer. It is also the loading state: it holds still and one thin arc turns around it.
+Only the push badge is no photograph: Android paints it in one colour, so it is his
+initials. `tools/photos.py` makes all of them.
 
 ## The name on everything
 
-Every big word says **Barack Obama**: the navigation, tab rows, section links,
-page titles, section titles, the browser tab, the login and the installed app. What it
-really is stands beside or below it in small print: `major('Deploy')` in
-`ui/kit.js` makes both, and `section()`, `tabs()` and `pageHead()` use it by
-themselves. The name is in `lib/name.js` (and in `index.html`, the manifest and
-`sw.js`, which cannot import it). The small print is never left out: without it
-nobody finds anything, least of all on a phone, which has no tooltips.
+Every big word says **Barack Obama** and nothing else: the navigation, the phone's
+menu, tab rows, section links, page titles, section titles, the browser tab, the login
+and the installed app. `major('Deploy')` in `ui/kit.js` makes it, and `section()`,
+`tabs()` and `pageHead()` use it by themselves. There was a small line with the real
+word at first; the owner did not want it. What remains for finding one's way: the icon,
+which every entry of a menu and every tab keeps (give a new one an icon of its own),
+his head before a section title, always the same one for the same section, the tooltip,
+and the word for screen readers. The name is in `lib/name.js` (and in `index.html`, the
+manifest and `sw.js`, which cannot import it).
 
 As they are stay: names the user gave (projects, sessions, machines, clusters;
 `pageHead(name, { named: true })`, and first in the browser tab), titles of dialogs
 that change something, buttons, messages and the command palette.
 
-## The presence
+## The photographs
 
-What is drawn (`css/presence.css`, one fixed layer under the app shell, markup
-in `index.html`, life in `js/ui/presence.js`, tokens `--p-*`):
+Only photographs, never a drawing of him. Which one stands where is decided in
+`js/ui/photos.js` and nowhere else; neighbours never show the same one.
 
-- **The cartoon**: `icons/presence-wide.svg` (he spins a planet on a finger
-  like a basketball), and `presence-tall.svg` for phones held upright (thumbs up in
-  the confetti). It covers the screen, anchored at the top right, and is transparent
-  where it ends, so it fits both themes. `--p-art`, `--p-art-work` and
-  `--p-art-door` say how much of it shows on a page, in a session and at the login.
-- **The eyes**: the cartoon has only their whites. Over each lie a pupil and a lid in
-  the colour of his skin, placed in percent of the picture (`--lx`, `--ly`,
-  `--rx`, `--ry`); `tools/draw-obama.py` prints the numbers.
-- **The veil**: behind the column of text (`.page-inner`) the cartoon is
-  darker (paler in the light theme), with soft edges; beside it, it is not. A list
-  that fills a phone (sessions, fleet) has no such column and brings its own ground; an
-  empty state alone in a pane gets a card below his face.
+- **The top of a page** has one (`css/presence.css`, chosen per route in `app.js`,
+  handed over by `js/ui/presence.js`). On a desktop it lies at the right and fades
+  towards the title, on a phone it is a band the title stands at the foot of. It
+  scrolls away with the page. Every project has its own.
+- **The whole screen** is one at the login, where there is no such screen, and beside the list
+  of sessions while none is open; what is to be read lies on a card.
+- **The end of a page**, the start of a conversation and every empty state
+  (`empty()`, by its icon) have one as a card.
+- **His head** in a circle stands before section titles, in toasts (by tone), on
+  errors, in confirmations and on the button that opens the chat.
 
-What it may do, each from one timer or event, as one transform or opacity
-change handed to the compositor (no script per frame, no layout):
+Rules:
 
-- **Blink**, both eyes, every 6 to 24 seconds at random, sometimes twice.
-- **Look**: the pupils follow the pointer; on touch, the last touch and then
-  Home when a question is open. Level full only.
-- **Pulse**: one swell of warm light and wide pupils when an agent starts
-  working, a question arrives or a production deployment starts; bursts within six
-  seconds are one pulse.
-- **Nod off**: after four minutes without input or activity the lids come half
-  way down; any input wakes him.
-- **Open** at the door: on the login and first-run screens the cartoon is at
-  full strength, the card stands on its left (on a phone, the form begins below his
-  chin and brings its own ground when it scrolls), and he opens his eyes.
+- Only photographs in the public domain, listed with their source in
+  `VENDORED.md`. Cropped, scaled and faded at the edge, never edited: nothing is put
+  into them, no words into his mouth. They are friendly to him and to whoever else is
+  in them. Pictures that are fakes or belong to an agency stay out.
+- Add one in `tools/photos.py` (it fetches, crops and names it) and place it in
+  `photos.js`. His face stays in view at every width: look at 390 and 1440 pixels, in
+  both themes, and set `y` there.
+- Text never lies on one, only where it has faded into the ground, or on a surface of its
+  own. Buttons beside a title stand next to it on a desktop, so that none covers his face.
+  A page without a title (gone, or not loaded) begins below it and shows no second one.
+- They come in once loaded, by opacity alone; nothing moves afterwards. They are not
+  fetched at the installation of the app but when first shown (`web.go`).
+- In a session and a terminal there is none behind the text.
 
-What it may not do:
-
-- Reduce legibility. Cards, sheets and inputs stay as they are, and text on
-  the bare backdrop keeps 4.5:1 against the picture behind it (3:1 when
-  large). After changing the cartoon, `--p-art*` or `--p-veil`, take a
-  screenshot with the text hidden and compare each text's colour with the
-  brightest pixels in its place, in both themes.
-- Look at the reader while they work: in a session or a terminal (scene
-  `work`, set per route in `app.js`) he sinks back and naps.
-- Move on its own beyond the list above, loop, follow quickly, react to
-  errors or destructive actions, or use a status colour.
-- Run when it should not: timers stop while the tab is hidden; under
-  `prefers-reduced-motion` (or a slow-updating display) it is the still
-  picture; on a device that reports little memory, few cores or data saving
-  the default is off.
-
-**Levels** (Profile > Appearance > Presence, stored in this browser):
-`full` (default on a desktop), `subtle` (default below 900px: dimmer, no gaze,
-no swell) and `off` (the plain backdrop, and the orbit rings on the login
-screen).
+**Levels** (Profile > Appearance, stored in this browser): `full` (default), `subtle`
+(paler) and `off` (no large ones; default when the browser is to save data).
 
 **Voice.** Empty states may carry one short, cheerful line in his spirit
 ("Nothing needs you. Thanks, Obama.", "No machine yet. Yes, you can."). The line

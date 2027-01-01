@@ -18,7 +18,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'rules', label: 'Rules', icon: 'edit' },
   { id: 'checks', label: 'Checks', icon: 'check' },
   { id: 'backups', label: 'Backups', icon: 'database' },
-  { id: 'follow-up', label: 'Follow-up', icon: 'check' },
+  { id: 'follow-up', label: 'Follow-up', icon: 'message' },
   { id: 'cleanup', label: 'Cleanup', icon: 'archive' },
   { id: 'about', label: 'About', icon: 'info' },
 ];

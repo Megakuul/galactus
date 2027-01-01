@@ -112,7 +112,7 @@ const needKey = (n) => { const [first, id] = String(n.id).split(':'); return NEE
  *  recently, newest first. What gets settled while it is open leaves it. */
 export function openNotifications() {
   let stop = () => {};
-  return sheet({ title: major('Notifications'), side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
+  return sheet({ title: major('Notifications', { face: true }), side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
     const body = h('div');
     const clear = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.markAllRead(); data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear');
     const row = (n) => h('a', { class: 'row', href: n.url || '/' },
