@@ -13,6 +13,19 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### The order of the projects (D199): what was run
+
+- The console against the demo server in headless Chromium, a laptop and a phone as one user: what
+  was opened or answered on one came first on the other without a reload. With a session of
+  another project open on the laptop, its output moved nothing. A laptop left on a project, come back to or reloaded
+  there, kept the project answered on the phone first. An idea sorted on Home
+  moved its project up. 12 s of agents at work moved nothing. New session, opened by its
+  address, listed the projects as the tab did.
+- `seen.test.mjs`: answers, messages, rollbacks, ideas (own, of others, of Galactus), what the
+  console sends by itself, archived projects, and the time before there were marks. **Not run:** the real
+  server; the order in the search and in the window for a deployment; the button "Try again" on
+  Home (its request is in the test).
+
 ### 3D models with Blender, pictures by Codex only (D198): what was run
 
 - Real, 2026-12-31: an agent that knew nothing but `galactus blender --help` built a main battle

@@ -166,7 +166,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     toastError(err);
     return;
   }
-  const projects = data.projects.value.filter((p) => !p.archived || p.id === projectID);
+  const projects = [...data.recentProjects(), ...data.projects.value.filter((p) => p.archived && p.id === projectID)];
   const clusters = data.clusters.value;
   const ready = clusters.filter((c) => c.machines.length);
   if (!ready.length || !projects.length) {

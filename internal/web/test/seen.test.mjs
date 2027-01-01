@@ -32,6 +32,7 @@ globalThis.fetch = async (url, init) => {
 mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: T0 });
 const seen = await import('../ui/static/js/core/seen.js');
 const data = await import('../ui/static/js/core/data.js');
+const api = await import('../ui/static/js/core/api.js');
 const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise((r) => { setImmediate(r); }); } };
 const pass = async (min) => { mock.timers.tick(min * 60_000); await settle(); };
 const move = (x) => fire('pointermove', { type: 'pointermove', screenX: x, screenY: 0 });
@@ -124,6 +125,51 @@ test('a tab the browser put away starts at the last visit, a reload does not', a
   server.ada.visit = phone;
   await again();
   assert.equal(seen.since.value, Date.parse(phone));
+});
+
+test('the project they had to do with last is first, whatever agents do elsewhere', async () => {
+  const at = (min) => new Date(Date.now() + min * 60_000).toISOString();
+  const names = async () => { await settle(); return data.recentProjects().map((p) => p.id).join(' '); };
+  data.projects.replace([['alt', -900], ['busy', -800], ['chat', -700], ['gone', -1], ['new', -30]].map(([id, min]) => ({ id, name: id, created_at: at(min), archived: id === 'gone' })));
+  const busy = { id: 'sb', project_id: 'busy', updated_at: at(-400) };
+  data.sessions.replace([busy, { id: 'sa', project_id: 'alt', updated_at: at(-300) }]);
+  data.ideas.replace([{ id: 'i1', project_id: 'chat', created_at: at(-20), source: 'discord', user_id: '' }, { id: 'i2', project_id: 'alt', created_at: at(-5), source: 'galactus', user_id: '' }, { id: 'i3', project_id: 'alt', created_at: at(-5), source: 'web', user_id: 'bob' }]);
+  assert.equal(await names(), 'chat new busy alt');
+  // From before projects had marks: the session they looked at tells.
+  seen.mark('sa', at(-10));
+  assert.equal(await names(), 'alt chat new busy');
+  data.sessions.upsert({ ...busy, updated_at: at(0) });
+  assert.equal(await names(), 'alt chat new busy', 'an agent worked');
+  move(5);
+  // An old session, opened now. What its agent does in front of them is not theirs.
+  seen.markOpened('busy');
+  assert.equal(await names(), 'busy alt chat new');
+  await pass(1);
+  seen.markProject('alt');
+  await pass(1);
+  const now = at(0);
+  seen.markSession({ ...busy, updated_at: now });
+  assert.ok(seen.has('sb', now));
+  assert.equal(await names(), 'alt busy chat new');
+  await pass(1);
+  await data.answerQuestion({ id: 'q1', project_id: 'new' }, 'yes');
+  assert.equal(await names(), 'new alt busy chat');
+  await pass(1);
+  await api.sessions.send('sa', 'Try again.');
+  assert.equal(await names(), 'alt new busy chat');
+  await pass(1);
+  await api.ideas.editing('i1', true);
+  await api.disk.move({ project_id: 'busy', session_id: '', to: 'd' });
+  assert.equal(await names(), 'alt new busy chat', 'nothing they did in a project');
+  move(6);
+  await api.ideas.move('i9', 'chat');
+  assert.equal(await names(), 'chat alt new busy');
+  await pass(1);
+  await api.deploy.rollback('busy', 'c');
+  assert.equal(await names(), 'busy chat alt new');
+  await pass(0.1);
+  assert.ok(server.ada['p:busy'] && server.ada['p:new'], 'for the other devices');
+  for (const c of [data.projects, data.sessions, data.ideas]) c.replace([]);
 });
 
 test('a notification read elsewhere, and is not announced', async () => {

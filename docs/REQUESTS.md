@@ -1016,3 +1016,9 @@ automatic start of ideas to be on. [ ] Not seen: a round in a real project such 
 [b] Questions of this kind are withdrawn at the first start and their sessions go on. [x] A tank built with
 it on a machine. Seen 2026-12-31 (`VERIFIED.md`). [ ] Not seen: the withdrawal on the real server,
 a picture by Codex there.
+
+### Asked on 2027-01-01 (order of the projects)
+"you should probably sort the prjects in the tab in a smart way. for example: last interaction"
+
+**Audit:** [b] By the person's own last interaction, on all devices, also where a project is chosen
+(D199, R9.17). [ ] Not seen: on the real server; messages on Discord do not count.

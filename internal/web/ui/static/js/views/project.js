@@ -8,6 +8,7 @@ import * as prefs from '../core/prefs.js';
 import { can, seesAll, mayUse, mayManage } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
+import * as seen from '../core/seen.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, atWork, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
@@ -330,6 +331,7 @@ export function mount(root, params, ctx) {
     const manage = mayManage('project', id);
     const withSettings = hasProjectSettings() && manage;
     ctx.setTitle(project.name);
+    seen.markOpened(id);
     const moreBtn = iconButton('more-v', 'Project actions', { onclick: () => menu(moreBtn, [
       project.github_repo ? { icon: 'external', label: 'Open on GitHub', href: `https://github.com/${project.github_repo}`, external: true } : null,
       work ? { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') } : null,

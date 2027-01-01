@@ -47,8 +47,7 @@ function items() {
     add('Sessions', 'agents', data.sessionTitle(s), `${data.projectName(s.project_id)} · ${agentShort(s.agent)} · ${sessionLabel(s)}`, () => go(`/sessions/${s.id}`), s.branch || '');
     Object.assign(out[out.length - 1], { agent: s.agent, closed: s.state === 'closed' });
   }
-  for (const p of data.projects.value) {
-    if (p.archived) continue;
+  for (const p of data.recentProjects()) {
     add('Projects', 'projects', p.name, p.github_repo || p.slug, () => go(`/projects/${p.id}`), p.slug);
     out[out.length - 1].project = p;
   }

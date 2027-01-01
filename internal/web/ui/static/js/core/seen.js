@@ -1,13 +1,15 @@
 // What this person has seen, on any of their devices. A mark is a name and
 // the time up to which it was seen: a session by its ID, `d:ID` a failed
-// deployment that was put aside, `n:ID` a notification, `visit` when Galactus
-// was last in front of them. The server keeps the latest of each and tells the
-// other devices; this browser keeps a copy, and what it could not send yet.
+// deployment that was put aside, `n:ID` a notification, `p:ID` when they last
+// had to do with a project, `visit` when Galactus was last in front of them.
+// The server keeps the latest of each and tells the other devices; this browser
+// keeps a copy, and what it could not send yet.
 
 import * as api from './api.js';
 import * as sse from './sse.js';
 import { signal } from './store.js';
 import { pref } from './prefs.js';
+import { usedMark } from '../lib/recent.js';
 
 const MIN = 60_000;
 /** Untouched for this long, a screen has nobody in front of it. */
@@ -54,6 +56,25 @@ export function mark(name, at = new Date().toISOString()) {
 /** A session's output, as far as it is now; only when somebody looks. */
 export function markSession(s) {
   if (s && present()) mark(s.id, s.updated_at);
+}
+
+/** They did something in a project: lists of projects begin with it. */
+export function markProject(id) {
+  if (id && present()) mark(usedMark(id));
+}
+
+// A page that is reloaded, or that the browser had put away, comes back to what
+// was open before. Nobody opened that now.
+let kept = typeof document !== 'undefined' && typeof location !== 'undefined'
+  && (document.wasDiscarded || !['navigate', undefined].includes(globalThis.performance?.getEntriesByType?.('navigation')[0]?.type)) ? location.pathname : '';
+/** They opened a project or a session of it; not for a screen they only come back to. */
+export function markOpened(projectID) {
+  const back = kept && kept === location.pathname;
+  kept = '';
+  if (back) return;
+  if (present()) { markProject(projectID); return; }
+  // In a tab behind this one: when they turn to it.
+  const stop = onBack(() => { stop(); markProject(projectID); });
 }
 
 /** @param {boolean} [leaving] the page may be gone before an answer comes */
@@ -181,6 +202,10 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && document
 
 // ------------------------------------------------------------ login and out
 
+let loading = Promise.resolve();
+/** Resolves once the marks of the other devices are here, or cannot be had. */
+export const ready = () => loading;
+
 /** `id` logged in. True when the browser was somebody else's before. */
 export function enter(id) {
   const other = whose.value !== null && whose.value !== id;
@@ -198,12 +223,13 @@ export function enter(id) {
   whose.set(id);
   user = id;
   // Only a reload within the same visit goes on with its start.
-  let kept = 0;
+  let start = 0;
   try {
-    if (Date.now() - Number(sessionStorage.getItem(HERE)) < AWAY) kept = Number(sessionStorage.getItem(SINCE)) || 0;
+    if (Date.now() - Number(sessionStorage.getItem(HERE)) < AWAY) start = Number(sessionStorage.getItem(SINCE)) || 0;
   } catch { /* private mode */ }
-  setSince(kept || ms(marks.value.visit));
-  load().then((ok) => { if (ok && !kept && user === id) setSince(ms(marks.value.visit)); });
+  setSince(start || ms(marks.value.visit));
+  loading = load();
+  loading.then((ok) => { if (ok && !start && user === id) setSince(ms(marks.value.visit)); });
   return other;
 }
 

@@ -314,7 +314,8 @@ Types are in `internal/core/deploy.go`.
 
 Each user has marks for what they have seen, on any device: a name and the time
 up to which. The console uses the ID of a session, `d:ID` for a failed deployment
-that was put aside, `n:ID` for a notification and `visit` for the end of the last visit.
+that was put aside, `n:ID` for a notification, `p:ID` for when they last had to do with a
+project and `visit` for the end of the last visit.
 
 | Method | Path | Body -> Response |
 |---|---|---|

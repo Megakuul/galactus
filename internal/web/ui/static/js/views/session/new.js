@@ -127,7 +127,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   requestAnimationFrame(fit);
   if (!isTouch()) input.focus();
 
-  data.need('projects', 'accounts', 'meta').then(() => { if (s.alive) build(); }).catch((err) => {
+  Promise.all([data.need('projects', 'accounts', 'meta'), data.needUsed()]).then(() => { if (s.alive) build(); }).catch((err) => {
     if (s.alive) mount(setup, note(`The projects and accounts could not be loaded: ${errMsg(err)}`, { tone: 'danger', icon: 'alert' }));
   });
 

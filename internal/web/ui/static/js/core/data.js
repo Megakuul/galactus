@@ -15,8 +15,9 @@ import { byPriority } from '../lib/priority.js';
 import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
 import { byRole } from '../lib/access.js';
 import { needsOf } from '../lib/overview.js';
+import { lastUsed, projectOf, recentFirst } from '../lib/recent.js';
 import { clusterPath, failedOver, restoreView, restoresEnded, lostServers, lostText, serverMatter } from '../lib/cluster.js';
-import { me, can, mayUse, mayManage, shares, seesAll, forget } from './me.js';
+import { me, can, isAdmin, mayUse, mayManage, shares, seesAll, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -262,8 +263,19 @@ export async function answerQuestion(q, text) {
 
 // ---------------------------------------------------------------- lookups
 
-/** The projects the user may start sessions in and give ideas to. */
-export const workable = () => projects.value.filter((p) => !p.archived && mayUse('project', p.id));
+/** Project ID -> when this user last had to do with it (lib/recent.js). Only the owner writes on Discord. */
+export const used = computed([projects, sessions, ideas, seen.marks, me], (p, s, i, marks, user) => lastUsed({ projects: p, sessions: s, ideas: i }, marks, [...(user ? [user.id] : []), ...(isAdmin() ? [''] : [])]));
+/** Loads what `used` is made of, as far as it can be had. */
+export const needUsed = () => Promise.all([need('projects', 'sessions', 'ideas').catch(() => {}), seen.ready()]);
+// Whatever they do in a project, from whichever screen, is using it.
+api.onAct((path, body) => seen.markProject(projectOf(path, body, {
+  sessions: (id) => sessions.get(id), ideas: (id) => ideas.get(id), questions: (id) => questions.get(id) || answers.get(id)?.question,
+  deployments: (id) => deployments.get(id), jobs: (id) => jobs.get(id), previews: (id) => previews.get(id),
+})));
+/** The projects that are not archived, the one used last first: for every list to go to or choose from. */
+export const recentProjects = () => recentFirst(projects.value.filter((p) => !p.archived), used.value);
+/** Those of them the user may start sessions in and give ideas to. */
+export const workable = () => recentProjects().filter((p) => mayUse('project', p.id));
 /** False for someone who can only look: there is nothing "New session" could lead to. */
 export const mayStart = () => can('projects.create') || workable().length > 0;
 /** Whether there is a place for an idea of the user's: a project, or the unsorted ones. */

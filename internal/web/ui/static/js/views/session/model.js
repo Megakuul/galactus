@@ -121,6 +121,7 @@ export function createModel(id) {
     api.sessions.artifacts(id).then((v) => m.artifacts.set(v)).catch(() => {});
   }, 1200);
 
+  let opened = false;
   m.reload = async () => {
     m.status.set({ status: 'loading', error: null });
     try {
@@ -128,6 +129,8 @@ export function createModel(id) {
       m.session.set(sess);
       data.sessions.upsert(sess);
       seen.markSession(sess);
+      if (!opened) seen.markOpened(sess.project_id);
+      opened = true;
       m.status.set({ status: 'ready', error: null });
       loadAround();
     } catch (err) {

@@ -89,8 +89,18 @@ export const pause = (ms, signal) => new Promise((resolve, reject) => {
   if (signal) signal.addEventListener('abort', stop, { once: true });
 });
 
+let acted = null;
+/** Registers the function that hears of every request that changed something: its path and its body, if that is JSON. */
+export function onAct(fn) { acted = fn; }
+
 /** One request; a restart of Galactus only makes it take longer. */
 async function send(method, path, init, opts) {
+  const res = await sendPatiently(method, path, init, opts);
+  if (acted && method !== 'GET' && method !== 'HEAD') acted(path, typeof init.body === 'string' ? JSON.parse(init.body) : {});
+  return res;
+}
+
+async function sendPatiently(method, path, init, opts) {
   let lost = 0; // since when nobody answers
   let long = 0;
   for (let i = 0; ; i++) {

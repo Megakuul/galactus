@@ -971,6 +971,18 @@ one (D178). A Windows machine is a node of its own (R7.5).
 - **Note:** It needs the automatic start of ideas (R2.6), which an administrator switches on for the
   whole server; the tab says so when it is off. What is being built when you switch it off is finished.
 
+### R9.17 My projects first
+
+- **Wants:** Not to search for what one is busy with: "you should probably sort the
+  projects in the tab in a smart way. for example: last interaction".
+- **Behaves:** The project you had to do with last is first, in the tab and wherever a project is
+  chosen; the card says when that was. Only what you do counts, not what agents do, and it
+  counts on all your devices (D199).
+- **Proof:** Answer a question of a project on the phone: it is first on the laptop too. Agents
+  that work elsewhere all night do not change that.
+- **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For real:** no.
+- **Note:** Messages written on Discord do not count: the bot does not know which user of the console writes.
+
 ## R10 Deployments to clusters
 
 Behaviour in `docs/cluster.md`, code in `internal/deploy`.

@@ -91,6 +91,7 @@ export function openIdeaCapture(init = {}) {
   return sheet({ title: 'Capture an idea', onClose: () => s.dispose() }, (close) => {
     const form = ideaBox(s, { projectID: init.projectID, autofocus: true, onSaved: () => close() });
     s.on(data.projects, form.refresh);
+    s.on(data.used, form.refresh);
     form.startButton.addEventListener('click', async () => {
       const v = form.take();
       close();

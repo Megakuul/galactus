@@ -347,6 +347,17 @@ administrator or maintainer, who then shares the project.
 Nothing else on GitHub changes: the old repository and its pull requests stay
 as they are.
 
+**The order of the projects.** The one you had to do with last is first: you
+opened it or one of its sessions, or did something in it from any screen: wrote,
+asked, answered, noted or sorted an idea, deployed. The card says when ("used 2 h
+ago"). What agents and Galactus do by themselves moves nothing, so cards stay where
+they are while you look, and neither does a screen that was left open on a project, or
+that you come back to or reload. A
+project you never used counts from when it was created. The order is yours alone and the same
+on all your devices, also where you choose a project: for a new session, an
+idea, a question, a deployment, and in the search. What you write in a session on
+Discord does not count; an idea from there does.
+
 **Project page** (**Projects > a project**) has tabs:
 
 - **Memory**: the four files as they are on the default branch, so a
