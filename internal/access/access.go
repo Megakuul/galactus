@@ -166,7 +166,7 @@ const (
 func (k Kind) Valid() bool { return k == Project || k == Account || k == Node }
 
 // Everyone is the grantee that stands for every user, present and future.
-const Everyone = "*"
+const Everyone = core.Everyone
 
 // User is a person with a login.
 type User struct {
@@ -277,6 +277,11 @@ type Service struct {
 	sessions map[string]string   // session ID -> user ID
 	writers  map[string][]string // session ID -> user IDs, see SessionWriters
 	onShares []func()
+	onPeople []func()
+
+	// OnlyAdminsDrive: without the sandbox nobody else may tell an agent
+	// anything, answers included. Set before use.
+	OnlyAdminsDrive bool
 }
 
 // OnShares calls f after every change of who owns something or whom it is
@@ -292,6 +297,24 @@ func (s *Service) OnShares(f func()) {
 func (s *Service) sharesChanged() {
 	s.mu.RLock()
 	fs := s.onShares
+	s.mu.RUnlock()
+	for _, f := range fs {
+		f()
+	}
+	s.peopleChanged()
+}
+
+// OnPeople calls f after every change of who is here and what they may do. It
+// must not wait for anything of this service.
+func (s *Service) OnPeople(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onPeople = append(s.onPeople, f)
+}
+
+func (s *Service) peopleChanged() {
+	s.mu.RLock()
+	fs := s.onPeople
 	s.mu.RUnlock()
 	for _, f := range fs {
 		f()
@@ -428,6 +451,7 @@ func (s *Service) putUser(ctx context.Context, u User) error {
 	s.mu.Lock()
 	s.users[u.ID] = u
 	s.mu.Unlock()
+	s.peopleChanged()
 	return nil
 }
 
@@ -598,6 +622,7 @@ func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
 	s.mu.Lock()
 	delete(s.users, id)
 	s.mu.Unlock()
+	s.peopleChanged()
 	return nil
 }
 

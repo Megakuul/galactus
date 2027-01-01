@@ -323,9 +323,11 @@ export function createComposer(model, opts) {
         other && !other.by_itself ? moveButton(sess, other) : null, tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';
     } else if (sess.state === 'waiting' && model.questions.value.length) {
-      content = [icon('question'), h('span', { class: 'grow' }, plural(model.questions.value.length, 'question'), ' waiting for your answer'),
+      const list = model.questions.value;
+      const mine = list.filter((q) => !data.forName(q.for)).length;
+      content = [icon('question'), h('span', { class: 'grow' }, mine ? `${plural(mine, 'question')} waiting for your answer` : `Waiting for an answer from ${data.forName(list[0].for)}`),
         button('Show', { size: 'sm', onclick: opts.onShowQuestion })];
-      banner.dataset.tone = 'attention';
+      banner.dataset.tone = mine ? 'attention' : 'muted';
     } else if (sess.state === 'paused') {
       const go = button('Resume', { size: 'sm', icon: 'play', onclick: () => busy(go, () => model.resume()).catch(() => {}) });
       content = [icon('pause'), h('span', { class: 'grow' }, sess.packed ? 'Packed: its files are in an archive to save space. Resume puts them back, which can take some minutes, and it continues where it was.' : 'Paused. Nothing of this session is running; it continues where it left off.'), go];

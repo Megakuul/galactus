@@ -339,6 +339,42 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		return out, nil
 	})
+	api("POST /questions/{id}/pass", func(r *http.Request) (any, error) {
+		var in struct {
+			To   string `json:"to"`
+			Note string `json:"note"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		q := s.questions[r.PathValue("id")]
+		switch {
+		case q == nil:
+			return nil, notFound("question")
+		case q.Answered:
+			return nil, conflict("the question was already answered")
+		case in.To != everyone && !s.mayAnswer(s.users[in.To], q):
+			return nil, invalid("that person cannot answer questions of this project")
+		}
+		now := *q
+		now.For, now.PassedBy, now.PassNote = in.To, s.userL(r).ID, strings.TrimSpace(in.Note)
+		s.questions[q.ID] = &now
+		s.publish(core.TopicQuestion, &now)
+		return &now, nil
+	})
+	api("GET /questions/{id}/people", func(r *http.Request) (any, error) {
+		q := s.questions[r.PathValue("id")]
+		if q == nil {
+			return nil, notFound("question")
+		}
+		out := []obj{}
+		for _, u := range sorted(s.users, func(a, b *user) bool { return a.CreatedAt.Before(b.CreatedAt) }) {
+			if s.mayAnswer(u, q) {
+				out = append(out, obj{"id": u.ID, "name": u.Name, "role": u.Role})
+			}
+		}
+		return out, nil
+	})
 	api("POST /questions/{id}/answer", func(r *http.Request) (any, error) {
 		var in struct {
 			Answer string `json:"answer"`

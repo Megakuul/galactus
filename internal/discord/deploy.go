@@ -89,7 +89,15 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	}
 	alert := terminal && d.State != core.DeployLive
 	if alert {
-		text = b.userMention() + " " + text
+		by := d.SessionID
+		if by == "" && b.deps.Deliveries != nil {
+			if all, err := b.deps.Deliveries(ctx, d.ProjectID, 200); err == nil {
+				by = core.ShippedBy(d, all)
+			}
+		}
+		var start string
+		start, alert = b.callForSession(ctx, by, d.ProjectID)
+		text = start + " " + text
 	}
 	b.record(ctx, histEntry{Key: "dep:" + d.ID, T: orNow(d.EndedAt, orNow(d.StartedAt, b.now())), Kind: histDeploy,
 		ProjectID: d.ProjectID, SessionID: d.SessionID, Text: deployHistText(cluster, d)})

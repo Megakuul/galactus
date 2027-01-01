@@ -134,6 +134,20 @@ type Deployment struct {
 	EndedAt   time.Time `json:"ended_at"`
 }
 
+// ShippedBy is the session a deployment comes from, also when an update of the
+// default branch started it: whose work that was is in the deliveries. "" when
+// nobody knows.
+func ShippedBy(d Deployment, deliveries []Delivered) string {
+	if d.SessionID == "" && d.Commit != "" {
+		for _, x := range deliveries {
+			if x.Commit == d.Commit {
+				return x.SessionID
+			}
+		}
+	}
+	return d.SessionID
+}
+
 type BackupSnapshot struct {
 	ID        string    `json:"id"`
 	Time      time.Time `json:"time"`

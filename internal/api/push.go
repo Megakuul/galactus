@@ -112,7 +112,7 @@ type pusher struct {
 
 	mu        sync.Mutex
 	lastState map[string]core.SessionState
-	seenQ     map[string]struct{}
+	seenQ     map[string]string // question ID -> whom it was for when told
 	seenOrder []string
 	// seenDeploy remembers which end of a deployment was already announced;
 	// the topic is published for every step and may repeat the last one.
@@ -148,7 +148,7 @@ func newPusher(s *Server) (*pusher, error) {
 		s:          s,
 		client:     newPushClient(),
 		lastState:  map[string]core.SessionState{},
-		seenQ:      map[string]struct{}{},
+		seenQ:      map[string]string{},
 		seenDeploy: map[string]core.DeploymentState{},
 		lostLogins: map[string]bool{},
 		failedOnto: map[string][]string{},
@@ -436,18 +436,24 @@ func (p *pusher) start() {
 func (p *pusher) handle(m core.Message) {
 	tags := p.settled(m)
 	closed := p.justClosed(m)
+	whose := p.whose(tags)
 	p.forget(tags)
+	if tag, was := p.passedOn(m); tag != "" {
+		whose[tag] = was
+		tags = append(tags, tag)
+	}
 	if len(tags) > 0 || closed != nil {
 		p.s.wg.Add(1)
 		go func() {
 			defer p.s.wg.Done()
 			if closed != nil {
 				more := p.unreadable(*closed)
+				maps.Copy(whose, p.whose(more))
 				p.forget(more)
 				tags = append(tags, more...)
 			}
 			if len(tags) > 0 {
-				p.owe(tags, m)
+				p.owe(tags, whose, m)
 			}
 		}()
 	}
@@ -679,10 +685,11 @@ func (p *pusher) forQuestion(q core.Question) *pushPayload {
 	if q.Answered || q.ID == "" {
 		return nil
 	}
+	who := p.s.concerns(p.s.ctx, q)
 	p.mu.Lock()
-	_, seen := p.seenQ[q.ID]
+	told, seen := p.seenQ[q.ID]
+	p.seenQ[q.ID] = who
 	if !seen {
-		p.seenQ[q.ID] = struct{}{}
 		p.seenOrder = append(p.seenOrder, q.ID)
 		if len(p.seenOrder) > 1024 {
 			delete(p.seenQ, p.seenOrder[0])
@@ -690,12 +697,20 @@ func (p *pusher) forQuestion(q core.Question) *pushPayload {
 		}
 	}
 	p.mu.Unlock()
-	if seen {
+	// It is news again for whoever gets it from somebody else.
+	if seen && (told == "" || told == who) {
 		return nil
 	}
+	what, body := "Question", strings.TrimSpace(q.Text)
+	if by := p.userName(q.PassedBy); by != "" {
+		what = "Question from " + by
+		if q.PassNote != "" {
+			body = "“" + truncate(q.PassNote, maxPushBody/2) + "” " + body
+		}
+	}
 	return &pushPayload{
-		Title:      p.title("Question", q.ProjectID),
-		Body:       truncate(strings.TrimSpace(q.Text), maxPushBody),
+		Title:      p.title(what, q.ProjectID),
+		Body:       truncate(body, maxPushBody),
 		URL:        "/", // the inbox
 		Tag:        "question-" + q.ID,
 		Kind:       "question",
@@ -838,6 +853,46 @@ func (p *pusher) title(what, projectID string) string {
 		return what
 	}
 	return proj.Name + ": " + what
+}
+
+// userName is a user's name for a notification text, "" when unknown.
+func (p *pusher) userName(id string) string {
+	if id == "" {
+		return ""
+	}
+	u, err := p.s.access.User(p.s.ctx, id)
+	if err != nil {
+		return ""
+	}
+	return u.Name
+}
+
+// whose says who was told under each tag.
+func (p *pusher) whose(tags []string) map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make(map[string]string, len(tags))
+	for _, t := range tags {
+		out[t] = p.news[t].For
+	}
+	return out
+}
+
+// passedOn returns the tag of an open question that is for somebody else than
+// was told, and who that was.
+func (p *pusher) passedOn(m core.Message) (tag, was string) {
+	q, ok := deref(m.Payload).(core.Question)
+	if !ok || q.Answered || q.ID == "" {
+		return "", ""
+	}
+	who := p.s.concerns(p.s.ctx, q)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	rec, told := p.news["question-"+q.ID]
+	if !told || rec.For == "" || rec.For == who {
+		return "", ""
+	}
+	return "question-" + q.ID, rec.For
 }
 
 // settled returns the tags of the notifications that a bus message makes
@@ -994,8 +1049,8 @@ func newest(tags []string) []string {
 }
 
 // owe notes the notifications to take off the screens of everybody who got
-// them, and has them closed after a moment.
-func (p *pusher) owe(tags []string, m core.Message) {
+// them, and has them closed after a moment. whose is who was told, by tag.
+func (p *pusher) owe(tags []string, whose map[string]string, m core.Message) {
 	ctx, cancel := context.WithTimeout(p.s.ctx, pushSendTimeout)
 	defer cancel()
 	subs, err := p.recipients(ctx, m)
@@ -1011,7 +1066,15 @@ func (p *pusher) owe(tags []string, m core.Message) {
 		if !sub.Close || isQuestion && q.AskedAt.Before(sub.CreatedAt) && !q.AskedAt.IsZero() {
 			continue
 		}
-		p.owed[key] = newest(append(p.owed[key], tags...))
+		for _, tag := range tags {
+			if !isFor(whose[tag], sub) {
+				continue // never told of it
+			}
+			if isQuestion && !q.Answered && p.isNews(q, sub) {
+				continue // it gets a new one under the same tag
+			}
+			p.owed[key] = newest(append(p.owed[key], tag))
+		}
 	}
 	if len(p.owed) == 0 || p.closing {
 		return
@@ -1026,6 +1089,18 @@ func (p *pusher) owe(tags []string, m core.Message) {
 			p.sendCloses()
 		}
 	}()
+}
+
+// isFor reports whether what concerns a user is for a device. One nobody is
+// known for was the only user's.
+func isFor(userID string, sub pushSubscription) bool {
+	return userID == "" || userID == core.Everyone || sub.User == "" || sub.User == userID
+}
+
+// isNews reports whether a device is told of an open question: whoever passed
+// it on, or took it over, knows.
+func (p *pusher) isNews(q core.Question, sub pushSubscription) bool {
+	return isFor(q.For, sub) && (q.PassedBy == "" || sub.User != q.PassedBy)
 }
 
 // takeOwed hands over what is to be closed at a subscription.
@@ -1125,17 +1200,22 @@ func (p *pusher) send(n *pushPayload, m core.Message, only []string) (left []str
 		p.s.log.Warn("api: listing push subscriptions failed", "err", err)
 		return nil, err
 	}
+	who := p.s.concerns(ctx, m.Payload)
+	q, isQuestion := deref(m.Payload).(core.Question)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for key, sub := range subs {
 		if only != nil && !slices.Contains(only, key) {
 			continue
 		}
+		if !isFor(who, sub) || isQuestion && !p.isNews(q, sub) {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			out := *n
-			out.Close = p.takeOwed(key)
+			out.Close = slices.DeleteFunc(p.takeOwed(key), func(t string) bool { return t == n.Tag })
 			if !p.deliver(ctx, key, sub, out, n.Tag) {
 				p.giveBack(key, out.Close)
 				mu.Lock()

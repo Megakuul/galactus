@@ -51,6 +51,11 @@ func (u *user) admin() bool { return u != nil && u.Role == roleAdmin && !u.Disab
 // blocked: an administrator never is.
 func (u *user) blocked() bool { return u.Block != nil && u.Role != roleAdmin }
 
+// mayAnswer: whoever may work in its project: locked.
+func (s *server) mayAnswer(u *user, q *core.Question) bool {
+	return u.active() && s.projectLevel(u, q.ProjectID) >= levelUse
+}
+
 func (u *user) active() bool { return u != nil && !u.Disabled && !u.blocked() }
 
 // everything: reaches every project, account and node.
@@ -354,7 +359,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return atLeast(s.projectLevel(u, id), want)
 	case strings.HasPrefix(path, "/sessions/{id}"):
 		return atLeast(s.sessionLevel(u, id), want)
-	case path == "/questions/{id}/answer":
+	case path == "/questions/{id}/answer", path == "/questions/{id}/pass", path == "/questions/{id}/people":
+		want = levelUse
 		if q := s.questions[id]; q != nil {
 			return atLeast(s.projectLevel(u, q.ProjectID), want)
 		}

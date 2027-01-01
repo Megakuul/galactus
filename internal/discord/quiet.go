@@ -205,6 +205,9 @@ func (b *Bot) flushQueued(ctx context.Context, since time.Time) error {
 		if err != nil || qu.Answered {
 			continue
 		}
+		if _, mine := b.addressee(ctx, qu.For); !mine {
+			continue // passed on meanwhile
+		}
 		l := "• "
 		if n := names[qu.ProjectID]; n != "" {
 			l += "[" + n + "] "

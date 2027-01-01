@@ -689,6 +689,9 @@ type Session struct {
 	Packed bool `json:"packed,omitempty"`
 	// Own is set when Galactus thought of the work itself (onward.go).
 	Own OwnWork `json:"own,omitempty"`
+	// For is the user who is told when it needs somebody, Everyone for all who
+	// may work in the project. Only in the web API, never stored.
+	For string `json:"for,omitempty"`
 }
 
 // AtWork: an agent is working on it now.
@@ -1039,6 +1042,13 @@ type Question struct {
 	Recommended string `json:"recommended,omitempty"`
 	// Details is background the user reads only if the question is not enough.
 	Details string `json:"details,omitempty"`
+	// For is the user the question is addressed to, Everyone for all who may
+	// answer. Others may still see and answer it, but are not told of it.
+	For string `json:"for,omitempty"`
+	// PassedBy is the user who handed the question to For, with PassNote as a
+	// word about why; "" while it is with whom it was asked.
+	PassedBy string `json:"passed_by,omitempty"`
+	PassNote string `json:"pass_note,omitempty"`
 }
 
 // Idea is a note the user dropped (web UI or Discord) without a session.

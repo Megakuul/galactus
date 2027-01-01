@@ -15,6 +15,7 @@ import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress, toggle, toastError } from '../../ui/kit.js';
 import { accountFor, limitCovers, modelLimits, needsLogin } from '../../lib/usage.js';
 import { loginButton } from './handoff.js';
+import { passRow } from '../../ui/pass.js';
 import { planList, answerBox, openJobLog } from './toolviews.js';
 import { projectBadges, pushes } from '../project-settings.js';
 
@@ -73,7 +74,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   const paintStatus = () => {
     const sess = model.session.value;
     if (!sess) return;
-    const act = activity(tl, sess.state, sess.waits_for_room);
+    const act = activity(tl, sess.state, sess.waits_for_room, data.waitsForName(sess));
     const acct = data.accounts.get(sess.account_id);
     const rows = h('dl', { class: 'kv' });
     const add = (k, v) => { if (v != null && v !== '') rows.append(h('dt', null, k), h('dd', null, v)); };
@@ -201,8 +202,8 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     // Rebuilding would discard a half-typed answer; only add and remove.
     const have = new Map([...questionsB.body.children].filter((c) => c.dataset.leaving === undefined).map((c) => [c.dataset.q, c]));
     for (const q of list) {
-      if (have.has(q.id)) { have.delete(q.id); continue; }
-      questionsB.body.append(h('div', { class: 'panel-question', dataset: { q: q.id } }, h('div', { class: 'small panel-question-text' }, markdown(q.text)), mayUse('project', q.project_id) ? answerBox(q, { compact: true }) : null));
+      if (have.has(q.id)) { have.get(q.id).querySelector('.pass-row').paint(q); have.delete(q.id); continue; }
+      questionsB.body.append(h('div', { class: 'panel-question', dataset: { q: q.id } }, h('div', { class: 'small panel-question-text' }, markdown(q.text)), mayUse('project', q.project_id) ? answerBox(q, { compact: true }) : null, passRow(q)));
     }
     for (const c of have.values()) leave(c, paintQuestions);
   };
@@ -299,7 +300,8 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   // activity line would read differently.
   let lastAct = '';
   s.on(model.streamed, () => {
-    const act = activity(tl, model.session.value ? model.session.value.state : '', model.session.value?.waits_for_room).text;
+    const sess = model.session.value;
+    const act = activity(tl, sess?.state || '', sess?.waits_for_room, sess ? data.waitsForName(sess) : '').text;
     if (act !== lastAct) { lastAct = act; paintStatus(); }
   });
   s.on(shares, () => { paintStatus(); paintBranch(); paintPreviews(); });
@@ -324,6 +326,8 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   s.on(model.pr, paintBranch);
   s.on(model.delivery, paintBranch);
   s.on(model.questions, paintQuestions);
+  s.on(data.questions, paintStatus);
+  s.on(data.users, () => { paintQuestions(); paintStatus(); });
   s.on(model.jobs, paintJobs);
   s.on(model.changed, paintAgents);
   s.on(model.previews, paintPreviews);

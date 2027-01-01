@@ -940,6 +940,26 @@ your last visit on any of them. It is yours alone; others who work on the
 project keep their own. A screen nobody has touched for five minutes marks
 nothing as seen.
 
+### When several people use Galactus
+
+A question goes to one person: whoever wrote to the session last, or started it if nobody wrote since. It is in their
+**Needs you**, on their phone and counted for them, and nobody else is disturbed. The same holds for a session that stopped and a failed
+deployment; a lost login goes to the owner of the account. If that person was removed or blocked, it goes to whoever started the session, then
+to the owner of the project, then to everyone who may answer, so none is lost.
+
+What waits for others is one folded line below your own: **Waiting for others: 2 for Anna**. Open it to
+look, to answer, or to press **Take over**.
+
+**Pass on**, on every question, hands it to somebody else: press their name, with a word why if you like ("you know the
+schema"). It leaves your list, they are notified and read your word with the question. **Undo** or **Take over** gets it
+back. **Whoever knows** asks everyone who may answer. Only this question moves: the next one of the session
+comes to you again. Only people who may work in the project can be chosen.
+
+On Discord the bot knows one person, the administrator who has been there longest. It mentions them for their own questions;
+those for others are posted there too, with the name and without a mention.
+
+### Closed sessions and questions
+
 When a session is closed, its open questions leave the inbox: nobody would read
 the answer. After a handoff they stay, because the new session goes on with
 them. The questions of a session whose user is blocked or disabled are hidden

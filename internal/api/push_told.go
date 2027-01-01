@@ -34,11 +34,15 @@ type toldRecord struct {
 	State string    `json:"state,omitempty"`
 	At    time.Time `json:"at"`
 	Onto  string    `json:"onto,omitempty"` // of a deployment, see failedOnto
+	// For is who was told (Server.concerns), "" when that was not recorded.
+	For string `json:"for,omitempty"`
 }
 
 // record is what is remembered of a notification about m.
 func (p *pusher) record(m core.Message) toldRecord {
-	rec := toldRecord{At: p.s.now()}
+	ctx, cancel := context.WithTimeout(p.s.ctx, 3*time.Second)
+	defer cancel()
+	rec := toldRecord{At: p.s.now(), For: p.s.concerns(ctx, m.Payload)}
 	switch v := deref(m.Payload).(type) {
 	case core.Session:
 		rec.State = string(v.State)
@@ -104,7 +108,7 @@ func (p *pusher) loadTold(ctx context.Context) error {
 		p.news[tag] = rec
 		switch kind {
 		case "question":
-			p.seenQ[id] = struct{}{}
+			p.seenQ[id] = rec.For
 			p.seenOrder = append(p.seenOrder, id)
 		case "session":
 			p.lastState[id] = core.SessionState(rec.State)

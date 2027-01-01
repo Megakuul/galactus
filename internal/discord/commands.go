@@ -437,6 +437,9 @@ func (b *Bot) cmdStatus(i *dg.Interaction) {
 		if n := names[q.ProjectID]; n != "" {
 			l = "• [" + n + "] " + truncate(firstLine(q.Text), 100)
 		}
+		if name, mine := b.addressee(ctx, q.For); !mine {
+			l += " (for " + plainName(name) + ")"
+		}
 		var rec questionPost
 		if ok, _ := b.kvGetJSON(ctx, nsQuestion, q.ID, &rec); ok && len(rec.MessageIDs) > 0 {
 			l += fmt.Sprintf(" [→](https://discord.com/channels/%s/%s/%s)", b.cfg.GuildID, rec.ChannelID, rec.MessageIDs[0])

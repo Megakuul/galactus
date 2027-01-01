@@ -1051,7 +1051,7 @@ func TestQuestionRecommendation(t *testing.T) {
 	q := core.Question{ID: "q1", Text: "Which database?", Options: []string{"SQLite", "Postgres"},
 		OptionNotes: []string{"nothing to run", ""}, Recommended: "SQLite", Details: "One writer.\nSmall data."}
 	h := newHarness(t)
-	got := strings.Join(h.bot.renderQuestion(q, modeButtons), "")
+	got := strings.Join(h.bot.renderQuestion(t.Context(), q, modeButtons), "")
 	for _, want := range []string{"\n> One writer.\n> Small data.", "**SQLite** (recommended): nothing to run", "\n**Postgres**\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)

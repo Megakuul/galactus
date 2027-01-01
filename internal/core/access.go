@@ -12,6 +12,10 @@ const (
 	KindCluster = "cluster"
 )
 
+// Everyone stands for every user: as a grantee of a share, and as whom
+// something concerns when it is nobody's in particular.
+const Everyone = "*"
+
 // Access says what the users of the installation may use. It is asked by
 // the parts that act on a user's behalf without the user being there: the
 // session manager when it picks a model account, the node scheduler when it

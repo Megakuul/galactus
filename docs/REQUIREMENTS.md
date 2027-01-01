@@ -863,6 +863,7 @@ one (D178). A Windows machine is a node of its own (R7.5).
 - **Proof:** Six finished sessions, one at its weekly limit and one question:
   "1 thing needs you".
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** With several users it is what needs *you*: see R9.18.
 - **Note:** What you have seen is remembered per person, for all their devices
   (D185): "What you read on the phone counts as read on the laptop too", chosen
   on 2026-12-26. A device nobody has touched for five minutes reads nothing.
@@ -988,6 +989,19 @@ one (D178). A Windows machine is a node of its own (R7.5).
   that work elsewhere all night do not change that.
 - **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For real:** no.
 - **Note:** Messages written on Discord do not count: the bot does not know which user of the console writes.
+
+### R9.18 Each question to whom it concerns
+
+- **Wants:** "currently were two admins and it would sense to distinguish questions to whom theyre addressed to. what
+  that's based on is your call to make a smart decision. so one of us doesn't see something that they don't know about.
+  would still be good to have a feature to delegate to someone else."
+- **Behaves:** Each question, stopped session, failed deployment and lost login concerns one person, found without a
+  setting: who asked for the work (D202). Only they see it under what needs them, in the counters, on the phone and as a
+  mention on Discord. Others have one folded line that says for whom how much waits. A question can be passed on with two
+  presses and a word, and taken over. Nothing is ever for nobody.
+- **Proof:** Two administrators, each with a session that asks: each phone rings once. One passes theirs on with a word: it
+  is gone there and rings at the other with that word; the next question of the session comes back to the first.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ## R10 Deployments to clusters
 

@@ -222,7 +222,7 @@ export function start() {
     pointer = null;
     lookAt(e.clientX, e.clientY);
     clearTimeout(returnTimer);
-    returnTimer = setTimeout(() => { if (data.questions.value.length) glance('[data-nav="home"]'); else lookAhead(); }, 5000);
+    returnTimer = setTimeout(() => { if (data.needs.value.some((n) => n.kind === 'question')) glance('[data-nav="home"]'); else lookAhead(); }, 5000);
   }, { passive: true });
   window.addEventListener('keydown', wake, { passive: true });
 

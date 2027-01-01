@@ -561,6 +561,10 @@ export const disk = {
 export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
   answer: (id, answer) => create(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
+  /** Hands it to another user ('*' for everyone who may answer) -> Question. */
+  pass: (id, to, note = '') => create(`/questions/${e(id)}/pass`, { to, note }),
+  /** Who could answer it. */
+  people: (id) => list(`/questions/${e(id)}/people`),
 };
 
 /** A picture of a question; the server sends plain bytes. */

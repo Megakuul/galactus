@@ -146,9 +146,9 @@ export const STATE_LABEL = {
   rolled_back: 'Rolled back',
 };
 
-/** Label and tone of a session: one that waits for room on the server is not at work. */
-export const sessionLabel = (s) => (s.packed ? 'Packed' : s.waits_for_room && s.state === 'running' ? (s.waits_for_disk ? 'Waits for disk space' : 'Waits for room') : STATE_LABEL[s.state] || s.state);
-export const sessionTone = (s) => (s.waits_for_room && s.state === 'running' ? 'warning' : stateTone(s.state));
+/** Label and tone of a session: one that waits for room on the server is not at work. `who`: the name of somebody else it waits for. */
+export const sessionLabel = (s, who = '') => (who ? `Waits for ${who}` : s.packed ? 'Packed' : s.waits_for_room && s.state === 'running' ? (s.waits_for_disk ? 'Waits for disk space' : 'Waits for room') : STATE_LABEL[s.state] || s.state);
+export const sessionTone = (s, who = '') => (who ? 'muted' : s.waits_for_room && s.state === 'running' ? 'warning' : stateTone(s.state));
 export const atWork = (s) => s.state === 'running' && !s.waits_for_room;
 
 /** Tone (a status colour name) for any session, job or deployment state. */

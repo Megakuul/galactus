@@ -319,6 +319,7 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 
 	if s.access = deps.Access; s.access == nil {
 		s.access = access.New(deps.Store)
+		s.access.OnlyAdminsDrive = cfg.Sandbox.Disabled
 	}
 	if s.guard = deps.Guard; s.guard == nil {
 		s.guard = guard.New(deps.Store, s.access, deps.Bus, log)

@@ -130,14 +130,14 @@ function sessionsPanel(panel, project, s, ctx) {
   const view = h('div', { class: 'sess-panel' }, none, host, doneBtn);
   const row = (x) => h('a', { class: 'row', href: `/sessions/${x.id}` }, h('span', { class: 'sess-row-mark' }), h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })), h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'row-pill' })));
   const paintRow = (el, x) => {
-    const sig = `${x.state}|${!!x.waits_for_room}${!!x.waits_for_disk}|${x.title}|${x.updated_at}`;
+    const sig = `${x.state}|${data.waitsForName(x)}|${!!x.waits_for_room}${!!x.waits_for_disk}|${x.title}|${x.updated_at}`;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: atWork(x) }));
     el.querySelector('.row-title').textContent = data.sessionTitle(x);
     render(el.querySelector('.row-sub'), agentShort(x.agent), x.own ? ' · Galactus’s own' : '', x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
     render(el.querySelector('.row-meta'), timeEl(x.updated_at));
-    render(el.querySelector('.row-pill'), sessionPill(x));
+    render(el.querySelector('.row-pill'), sessionPill(x, data.waitsForName(x)));
   };
   const paint = () => {
     const all = data.sessions.value.filter((x) => x.project_id === project.id);
@@ -156,6 +156,8 @@ function sessionsPanel(panel, project, s, ctx) {
     for (const el of host.children) { const x = data.sessions.get(el.dataset.key); if (x) paintRow(el, x); }
   };
   s.on(data.sessions, paint);
+  s.on(data.questions, paint);
+  s.on(data.users, paint);
   s.on(data.finished, paint);
   if (data.stateOf('sessions').value.status === 'ready') paint(); else { render(panel, skeleton({ rows: 4 })); data.need('sessions').then(paint).catch((err) => render(panel, errorBox(err, () => data.refresh('sessions').then(paint)))); }
 }

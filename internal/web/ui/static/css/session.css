@@ -431,6 +431,7 @@ dialog .panel-block { padding-inline: 0; }
 .draft-bar { padding-left: 14px; }
 .draft-bar .composer-hint { min-width: 0; }
 .draft-several[hidden] { display: none; }
+.panel-question:has(> .pass-row.is-theirs) { border-color: var(--line); background: var(--surface-2, transparent); }
 .panel-question-text { max-height: 220px; overflow-y: auto; }
 .composer-now { flex: none; min-height: 34px; color: var(--accent); }
 @media (max-width: 520px) { .composer-hint { display: none; } }
@@ -473,3 +474,27 @@ dialog .panel-block { padding-inline: 0; }
 .chat-idea-head { display: block; font-size: var(--fs-xs); color: var(--text-2); }
 .chat-idea-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .chat-win { inset: auto 0 0 0; width: auto; height: 86dvh; padding-bottom: var(--safe-b); } }
+
+/* whose a question is */
+.pass-row { display: flex; align-items: center; gap: var(--s-2); }
+.pass-row .btn { flex: none; }
+.pass-note { display: flex; align-items: flex-start; gap: var(--s-2); flex: 1; min-width: 0; color: var(--text-2); }
+.pass-note .user-mark { width: 24px; height: 24px; font-size: 11px; color: var(--text); }
+.pass-note .small { line-height: 24px; }
+.pass-note b { font-weight: 600; color: var(--text); }
+.pass-note .user-mark .icon { width: 14px; height: 14px; }
+.pass-said { padding: var(--s-1) 0 2px; color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
+.pass { display: flex; flex-direction: column; gap: var(--s-3); }
+.pass-question { margin: 0; padding-left: var(--s-3); border-left: 2px solid var(--attention); color: var(--text-2); }
+.pass-person { width: 100%; text-align: left; cursor: pointer; }
+.pass-person > .icon { width: 16px; height: 16px; color: var(--text-3); }
+.pass-nobody { padding: var(--s-3); }
+
+/* what waits for others, folded below what needs the user */
+.others { margin-top: var(--s-3); }
+.others > summary { display: flex; align-items: center; gap: 6px; min-height: var(--touch); list-style: none; cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
+.others > summary::-webkit-details-marker { display: none; }
+.others > summary .icon { width: 14px; height: 14px; }
+.others .row { align-items: center; }
+.others .row .btn { flex: none; }
+.others .row-body { color: inherit; text-decoration: none; }

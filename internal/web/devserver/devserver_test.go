@@ -222,6 +222,9 @@ func TestRoutes(t *testing.T) {
 
 		{"GET", "/questions", nil, 200, true, []string{"id", "project_id", "session_id", "text", "asked_at"}},
 		{"GET", "/questions?project=galactus", nil, 200, true, []string{"id"}},
+		{"GET", "/questions/q-rp-id/people", nil, 200, true, []string{"id", "name", "role"}},
+		{"POST", "/questions/q-rp-id/pass", obj{"to": "u-lena", "note": "you know it"}, 200, false, []string{"id", "for", "passed_by", "pass_note"}},
+		{"POST", "/questions/q-rp-id/pass", obj{"to": "u-jonas"}, 400, false, nil},
 		{"POST", "/questions/q-rp-id/answer", obj{"answer": "example.org"}, 200, false, nil},
 		{"POST", "/questions/q-rp-id/answer", obj{"answer": "again"}, 409, false, nil},
 		{"GET", "/ideas", nil, 200, true, []string{"id", "project_id", "text", "source", "created_at", "session_id"}},

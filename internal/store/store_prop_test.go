@@ -277,6 +277,7 @@ var roundTrips = []roundTrip{
 		v.FieldByName("WaitsForRoom").SetBool(false) // filled in by the manager, not stored
 		v.FieldByName("WaitsForDisk").SetBool(false) // as well
 		v.FieldByName("Packed").SetBool(false)       // as well
+		v.FieldByName("For").SetString("")           // filled in by the API, not stored
 	},
 		func(s *Store, v any) error { return s.PutSession(ctx, v.(core.Session)) },
 		func(s *Store, id string) (any, error) { return s.GetSession(ctx, id) }},

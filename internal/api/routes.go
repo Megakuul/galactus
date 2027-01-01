@@ -190,6 +190,8 @@ func (s *Server) routes() {
 
 	h("GET /questions", ruleOpen, s.listQuestions)
 	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
+	h("POST /questions/{id}/pass", ruleQuestion(access.Use), s.passQuestion)
+	h("GET /questions/{id}/people", ruleQuestion(access.Use), s.questionPeople)
 	h("GET /questions/{id}/images/{name}", ruleQuestion(access.Read), s.questionImage)
 	// What is attached before there is a session for it: everybody's own.
 	h("POST /attachments", ruleOpen, s.addAttachment)
@@ -698,7 +700,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sees := s.sees(r)
-	writeJSON(w, http.StatusOK, keep(v, func(x core.Session) bool { return sees(x.ProjectID) }))
+	writeJSON(w, http.StatusOK, s.eachWithFor(r.Context(), keep(v, func(x core.Session) bool { return sees(x.ProjectID) })))
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
@@ -780,7 +782,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sess)
+	writeJSON(w, http.StatusOK, s.withFor(r.Context(), sess))
 }
 
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {

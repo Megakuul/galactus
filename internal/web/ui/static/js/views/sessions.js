@@ -29,7 +29,8 @@ function rowFor(s) {
 
 function paintRow(el, s, activeID) {
   const unseen = s.state === 'idle' && !seen.has(s.id, s.updated_at);
-  const sig = `${s.state}|${!!s.waits_for_room}${!!s.waits_for_disk}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
+  const who = data.waitsForName(s);
+  const sig = `${s.state}|${who}|${!!s.waits_for_room}${!!s.waits_for_disk}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
   el.classList.toggle('is-active', s.id === activeID);
   if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
   if (el.dataset.sig === sig) return;
@@ -41,7 +42,7 @@ function paintRow(el, s, activeID) {
   render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), s.own ? ' · Galactus’s own' : '', limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
   render(el.querySelector('.row-meta'), timeEl(s.updated_at));
   render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
-    s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(sessionLabel(s), sessionTone(s)));
+    s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(sessionLabel(s, who), sessionTone(s, who)));
 }
 
 export function mount(root, params, ctx) {
@@ -111,6 +112,8 @@ export function mount(root, params, ctx) {
   s.on(data.sessions, paintList);
   s.on(data.finished, paintList);
   s.on(data.needs, paintList);
+  s.on(data.questions, paintList);
+  s.on(data.users, paintList);
   s.on(data.projects, paintList);
   s.on(seen.marks, paintList);
 

@@ -97,7 +97,7 @@ func (b *Bot) answerInteraction(i *dg.Interaction, q core.Question, text string)
 		b.ephemeral(i, "⚠️ Could not answer: "+err.Error())
 		return
 	}
-	content := b.answeredContent(q, mode)
+	content := b.answeredContent(ctx, q, mode)
 	empty := []dg.MessageComponent{}
 	if i.Message != nil {
 		err = b.getAPI().Respond(i, &dg.InteractionResponse{
@@ -145,7 +145,7 @@ func (b *Bot) openAnswerModal(i *dg.Interaction, qid string) {
 	if q.Answered {
 		// Answered from the web UI before the bus told us: show it instead
 		// of asking again.
-		content := b.answeredContent(q, b.questionModeOf(ctx, q))
+		content := b.answeredContent(ctx, q, b.questionModeOf(ctx, q))
 		empty := []dg.MessageComponent{}
 		if err := b.getAPI().Respond(i, &dg.InteractionResponse{
 			Type: dg.InteractionResponseUpdateMessage,

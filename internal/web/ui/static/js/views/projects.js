@@ -125,7 +125,9 @@ function paintCard(el, p) {
   const sessions = data.sessions.value.filter((s) => s.project_id === p.id);
   const live = sessions.filter((s) => !data.finished.value.sessions.has(s.id));
   const running = live.filter(atWork).length;
-  const questions = data.questions.value.filter((q) => q.project_id === p.id).length;
+  const asked = data.questions.value.filter((q) => q.project_id === p.id);
+  const questions = asked.filter((q) => !data.forName(q.for)).length;
+  const theirs = asked.length - questions;
   const trouble = live.filter((s) => s.state === 'failed' || s.state === 'limited').length;
   const ideas = data.waitingIdeas(p.id).length;
   const used = data.used.value.get(p.id);
@@ -133,7 +135,7 @@ function paintCard(el, p) {
   const deps = new Map();
   for (const d of data.deployments.value) if (d.project_id === p.id && !deps.has(d.cluster_id)) deps.set(d.cluster_id, d);
   const whose = ownerTag('project', p.id);
-  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, used, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p), p.icon, level('project', p.id), whose && whose.textContent].join('|');
+  const sig = [p.name, p.github_repo, p.default_agent, running, questions, theirs, trouble, ideas, last, used, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p), p.icon, level('project', p.id), whose && whose.textContent].join('|');
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   // Under which rules agents work here: audience profile and AI traces.
@@ -146,9 +148,10 @@ function paintCard(el, p) {
   render(el.querySelector('.project-agent'), avatar(p.default_agent, { small: true, live: running > 0, label: true }));
   const facts = [];
   if (questions) facts.push(pill(plural(questions, 'question'), 'attention'));
+  if (theirs) facts.push(pill(`${plural(theirs, 'question')} for others`, 'muted'));
   if (running) facts.push(pill(`${running} working`, 'live'));
   if (trouble) facts.push(pill(`${trouble} stuck`, 'danger'));
-  if (!questions && !running && !trouble) facts.push(h('span', { class: 'small muted' }, live.length ? [`${plural(live.length, 'session')} idle, last active `, timeEl(last)] : 'No open sessions'));
+  if (!asked.length && !running && !trouble) facts.push(h('span', { class: 'small muted' }, live.length ? [`${plural(live.length, 'session')} idle, last active `, timeEl(last)] : 'No open sessions'));
   render(el.querySelector('.project-status'), facts);
   render(el.querySelector('.project-foot'),
     [...deps.values()].slice(0, 3).map((d) => tag(`${data.clusterName(d.cluster_id)}: ${(STATE_LABEL[d.state] || d.state).toLowerCase()}`, { icon: 'rocket', tone: stateTone(d.state) === 'muted' ? null : stateTone(d.state) })),

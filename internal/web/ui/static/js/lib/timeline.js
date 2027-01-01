@@ -465,8 +465,9 @@ export function preparing(name) {
   }
 }
 
-export function activity(tl, state, waitsForRoom = false) {
+export function activity(tl, state, waitsForRoom = false, who = '') {
   if (waitsForRoom && state === 'running') return { text: 'Waits for room on the server', tone: 'warning' };
+  if (state === 'waiting' && who) return { text: `Waiting for an answer from ${who}`, tone: 'muted' };
   if (state === 'waiting') return { text: 'Waiting for your answer', tone: 'attention' };
   if (state === 'limited') return { text: 'Usage limit reached', tone: 'warning' };
   if (state === 'paused') return { text: 'Paused', tone: 'muted' };

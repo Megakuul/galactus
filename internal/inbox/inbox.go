@@ -32,6 +32,12 @@ type Inbox struct {
 	// blocked, disabled or removed. Set before use; nil bars none.
 	Barred func(ctx context.Context, sessionID string) bool
 
+	// Concerns is whom a question of a session is for, MayAnswer whether a user
+	// can answer one of the project. Set before use; without them every
+	// question is for everyone.
+	Concerns  func(ctx context.Context, sessionID, projectID string) string
+	MayAnswer func(ctx context.Context, userID, projectID string) bool
+
 	// KeepImages gives the pictures of a question to the idea of the same ID.
 	// Set before use; nil keeps none.
 	KeepImages func(q core.Question) ([]core.Attachment, error)
@@ -79,6 +85,8 @@ func (b *Inbox) Ask(ctx context.Context, q core.Question) (core.Question, error)
 	if q.AskedAt.IsZero() {
 		q.AskedAt = b.now()
 	}
+	q.PassedBy, q.PassNote = "", ""
+	q = b.addressed(ctx, q)
 	if q.ID == "" {
 		q.ID = core.NewID()
 		if err := b.store.PutQuestion(ctx, q); err != nil {
@@ -234,11 +242,19 @@ func (b *Inbox) Open(ctx context.Context, projectID string) ([]core.Question, er
 			read[id] = true
 		}
 	}
-	return slices.DeleteFunc(all, func(q core.Question) bool { return !read[q.SessionID] }), nil
+	all = slices.DeleteFunc(all, func(q core.Question) bool { return !read[q.SessionID] })
+	for i, q := range all {
+		all[i] = b.addressed(ctx, q)
+	}
+	return all, nil
 }
 
 func (b *Inbox) Get(ctx context.Context, questionID string) (core.Question, error) {
-	return b.store.GetQuestion(ctx, questionID)
+	q, err := b.store.GetQuestion(ctx, questionID)
+	if err != nil {
+		return q, err
+	}
+	return b.addressed(ctx, q), nil
 }
 
 func (b *Inbox) Asked(ctx context.Context, projectID string) ([]core.Question, error) {

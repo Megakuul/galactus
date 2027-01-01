@@ -1,6 +1,7 @@
 // One conversation item -> one element. Kept free of scrolling and
 // virtualisation concerns: the timeline view decides when to call this.
 
+import { passSig } from '../../ui/pass.js';
 import { h, icon, reconcile } from '../../core/dom.js';
 import { fmtDuration, fmtCount, fmtClock, fmtCountdown } from '../../lib/format.js';
 import { outputText } from '../../lib/tools.js';
@@ -65,7 +66,7 @@ function stateItem(item) {
   const map = {
     limited: ['hourglass', 'Usage limit reached', 'warning'],
     failed: ['alert-circle', 'The session stopped with an error', 'danger'],
-    waiting: ['question', 'Waiting for your answer', 'attention'],
+    waiting: ['question', 'Waiting for an answer', 'attention'],
     closed: ['archive', item.auto ? 'Session closed automatically' : 'Session closed', 'muted'],
     paused: ['pause', 'Session paused', 'muted'],
     idle: ['info', 'Idle', 'muted'],
@@ -115,7 +116,7 @@ export function depSignature(item, model) {
     if (v.sub === 'run') {
       const want = JSON.stringify(v.argv);
       sig = model.jobs.value.filter((j) => JSON.stringify(j.argv) === want || (text && text.includes(j.id))).map((j) => `${j.id}:${j.state}:${j.exit ? j.exit.exit_code : ''}`).join(',');
-    } else if (v.sub === 'ask') sig = model.questions.value.map((q) => q.id).join(',');
+    } else if (v.sub === 'ask') sig = model.questions.value.map((q) => `${q.id}:${passSig(q)}`).join(',');
     else if (v.sub === 'preview') sig = model.previews.value.map((p) => p.id).join(',');
     else if (v.sub === 'deploy') sig = model.deployments.value.map((d) => `${d.id}:${d.state}`).join(',');
     else if (v.sub === 'pr') sig = model.pr.value ? model.pr.value.pr.url : '';

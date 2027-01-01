@@ -143,7 +143,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			attention = attention[:overviewSessions]
 		}
 		mu.Lock()
-		out.Sessions, out.SessionsRunning = attention, running
+		out.Sessions, out.SessionsRunning = s.eachWithFor(ctx, attention), running
 		mu.Unlock()
 		return nil
 	})

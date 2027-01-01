@@ -22,21 +22,23 @@ export const missesSecret = (dep) => / no value in the cluster /.test(dep.error 
  * @param {{sessions, questions, accounts, deployments, clusters, trouble, followUps, deliveries}} d arrays;
  *   followUps: core.FollowUp of the sessions, null while nobody could tell
  * @param {{seen?: Record<string,string>, now?: number}} opts
+ *   each need has `for`, whom it concerns (lib/concerns.js), '' for nobody in particular;
+ *   ownerOf: account ID -> whom its login concerns
  *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
  */
-export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
+export function needsOf(d, { seen = {}, now = Date.now(), ownerOf = () => '' } = {}) {
   const byID = new Map((d.sessions || []).map((s) => [s.id, s]));
   const needs = [];
   for (const q of d.questions || []) {
     if (q.answered) continue;
-    needs.push({ kind: 'question', key: 'q:' + q.id, time: ts(q.asked_at), question: q, session: byID.get(q.session_id) || null, projectID: q.project_id, rank: 0 });
+    needs.push({ kind: 'question', key: 'q:' + q.id, time: ts(q.asked_at), question: q, session: byID.get(q.session_id) || null, projectID: q.project_id, for: q.for || '', rank: 0 });
   }
   // First of all: nothing runs on the account until somebody has logged in.
   for (const a of d.accounts || []) {
-    if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, rank: 0 });
+    if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, for: ownerOf(a.id), rank: 0 });
   }
-  for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, rank: 0 });
-  for (const t of d.trouble || []) needs.push({ kind: 'trouble', key: 't:' + t.id, time: ts(t.since), trouble: t, rank: t.severe ? 0 : 1 });
+  for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, for: '', rank: 0 });
+  for (const t of d.trouble || []) needs.push({ kind: 'trouble', key: 't:' + t.id, time: ts(t.since), trouble: t, for: '', rank: t.severe ? 0 : 1 });
   const stands = d.followUps && new Map(d.followUps.map((f) => [f.session_id, f]));
   const accounts = new Map((d.accounts || []).map((a) => [a.id, a]));
   for (const s of d.sessions || []) {
@@ -46,7 +48,7 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
     if (!stopped && !(f && f.needs_user && s.state === 'idle')) continue;
     if (stands ? !(f && f.needs_user) : s.state === 'limited') continue;
     const account = accounts.get(s.account_id);
-    needs.push({ kind: stopped ? s.state : 'stuck', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, reason: (f && f.reason) || '',
+    needs.push({ kind: stopped ? s.state : 'stuck', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, for: s.for || '', reason: (f && f.reason) || '',
       // It goes on once somebody has logged in, which is a need of its own.
       login: account && needsLogin(account) ? account.id : '', rank: s.state === 'failed' ? 1 : 2 });
   }
@@ -59,7 +61,7 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
     // The agent that shipped it is at work and sees to it. A secret only the user has.
     const by = byID.get(dep.session_id || shippedBy.get(dep.commit));
     if (by && by.state === 'running' && !missesSecret(dep)) continue;
-    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, rank: 1 });
+    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, for: by?.for || '', rank: 1 });
   }
   return needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
 }
@@ -149,7 +151,7 @@ export function digestSummary(g) {
   if (n('working')) parts.push(`${n('working')} working now`);
   if (n('queued')) parts.push(`${n('queued')} waiting for room`);
   if (worked) parts.push(`${worked} session${worked === 1 ? '' : 's'} finished a turn`);
-  if (n('waiting')) parts.push(`${n('waiting')} waiting for you`);
+  if (n('waiting')) parts.push(`${n('waiting')} waiting for an answer`);
   if (n('failed')) parts.push(`${n('failed')} failed`);
   if (n('limited')) parts.push(`${n('limited')} hit a limit`);
   if (n('paused')) parts.push(`${n('paused')} paused`);

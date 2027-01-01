@@ -17,7 +17,9 @@ import { markdown } from '../ui/content.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
 import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton, major } from '../ui/kit.js';
 import { priorityFlag } from '../ui/priority.js';
-import { openNotifications } from '../ui/notify.js';
+import { passButton, passNote, passSig } from '../ui/pass.js';
+import { othersText } from '../lib/concerns.js';
+import { openNotifications, waiting } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
 import { loginButton, openHandoff } from './session/handoff.js';
 import { free, lookForFree, moveButton } from './session/elsewhere.js';
@@ -118,8 +120,9 @@ function needCard(n, ctx) {
   if (n.kind === 'question') {
     const q = n.question;
     const el = h('article', { class: 'card card-stripe need', dataset: { tone: 'attention', kind: n.kind } },
-      h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Question'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(q.asked_at))),
+      h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Question'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(q.asked_at)), passButton(q)),
       h('div', { class: 'need-question' }, markdown(q.text)),
+      h('div', { class: 'need-whose' }, passNote(q)),
       answerBox(q, { onAnswered: () => toast(q.session_id ? 'Answered. The agent continues.' : 'Answered. What follows from it is an idea of the project now.', { tone: 'ok' }) }),
       h('a', { class: 'need-foot', href: q.session_id ? `/sessions/${q.session_id}` : `/projects/${q.project_id}?tab=ideas` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
     return el;
@@ -183,11 +186,23 @@ function needCard(n, ctx) {
 }
 
 /** What a card shows of things that may load, or be renamed, after it was drawn. */
-const needSig = (n) => [n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
+const needSig = (n) => [n.question ? passSig(n.question) : '', n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
   n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : '',
   n.reason || '',
   n.kind === 'trouble' ? `${n.trouble.title}|${n.trouble.text}|${n.trouble.severe}` : '',
   n.kind === 'limited' && free.value[n.session.id] ? freeLine(free.value[n.session.id]) : ''].join('|');
+
+/** What waits for somebody else: to be found, and taken over if they are away. */
+function otherRow(n) {
+  const w = waiting(n);
+  const q = n.question;
+  const where = n.projectID ? data.projectName(n.projectID) : '';
+  return h('div', { class: 'row' },
+    h('a', { class: 'row-body', href: w.url }, h('div', { class: 'row-title clamp-2' }, q ? q.text : w.title),
+      h('div', { class: 'row-sub' }, [`For ${data.forName(n.for)}`, q ? where : w.body].filter(Boolean).join(' · '), w.time ? [' · ', timeEl(w.time)] : null)),
+    q ? passButton(q) : null);
+}
+const otherSig = (n) => [n.key, n.kind, n.for, data.forName(n.for), n.reason, n.projectID && data.projectName(n.projectID)].join('|');
 
 /** Brings a card up to date; what is half typed into a question stays. */
 function paintNeed(el, n, ctx) {
@@ -195,7 +210,8 @@ function paintNeed(el, n, ctx) {
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   const now = needCard(n, ctx);
-  if (n.kind === 'question') el.querySelector('.need-foot').replaceWith(now.querySelector('.need-foot'));
+  // What can be half typed is the answer alone.
+  if (n.kind === 'question') for (const part of ['.need-top', '.need-whose', '.need-foot']) el.querySelector(part).replaceWith(now.querySelector(part));
   else el.replaceChildren(...now.childNodes);
 }
 
@@ -213,7 +229,7 @@ function digestEntry(e) {
   }
   if (e.kind === 'idea') return row('bulb', 'muted', e.idea.project_id ? `/projects/${e.idea.project_id}?tab=ideas` : '/#ideas', e.idea.text.split('\n')[0], `idea from ${e.idea.source || 'web'}`, e.time);
   const s = e.session;
-  const verb = { working: 'Working', queued: 'Waits for room', worked: 'Finished a turn', closed: 'Finished and closed', failed: 'Stopped with an error', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
+  const verb = { working: 'Working', queued: 'Waits for room', worked: 'Finished a turn', closed: 'Finished and closed', failed: 'Stopped with an error', limited: 'Hit a usage limit', paused: 'Paused', waiting: `Waiting for ${data.waitsForName(s) || 'you'}` }[e.kind];
   const tone = { working: 'live', queued: 'warning', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
   return row('agents', tone, `/sessions/${s.id}`, data.sessionTitle(s), `${verb}${e.started ? ' · started in this period' : ''} · ${agentShort(s.agent)}`, e.time);
 }
@@ -228,6 +244,9 @@ export function mount(root, params, ctx) {
   const sub = h('p', { class: 'page-sub home-sub' });
   const stats = h('div', { class: 'stats' });
   const needsHost = h('div', { class: 'needs' });
+  const othersSum = h('span');
+  const othersList = h('div', { class: 'list boxed' });
+  const othersHost = h('details', { class: 'others', hidden: true }, h('summary', null, icon('chevron-right', { cls: 'twist' }), othersSum), othersList);
   const needsCount = h('span', { class: 'count', dataset: { tone: 'attention' }, hidden: true });
   const digestHost = h('div', { class: 'digest' });
   const ideasHost = h('div', { class: 'home-ideas' });
@@ -250,7 +269,7 @@ export function mount(root, params, ctx) {
     stats,
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
-        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Needs you')), needsCount), needsHost),
+        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, major('Needs you')), needsCount), needsHost, othersHost),
         captureSec,
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
       h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, major('While you were away')), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
@@ -342,6 +361,12 @@ export function mount(root, params, ctx) {
       reconcile(needsHost, needs, (x) => x.key + ':' + x.kind, (x) => { const el = needCard(x, ctx); el.dataset.sig = needSig(x); return el; }, (el, x) => paintNeed(el, x, ctx), closing);
     }
 
+    // Folded: others are told of it themselves.
+    const others = data.othersNeeds.value;
+    othersHost.hidden = !others.length;
+    othersSum.textContent = `Waiting for others: ${othersText(others, data.users.value)}`;
+    reconcile(othersList, others, otherSig, otherRow);
+
     // digest
     if (!o.digest.length) {
       render(digestHost, empty('history', 'Quiet. Take the day off.', range.value === 'visit' ? 'Nothing happened since you were last here.' : 'Nothing happened in this period.', null, { compact: true }));
@@ -392,6 +417,8 @@ export function mount(root, params, ctx) {
   // An answered question closes with the click, not with the next repaint.
   let waiting = 0;
   s.on(data.needs, (list) => { if (list.length < waiting) paint(); else soon(); waiting = list.length; }, { immediate: true });
+  s.on(data.othersNeeds, soon);
+  s.on(data.users, soon);
   // Node load ticks every few seconds; only the online count matters here.
   let nodeSig = '';
   s.on(data.nodes, (list) => { const sig = list.map((x) => `${x.id}${x.online}${x.load ? x.load.running_jobs : 0}`).join(); if (sig !== nodeSig) { nodeSig = sig; soon(); } });

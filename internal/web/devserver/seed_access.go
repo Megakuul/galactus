@@ -65,10 +65,30 @@ func (s *server) seedAccess(now time.Time) {
 	set(kindNode, "europa", userMira, nil)
 	set(kindNode, "titan", userAdmin, nil)
 
+	// Whom the questions and the sessions concern: most of it the one the demo
+	// answers as, some of it others.
+	me := s.asUser()
+	other := userLena
+	if me == userLena {
+		other = userAdmin
+	}
+	for _, q := range s.questions {
+		q.For = me
+	}
+	for _, x := range s.sess {
+		x.For = me
+	}
+	if q := s.questions["q-retention"]; q != nil {
+		q.For = other
+		s.sess[q.SessionID].For = other
+	}
+	if q := s.questions["q-rp-id"]; q != nil {
+		q.PassedBy, q.PassNote = other, "You set up the domain, I only know the login."
+	}
+
 	if s.opt.demo {
 		// Nobody logs in: the one shared session is the -as user's, with the
 		// two canned passkeys. The others have one each.
-		me := s.asUser()
 		for i := range s.passkeys {
 			s.passkeys[i].User = me
 		}

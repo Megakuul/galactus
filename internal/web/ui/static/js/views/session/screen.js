@@ -126,7 +126,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     const title = data.sessionTitle(sess);
     titleEl.textContent = title;
     ctx.setTitle(title, { named: true });
-    mount(pillSlot, sessionPill(sess));
+    mount(pillSlot, sessionPill(sess, data.waitsForName(sess)));
     mount(mark, avatar(sess.agent, { live: atWork(sess) }));
     mount(subEl, h('a', { href: `/projects/${sess.project_id}` }, data.projectName(sess.project_id)), ' · ', agentShort(sess.agent),
       sess.model ? [' · ', h('span', { class: 'mono' }, sess.model)] : null,
@@ -140,7 +140,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   function paintActivity() {
     const sess = model.session.value;
     if (!sess) return;
-    const act = activity(model.tl, sess.state, sess.waits_for_room);
+    const act = activity(model.tl, sess.state, sess.waits_for_room, data.waitsForName(sess));
     const key = act.tone + act.text;
     if (key === lastAct) return;
     lastAct = key;
@@ -422,6 +422,8 @@ export function mountSession(root, id, ctx, opts = {}) {
   s.on(model.changed, () => { paintPause(); paintActivity(); paintPlan(); });
   s.on(model.streamed, paintActivity);
   s.on(data.projects, paintHead);
+  s.on(data.questions, paintHead);
+  s.on(data.users, paintHead);
 
   // Files dropped anywhere on the session go to the message box.
   dropZone(el, (files) => { if (composer && steers()) composer.addFiles(files); });

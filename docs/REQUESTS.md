@@ -1039,3 +1039,14 @@ GitHub account. [ ] Not seen: an installed app on a phone, the tray on a real de
 to the version before); after a newer screen, new titles in five old screens, changed import lines and a retouched
 picture (all kept, except the picture; 21 screens opened in a browser without an error, no name undefined); after
 somebody changed the same lines (names the file; go on or back out); and there and back again. [ ] Not seen: on the real server.
+
+### Questions to whom they are addressed, 2027-01-01
+"im not sure whether my friend prompted this already, but currently were two admins and it would sense to distinguish
+questions to whom theyre addressed to. what that's based on is your call to make a smart decision. so one of us doesn't
+see something that they don't know about. would still be good to have a feature to delegate to someone else. put effort
+into a good design of this"
+
+**Audit:** Nobody had asked for it before in this list or on `main`. [b] Whom it concerns (D202, R9.18), for Home, the
+counters, the bell, push, Discord, stopped sessions, failed deployments and lost logins. [b] **Pass on** with a word,
+**Take over**, **Undo**, **Whoever knows**. [b] "Waiting for others" on Home; lists and status lines name who is waited
+for. Looked at with demo data at 390, 1280 and 1400 pixels in both themes. [ ] Not seen: two real people on two phones, a real Discord server.

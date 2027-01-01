@@ -47,6 +47,12 @@ type Deps struct {
 	// Picture opens a picture of a question. Optional: without it questions
 	// are posted as text.
 	Picture func(questionID, name string) (core.InFile, error)
+	// People says whom something concerns. Optional: without it everything is
+	// the bot's one user's.
+	People People
+	// Deliveries lists what reached the default branch, newest first, to tell
+	// whose work an automatic deployment was. Optional.
+	Deliveries func(ctx context.Context, projectID string, limit int) ([]core.Delivered, error)
 	// Logger is optional; slog.Default() is used when nil.
 	Logger *slog.Logger
 }

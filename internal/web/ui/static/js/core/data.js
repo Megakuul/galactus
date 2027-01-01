@@ -17,7 +17,8 @@ import { byRole } from '../lib/access.js';
 import { needsOf } from '../lib/overview.js';
 import { lastUsed, projectOf, recentFirst } from '../lib/recent.js';
 import { clusterPath, failedOver, restoreView, restoresEnded, lostServers, lostText, serverMatter } from '../lib/cluster.js';
-import { me, can, isAdmin, mayUse, mayManage, shares, seesAll, forget } from './me.js';
+import { isFor, nameFor, ownerFor, waitsFor } from '../lib/concerns.js';
+import { me, can, isAdmin, mayUse, mayManage, shares, seesAll, shareInfo, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -133,16 +134,29 @@ export const waitingIdeas = (projectID) => ideas.value.filter((i) => i.project_i
 /** Loads what `finished` is made of. Without the deliveries only closed sessions are finished. */
 export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questions'), need('deliveries', 'pullRequests').catch(() => {})]);
 
+/** Whom the login of an account concerns. */
+const accountFor = (id) => ownerFor(shareInfo('account', id)?.owner, users.value);
+
 /**
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen.marks, shares, me], (q, a, s, d, c, t, f, fst, dl, looked) => (
+const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, looked) => (
   needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
-    followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked })
+    followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked, ownerOf: accountFor })
     .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
+const ofMine = (n) => isFor(n.for, me.value);
+export const needs = computed([allNeeds], (all) => all.filter(ofMine));
+/** What waits for somebody else, whom the user could stand in for. */
+export const othersNeeds = computed([allNeeds], (all) => all.filter((n) => !ofMine(n)));
+/** The name of whom something is for, '' when that is the user or everyone. */
+export const forName = (who) => nameFor(who, me.value, users.value);
+/** The name of whom a waiting session waits for, '' when that is the user or nobody. */
+export const waitsForName = (s) => forName(waitsFor(s, questions.value, me.value));
+/** Whether there is anybody a question could be passed on to. */
+export const hasOthers = () => !!me.value && users.value.some((u) => u.id !== me.value.id && !u.disabled && !u.blocked);
 /** Loads what `needs` is made of. */
-export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries').catch(() => {})]);
+export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries', 'users', 'shares').catch(() => {})]);
 
 // Whether a session that stopped goes on by itself is the server's to say. It
 // is asked again when that may have changed.
@@ -257,6 +271,23 @@ export async function answerQuestion(q, text) {
       // Gone or answered by somebody else: nothing is left to answer.
       if (err.status !== 404 && err.status !== 409) questions.upsert(q);
     }
+    throw err;
+  }
+}
+
+/**
+ * Hands a question to somebody else, or to the user when they take it over. It
+ * is theirs at once; should the server refuse, it is as before and the
+ * returned promise rejects.
+ */
+export async function passQuestion(q, to, note = '') {
+  const passed = { ...q, for: to, passed_by: me.value?.id || '', pass_note: note };
+  questions.upsert(passed);
+  try {
+    const now = await api.questions.pass(q.id, to, note);
+    if (questions.has(q.id)) questions.upsert(now);
+  } catch (err) {
+    if (questions.get(q.id) === passed) questions.upsert(q);
     throw err;
   }
 }
@@ -447,7 +478,7 @@ export function matter(what, id) {
     return stateOf(name).value.status === 'ready' ? 'gone' : 'unknown';
   };
   switch (what) {
-    case 'question': return answers.has(id) ? 'over' : state(questions, 'questions', () => true);
+    case 'question': return answers.has(id) ? 'over' : state(questions, 'questions', (q) => isFor(q.for, me.value));
     case 'failed':
     case 'limited': return state(sessions, 'sessions', (s) => s.state === what);
     case 'session': return state(sessions, 'sessions', (s) => s.state === 'failed' || s.state === 'limited');
@@ -520,9 +551,14 @@ sse.on('question', (q) => {
     return;
   }
   if (!isOpen(q)) return;
-  const fresh = !questions.has(q.id);
+  const was = questions.get(q.id);
   questions.upsert(q);
-  if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, about: [q.session_id, q.asked_at], tone: 'attention' });
+  // News for whom it is for: when it is asked, and when somebody passes it on.
+  if (!loaded('questions') || !isFor(q.for, me.value) || (q.passed_by && q.passed_by === me.value?.id)) return;
+  if (was && was.for === q.for) return;
+  const by = q.passed_by && users.get(q.passed_by)?.name;
+  notify({ id: `q:${q.id}`, kind: 'question', title: q.passed_by ? `${by || 'Somebody'} passed you a question` : 'Question from an agent', body: q.pass_note ? `“${q.pass_note}” ${q.text}` : q.text,
+    url: q.session_id ? `/sessions/${q.session_id}` : `/projects/${q.project_id}`, about: q.passed_by ? undefined : [q.session_id, q.asked_at], tone: 'attention' });
 });
 sse.on('idea', (i) => ideas.upsert(i));
 sse.on('idea.removed', (id) => ideas.remove(id));
@@ -535,6 +571,7 @@ sse.on('account', (a) => {
   if (!prev || prev.disabled !== a.disabled || prev.needs_login !== a.needs_login) recheckStuck();
 });
 sse.on('account.login', (a) => {
+  if (!isFor(accountFor(a.id), me.value)) return;
   notify({ id: `login:${a.id}:${Date.now()}`, kind: 'account', title: 'Account needs a login', body: `${a.label || a.provider} has lost its login and gets no work until you log in again.`, url: loginPath(a.id), tone: 'danger' });
 });
 sse.on('guard', (r) => {
@@ -569,6 +606,8 @@ sse.on('deployment', (d) => {
   const prev = deployments.get(d.id);
   deployments.upsert(d);
   if (prev && prev.state === d.state) return;
+  const by = sessions.get(d.session_id || deliveries.value.find((x) => x.commit === d.commit)?.session_id);
+  if (d.state !== 'live' && !isFor(by?.for, me.value)) return;
   if (d.state === 'live' || d.state === 'failed' || d.state === 'rolled_back') {
     const what = d.state === 'live' ? 'Deployment is live' : d.state === 'failed' ? 'Deployment failed' : 'Deployment rolled back';
     notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${clusterName(d.cluster_id)}`, url: `/deployments/${d.id}`, about: [`d:${d.id}`], tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });

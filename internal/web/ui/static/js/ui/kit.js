@@ -213,7 +213,7 @@ export function statePill(state) {
   return pill(STATE_LABEL[state] || state || 'unknown', stateTone(state));
 }
 
-export const sessionPill = (s) => pill(sessionLabel(s) || 'unknown', sessionTone(s));
+export const sessionPill = (s, who) => pill(sessionLabel(s, who) || 'unknown', sessionTone(s, who));
 
 export function tag(text, { tone, icon: ic, mark, title } = {}) {
   return h('span', { class: 'tag', dataset: tone ? { tone } : null, title }, mark ? vendorMark(mark) : ic ? icon(ic) : null, text);

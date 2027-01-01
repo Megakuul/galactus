@@ -33,6 +33,8 @@ and why something is as it is to `DECISIONS.md`.
 - **One session can be cleaned or packed, disks are evened out while nobody works, and the system disk grows**
   (D194, D195). Tested with stand-ins and in a virtual machine, never on the real server.
 
+- **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
+  for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
 - **The console is Barack Obama** (D200), by the owner's wish: his name on navigation, tabs and titles with the real
   meaning in small print, and cartoons of him for every picture. Rules in `internal/web/DESIGN.md`. An app that
   is already installed on a phone may keep its old icon until it is added again.

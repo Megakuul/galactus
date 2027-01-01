@@ -2193,3 +2193,13 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   other project, a complete tool whose README wants nothing more: "finished", with the reason, no ideas. The control plane
   was that of the test, with a stand-in for GitHub and made-up usage of the account.
 - **Not tried:** a real project, a round that uses a program with a window, an undo by a real model, Codex.
+
+## Each question to whom it concerns (D202), 2027-01-01
+
+- `internal/access` `TestConcerns`, `internal/inbox` `TestPassQuestion`: the order of people, who is passed over, passing on,
+  and that questions find somebody else when a person is removed. `internal/api` `TestPushOnlyToWhomItConcerns`: whose phone
+  rings, also for a passed question and its word; `TestPushOverRestart`: not twice. `internal/discord`: a mention only for the operator's own.
+- `internal/web/test/concerns.test.mjs`: the lists, a pass that the server refuses, whom a waiting session waits for.
+- Headless Chromium against the demo server, 390, 1280 and 1400 wide, light and dark: Home, the folded line, the sheet, passing on with
+  a word, the card in the session and its side panel, taking over.
+- **Not tried:** two real people, a real phone, a real Discord server.

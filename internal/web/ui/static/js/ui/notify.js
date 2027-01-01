@@ -90,8 +90,8 @@ export async function disablePush() {
 
 const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield' };
 
-/** What waits for the user, whether this browser saw it arrive or not. */
-function waiting(n) {
+/** What a need says in a list, whether this browser saw it arrive or not. */
+export function waiting(n) {
   const s = n.session;
   const about = s ? data.sessionTitle(s) : n.projectID ? data.projectName(n.projectID) : '';
   switch (n.kind) {

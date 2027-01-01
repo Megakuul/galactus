@@ -106,6 +106,8 @@ no error. 409 when a terminal is attached or the session is a delegate.
 |---|---|---|
 | GET | `/questions?project={id}` | open questions -> `[Question]`, without those of closed sessions that no other continues and of sessions whose user is blocked or disabled (D123). Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty |
 | POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
+| POST | `/questions/{id}/pass` | `{"to": user ID or "*", "note"?: "..."}` -> `Question`. Hands an open question to somebody else, or to everyone who may answer; also how one takes over what is for another. 400 when they may not answer it, 409 once it is answered |
+| GET | `/questions/{id}/people` | who may answer it -> `[{"id", "name", "role"}]` |
 | GET | `/ideas?project={id}&unassigned=1` | -> `[Idea]` |
 | POST | `/ideas` | `{"project_id": "...", "text": "...", "files": [], "after": []}` -> `Idea`. `files`: see "Attached files". `after`: IDs of at most 20 ideas of the same project that must be done first; 400 for a circle, an unknown idea or one of another project |
 | POST | `/ideas/{id}/start` | `{"project_id": "...", "early": false}` starts a session with the idea as prompt -> `Session`. 409 while an idea it waits for is not done, unless `early` is true |
@@ -157,6 +159,16 @@ directions. A text frame from the browser is a control message:
 
 Removed in Revision 2: previews are served on their own host names. See
 "Previews" under Revision 2 and "Previews in detail" under Revision 3.
+
+### Whom it concerns
+
+`for` on a `Question` and a `Session` is the ID of the user who is told when it needs somebody, `"*"` for
+everyone who may work in the project (D202). It is worked out, never chosen in a request: who wrote to the session last, else who
+started it (the longest-serving administrator for one from Discord), else the project's owner; whoever may not
+answer there is passed over. Only `pass` sets another one, for that question alone, with `passed_by` and `pass_note`.
+`for` is no right: everybody with `use` on the project still sees the question and may answer it. Push messages, the
+console's counters and mentions on Discord follow it. A lost login concerns the owner of the account, a failed
+deployment whoever its session concerns; servers and the background concern everyone who runs the installation.
 
 ## Push notifications
 
@@ -1366,7 +1378,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | `accounts.add` | `POST /accounts` (owner) |
 | `nodes.enrol` | `POST /nodes/enrol-token` (the node enrolled with the token is the caller's) |
 | project `read` | `GET /projects/{id}` and below, `GET /sessions/{id}`, its events, jobs, checkout, artifacts, `GET /jobs/{id}`, its logs |
-| project `use` | `POST /sessions`, every other `/sessions/{id}/...` route, `DELETE /sessions/{id}`, `POST /jobs/{id}/cancel`, answering questions, ideas, previews of the project |
+| project `use` | `POST /sessions`, every other `/sessions/{id}/...` route, `DELETE /sessions/{id}`, `POST /jobs/{id}/cancel`, answering questions and passing them on, ideas, previews of the project |
 | project `manage` | `PATCH`, `DELETE /projects/{id}` |
 | account `use` | `POST /accounts/{id}/check`, naming it in `POST /sessions`, in a handoff or as a project's account |
 | account `manage` | remove, disable, the login terminal |

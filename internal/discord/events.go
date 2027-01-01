@@ -212,8 +212,12 @@ func (b *Bot) onLoginLost(ctx context.Context, a core.Account) {
 	if label == "" {
 		label = a.ID
 	}
+	start := b.userMention()
+	if b.deps.People != nil {
+		start, _ = b.call(ctx, b.deps.People.OwnerOf(ctx, core.KindAccount, a.ID))
+	}
 	text := fmt.Sprintf("%s 🔑 The %s account **%s** has lost its login. It gets no work until you log it in again in the web UI under Accounts.",
-		b.userMention(), a.Provider, label)
+		start, a.Provider, label)
 	b.post(ctx, "login:"+a.ID, outboxPost{Text: text})
 }
 
@@ -460,11 +464,12 @@ func (b *Bot) lastAssistantText(ctx context.Context, sid string, seq int64) (str
 // whoGoesOn mentions the user if a session that stopped does not go on without
 // them, and says why; byItself is added if it does.
 func (b *Bot) whoGoesOn(ctx context.Context, sid, line, byItself string) (string, bool) {
-	why, known := "", false
+	why, known, project := "", false, ""
 	if t, ok := b.deps.Sessions.(interface {
 		Stuck(ctx context.Context, s core.Session) (string, error)
 	}); ok {
 		if s, err := b.deps.Sessions.Get(ctx, sid); err == nil {
+			project = s.ProjectID
 			why, err = t.Stuck(ctx, s)
 			known = err == nil
 		}
@@ -475,7 +480,8 @@ func (b *Bot) whoGoesOn(ctx context.Context, sid, line, byItself string) (string
 	case why != "":
 		line += ". It needs you: " + truncate(why, 300)
 	}
-	return b.userMention() + " " + line, true
+	start, mine := b.callForSession(ctx, sid, project)
+	return start + " " + line, mine
 }
 
 // limitLifts says when the limit ends, as a Discord timestamp so the phone

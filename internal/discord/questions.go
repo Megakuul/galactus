@@ -22,6 +22,8 @@ type questionPost struct {
 	MessageIDs []string `json:"message_ids"`
 	Mode       string   `json:"mode"`
 	Answered   bool     `json:"answered"`
+	// For is core.Question.For when it was posted or last passed on.
+	For string `json:"for,omitempty"`
 }
 
 func (p questionPost) last() string { return p.MessageIDs[len(p.MessageIDs)-1] }
@@ -114,9 +116,10 @@ func (b *Bot) readPicture(questionID, name string, room int64) ([]byte, error) {
 }
 
 // renderQuestion returns the message chunks of an unanswered question.
-func (b *Bot) renderQuestion(q core.Question, mode string) []string {
+func (b *Bot) renderQuestion(ctx context.Context, q core.Question, mode string) []string {
 	var sb strings.Builder
-	sb.WriteString(b.userMention())
+	start, _ := b.call(ctx, q.For)
+	sb.WriteString(start)
 	sb.WriteString(" ❓ **Question**\n")
 	sb.WriteString(q.Text)
 	if q.Details != "" {
@@ -154,8 +157,8 @@ func (b *Bot) renderQuestion(q core.Question, mode string) []string {
 }
 
 // answeredContent is the last chunk with the answer instead of the hint.
-func (b *Bot) answeredContent(q core.Question, mode string) string {
-	c := b.renderQuestion(q, mode)
+func (b *Bot) answeredContent(ctx context.Context, q core.Question, mode string) string {
+	c := b.renderQuestion(ctx, q, mode)
 	last := c[len(c)-1]
 	if i := strings.LastIndex(last, "\n-# "); i >= 0 {
 		last = last[:i]
@@ -222,10 +225,14 @@ func (b *Bot) postQuestion(ctx context.Context, q core.Question) error {
 	defer b.qMu.Unlock()
 	var rec questionPost
 	if ok, err := b.kvGetJSON(ctx, nsQuestion, q.ID, &rec); err != nil || ok {
+		if ok && !rec.Answered && rec.For != q.For && rec.For != "" {
+			return b.passedOn(ctx, q, &rec)
+		}
 		return err
 	}
 	mode := questionMode(q.Options)
-	chunks := b.renderQuestion(q, mode)
+	chunks := b.renderQuestion(ctx, q, mode)
+	_, mine := b.addressee(ctx, q.For)
 	comps := questionComponents(q, mode)
 	pictures := b.questionPictures(q)
 	var msgs []*dg.Message
@@ -234,13 +241,13 @@ func (b *Bot) postQuestion(ctx context.Context, q core.Question) error {
 		if err != nil {
 			return err
 		}
-		msgs, err = b.sendChunks(ch, chunks, comps, true, pictures...)
+		msgs, err = b.sendChunks(ch, chunks, comps, mine, pictures...)
 		if err != nil && len(pictures) > 0 && !isUnknown(err) {
 			// Discord refused the upload, or it did not get through: the
 			// question matters more than its pictures.
 			b.log.Warn("question with pictures", "id", q.ID, "err", err)
 			pictures = nil
-			msgs, err = b.sendChunks(ch, chunks, comps, true)
+			msgs, err = b.sendChunks(ch, chunks, comps, mine)
 		}
 		if isUnknown(err) && attempt == 0 && len(msgs) == 0 {
 			b.forgetChannel(ctx, ch)
@@ -260,8 +267,8 @@ func (b *Bot) postQuestion(ctx context.Context, q core.Question) error {
 			return err
 		}
 	}
-	rec.Mode = mode
-	if b.quietNow() {
+	rec.Mode, rec.For = mode, q.For
+	if mine && b.quietNow() {
 		b.queueQuestion(ctx, q.ID)
 	}
 	return b.kvPutJSON(ctx, nsQuestion, q.ID, rec)
@@ -277,7 +284,7 @@ func (b *Bot) markAnswered(ctx context.Context, q core.Question) error {
 	if err != nil || !ok || rec.Answered || len(rec.MessageIDs) == 0 {
 		return err
 	}
-	content := b.answeredContent(q, rec.Mode)
+	content := b.answeredContent(ctx, q, rec.Mode)
 	empty := []dg.MessageComponent{}
 	_, err = b.getAPI().Edit(&dg.MessageEdit{
 		ID: rec.last(), Channel: rec.ChannelID,

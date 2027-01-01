@@ -278,6 +278,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		if topic == core.TopicProject {
 			payload = s.iconEvent(r.Context(), payload)
 		}
+		if sess, ok := deref(payload).(core.Session); ok {
+			payload = s.withFor(r.Context(), sess)
+		}
 		msg, err := sseMessage(topic, payload)
 		if err != nil {
 			s.log.Error("api: event payload not encodable", "topic", topic, "err", err)

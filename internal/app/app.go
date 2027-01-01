@@ -236,6 +236,9 @@ func (a *App) build() error {
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
 	a.Access = access.New(a.Store)
+	a.Access.OnlyAdminsDrive = cfg.Sandbox.Disabled
+	a.Inbox.Concerns, a.Inbox.MayAnswer = a.Access.Concerns, a.Access.MayAnswer
+	a.Access.OnPeople(a.readdress())
 	a.Guard = guard.New(a.Store, a.Access, a.Bus, log)
 	a.Guard.OnBlock = a.onBlock()
 	a.Inbox.Barred = func(ctx context.Context, sessionID string) bool {
@@ -389,6 +392,8 @@ func (a *App) build() error {
 		Accounts:    a.Accounts,
 		Deployments: a.Deployments,
 		Picture:     a.Attachments.QuestionImage,
+		People:      a.Access,
+		Deliveries:  a.Projects.Deliveries,
 		Logger:      log,
 	}); err != nil {
 		return fmt.Errorf("discord: %w", err)
@@ -586,6 +591,30 @@ func (a *App) build() error {
 	close(a.built)
 	a.Deployments.Begin()
 	return nil
+}
+
+// readdress has the inbox look again at whom its questions are for after people
+// or what they may do changed. Several changes at once are looked at once.
+func (a *App) readdress() func() {
+	wake := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-wake:
+			}
+			if err := a.Inbox.Readdress(a.ctx); err != nil && a.ctx.Err() == nil {
+				a.log.Warn("the questions of somebody who cannot answer any more were not passed on", "err", err)
+			}
+		}
+	}()
+	return func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // onBlock is what ends for a user the guard has just blocked: their logins,

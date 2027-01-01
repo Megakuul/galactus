@@ -13,7 +13,7 @@ export function queueWait(state, o = {}) {
   if (state === 'limited') return wait('Queued until the limit lifts');
   if (o.terminal) return wait('Queued until the terminal is closed');
   if (state === 'failed') return o.login ? wait('Queued until the account is logged in again', null, true) : wait('Not delivered: the session stopped with an error. Send now tries again', null, true);
-  if (state === 'waiting') return wait('Queued: the agent waits for your answer first, then finishes this turn', null, true);
+  if (state === 'waiting') return wait('Queued: the agent waits for an answer first, then finishes this turn', null, true);
   if (o.disk) return wait('Queued until the server\'s disk has room');
   if (o.room) return wait('Queued until the server has room for one more session at work');
   if (o.silentSince) return wait('Queued, but the agent may hang. Send now interrupts it. Last sign of life', o.silentSince, true);

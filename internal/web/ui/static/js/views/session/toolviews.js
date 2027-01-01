@@ -3,6 +3,7 @@
 // `galactus` commands are cards because they are the things the user acts
 // on (answer, open, download, watch). Unknown tools get a tidy generic view.
 
+import { passRow } from '../../ui/pass.js';
 import { h, icon, resize } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
@@ -518,7 +519,7 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
   autoGrow(input, 180);
   const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit', disabled: !input.value }, icon('send'), compact ? null : 'Answer');
   if (compact) sendBtn.setAttribute('aria-label', 'Send answer');
-  input.addEventListener('input', () => { sendBtn.disabled = !input.value.trim(); });
+  input.addEventListener('input', () => { sendBtn.disabled = !input.value.trim(); drafts.set(q.id, input.value); });
   const answer = async (text) => {
     drafts.set(q.id, input.value.trim());
     try {
@@ -550,25 +551,29 @@ function askCard(first, env) {
     if (open) { asked = open; return { open }; }
     const session = env.model.session.value;
     const given = data.answerTo((q) => (asked ? q.id === asked.id : !!session && q.session_id === session.id && norm(q.text) === norm(v.question)));
-    if (given) return { answered: true, text: given.text };
+    if (given) return { answered: true, text: given.text, by: data.forName(given.question.answered_by) };
     if (!item.done || item.isError) return {};
     // Its open questions are gone with a closed session, so this may be one.
     if (v.noWait && session && session.state === 'closed') return { filed: true };
     return { answered: true, text: v.noWait ? '' : outputText(item.output).split('\n').filter((l) => !l.startsWith('galactus:')).join('\n').trim() };
   };
 
-  const draw = (item, { open, answered, filed, text }) => {
+  let row = null;    // whose it is, while it is open
+
+  const draw = (item, { open, answered, filed, text, by }) => {
     const v = item.view;
+    const theirs = open ? data.forName(open.for) : '';
     const el = cardShell(item, {
-      ic: 'question', eyebrow: 'Question for you', title: '', tone: open ? 'attention' : answered ? 'ok' : 'muted',
-      pillEl: open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : filed ? pill('Asked', 'muted') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
+      ic: 'question', eyebrow: theirs ? `Question for ${theirs}` : 'Question for you', title: '', tone: theirs ? 'muted' : open ? 'attention' : answered ? 'ok' : 'muted',
+      pillEl: theirs ? pill(`Waits for ${theirs}`, 'muted') : open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : filed ? pill('Asked', 'muted') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
     });
     el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
     if (open) {
-      if (mayUse('project', open.project_id)) el.append(answerBox(open));
-      else el.append(...[questionDetails(open), pictureChoice(open, null)].filter(Boolean));
+      row = passRow(open);
+      if (mayUse('project', open.project_id)) el.append(answerBox(open), row);
+      else el.append(...[questionDetails(open), pictureChoice(open, null), row].filter(Boolean));
     } else if (text) {
-      el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, 'You answered'), h('div', null, text)));
+      el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, by ? `${by} answered` : 'You answered'), h('div', null, text)));
     } else if (answered) {
       if (v.noWait) el.append(h('p', { class: 'faint small' }, 'Filed without waiting; the answer arrives later.'));
     } else if (v.options.length) {
@@ -576,7 +581,7 @@ function askCard(first, env) {
     }
     return el;
   };
-  const signature = (item, st) => (st.open ? `open:${st.open.id}` : JSON.stringify([!!st.answered, !!st.filed, st.text || '', !!item.done]));
+  const signature = (item, st) => (st.open ? `open:${st.open.id}:${data.forName(st.open.for)}` : JSON.stringify([!!st.answered, !!st.filed, st.text || '', st.by || '', !!item.done]));
 
   const now = look(first);
   shown = signature(first, now);
@@ -584,6 +589,7 @@ function askCard(first, env) {
   el.update = (item) => {
     const st = look(item);
     const sig = signature(item, st);
+    if (st.open && row) row.paint(st.open);
     if (sig === shown) return;
     shown = sig;
     const next = draw(item, st);
