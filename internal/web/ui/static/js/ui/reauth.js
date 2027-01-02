@@ -21,7 +21,7 @@ export function requestReauth() {
     return {
       body: [
         h('p', null, 'This action needs a fresh confirmation with one of your passkeys.'),
-        h('p', { class: 'muted small' }, 'Galactus asks again for things that cannot be undone or that change who can log in, even while you are logged in. The confirmation is good for a few minutes.'),
+        h('p', { class: 'muted small' }, 'Raincall asks again for things that cannot be undone or that change who can log in, even while you are logged in. The confirmation is good for a few minutes.'),
         err,
       ],
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Cancel'), ok],

@@ -108,7 +108,7 @@ func TestResyncOnce(t *testing.T) {
 }
 
 // What others asked for than the owner does not come back as the owner's own
-// request, refused or never decided, in a resync or a round (D209).
+// request, refused or never decided, in a resync or a round (D213).
 func TestResyncLeavesOthersOut(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.m.deps.Foreign = func(_ context.Context, _, user string) (bool, error) { return user == "mate" || user == "", nil }

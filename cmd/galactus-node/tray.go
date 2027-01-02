@@ -40,26 +40,26 @@ type trayView struct {
 func readTray(stateDir string, alive func(pid int) bool) trayView {
 	s, err := readStatus(stateDir)
 	if err != nil {
-		return trayView{State: trayOff, Lines: []string{"Galactus: this node has not run yet"}}
+		return trayView{State: trayOff, Lines: []string{"Raincall: this node has not run yet"}}
 	}
 	v := trayView{State: trayOff}
 	switch {
 	case !alive(s.PID):
-		v.Lines = append(v.Lines, "Galactus: not running")
+		v.Lines = append(v.Lines, "Raincall: not running")
 	case !s.Connected:
-		v.Lines = append(v.Lines, "Galactus: not connected")
+		v.Lines = append(v.Lines, "Raincall: not connected")
 		if s.LastError != "" {
 			v.Lines = append(v.Lines, s.LastError)
 		}
 	case s.Jobs > 0:
 		v.State = trayBusy
-		v.Lines = append(v.Lines, fmt.Sprintf("Galactus: %d job(s) running", s.Jobs))
+		v.Lines = append(v.Lines, fmt.Sprintf("Raincall: %d job(s) running", s.Jobs))
 	case s.Limits.Paused:
 		v.State = trayIdle
-		v.Lines = append(v.Lines, "Galactus: connected, paused")
+		v.Lines = append(v.Lines, "Raincall: connected, paused")
 	default:
 		v.State = trayIdle
-		v.Lines = append(v.Lines, "Galactus: connected, no jobs")
+		v.Lines = append(v.Lines, "Raincall: connected, no jobs")
 	}
 	if s.Name != "" {
 		v.Lines = append(v.Lines, "Node: "+s.Name)

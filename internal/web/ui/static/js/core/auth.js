@@ -12,7 +12,7 @@ function explain(err) {
   if (err instanceof ApiError) return err;
   const name = err && err.name;
   if (name === 'NotAllowedError') return new Error('The passkey prompt was cancelled or timed out. Try again.');
-  if (name === 'InvalidStateError') return new Error('This device already holds a passkey for Galactus.');
+  if (name === 'InvalidStateError') return new Error('This device already holds a passkey for Raincall.');
   if (name === 'SecurityError') return new Error('Passkeys need HTTPS and a matching domain (or localhost).');
   if (name === 'NotSupportedError') return new Error('This browser or device cannot create a suitable passkey.');
   return err instanceof Error ? err : new Error(String(err));

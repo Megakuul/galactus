@@ -117,7 +117,7 @@ func TestContinueGivesUp(t *testing.T) {
 	h.wantFollow(s.ID, core.FollowUpScheduled, "after the failure")
 	h.finds("Requirements: done")
 	h.follow(s.ID, core.SessionIdle)
-	h.waitEvent(s.ID, 0, core.EventUser, "Galactus went down while you were working")
+	h.waitEvent(s.ID, 0, core.EventUser, "Raincall went down while you were working")
 	h.waitState(s.ID, core.SessionIdle)
 	h.wantFollow(s.ID, core.FollowUpDone, "")
 	if meta, err := h.m.loadMeta(ctx, s.ID); err != nil || meta.Continued != 0 {

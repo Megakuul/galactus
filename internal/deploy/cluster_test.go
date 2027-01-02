@@ -787,7 +787,7 @@ func TestClusterDeclaration(t *testing.T) {
 		`{"services":{"a":{"command":["/bin/sh"]}}}`:                         "not a path inside the package",
 		`{"services":{"a":{"domains":["localhost"]}}}`:                       "fully qualified",
 		`{"services":{"a":{"health_path":"x"}}}`:                             "must be a path",
-		`{"services":{"a":{"env":{"PORT":"1"}}}}`:                            "set by Galactus",
+		`{"services":{"a":{"env":{"PORT":"1"}}}}`:                            "set by Raincall",
 		`{"services":{"a":{"env":{"A":"1\n2"}}}}`:                            "one line",
 		`{"services":{"a":{"memory":5}}}`:                                    "unknown field",
 		`{"services":{"a":{"domains":["x.org"]},"b":{"domains":["x.org"]}}}`: "also a domain of a",

@@ -1409,7 +1409,7 @@ agent something answer 403 for everyone but administrators.
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
 | PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` of a project only for its owner, with re-authentication and never `""`; of accounts and nodes only for administrators |
 
-### The owner's approval (D209)
+### The owner's approval (D213)
 
 | Method | Path | |
 |---|---|---|

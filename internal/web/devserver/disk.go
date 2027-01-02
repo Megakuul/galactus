@@ -29,7 +29,7 @@ func (s *server) diskStatus() core.DiskStatus {
 	}
 	st.Level, st.Further[0].Level = level(st.FreeBytes), level(st.Further[0].FreeBytes)
 	if st.Level != core.DiskOK {
-		st.Doing = "Galactus moves files to another disk as soon as their sessions are between two turns."
+		st.Doing = "Raincall moves files to another disk as soon as their sessions are between two turns."
 	}
 	return st
 }

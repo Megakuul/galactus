@@ -2249,7 +2249,7 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   leftover icon): all passed. The lists of earlier requests were written by hand after `REQUESTS.md`, not read from the real server.
 - **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord.
 
-## The owner's approval before deliveries and deployments (D209), 2027-01-02
+## The owner's approval before deliveries and deployments (D213), 2027-01-02
 
 - `internal/e2e` `TestOwnerApprovesTheWorkOfOthers`, the proof of R11.14 with the real galactusd, a stand-in for the agent and for GitHub: the owner's
   session ships at once. Another administrator starts a session, answers a question in a session of the owner, and writes an idea that starts by itself.

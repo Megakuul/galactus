@@ -502,7 +502,7 @@ export function mount(root, params, ctx) {
     if (!s.alive) return;
     setStatus('unavailable');
     fill(screen, h('div', { class: 'tm-broken' }, errorBox(
-      new Error(`The terminal emulator could not be loaded (${err && err.message ? err.message : err}). If reloading does not help, this build of Galactus lacks the vendored xterm.js.`),
+      new Error(`The terminal emulator could not be loaded (${err && err.message ? err.message : err}). If reloading does not help, this build of Raincall lacks the vendored xterm.js.`),
       () => location.reload(), 'The terminal is unavailable')));
   });
 

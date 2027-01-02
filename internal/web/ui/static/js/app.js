@@ -19,6 +19,7 @@ import { backupBanner } from './lib/backups.js';
 import { diskBanner } from './lib/disk.js';
 import { scope } from './core/store.js';
 import { toast, menu, errorBox, empty } from './ui/kit.js';
+import { face } from './ui/photos.js';
 import { openPalette } from './ui/palette.js';
 import { openShortcuts, bindShortcuts } from './ui/shortcuts.js';
 import { openNotifications, syncNotifyPrefs, syncPush, closeSettled } from './ui/notify.js';
@@ -37,14 +38,14 @@ const SESSIONS = view(() => import('./views/sessions.js'));
 const FLEET = view(() => import('./views/nodes.js'));
 const ROUTES = [
   { re: /^\/$/, nav: 'home', view: view(() => import('./views/home.js')) },
-  { re: /^\/login$/, nav: '', view: view(() => import('./views/login.js')), open: true, scene: 'door' },
+  { re: /^\/login$/, nav: '', view: view(() => import('./views/login.js')), open: true, photos: 'login', scene: 'door' },
   { re: /^\/sessions$/, nav: 'sessions', view: SESSIONS },
   { re: /^\/sessions\/([^/]+)$/, nav: 'sessions', view: SESSIONS, params: ['id'], immersive: true, scene: 'work' },
   { re: /^\/sessions\/([^/]+)\/terminal$/, nav: 'sessions', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'session' }, immersive: true, scene: 'work' },
   { re: /^\/projects$/, nav: 'projects', view: view(() => import('./views/projects.js')) },
-  { re: /^\/projects\/([^/]+)$/, nav: 'projects', view: view(() => import('./views/project.js')), params: ['id'] },
+  { re: /^\/projects\/([^/]+)$/, nav: 'projects', photos: 'project', view: view(() => import('./views/project.js')), params: ['id'] },
   { re: /^\/nodes$/, nav: 'nodes', view: FLEET },
-  { re: /^\/nodes\/([^/]+)$/, nav: 'nodes', view: FLEET, params: ['id'] },
+  { re: /^\/nodes\/([^/]+)$/, nav: 'nodes', photos: 'node', view: FLEET, params: ['id'] },
   { re: /^\/deploy$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')) },
   { re: /^\/deploy\/(targets|deployments)\/([^/]+)$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
   // Push notifications for deployments link here (docs/API.md).
@@ -106,9 +107,9 @@ function buildChrome() {
   const conn = h('span', { class: 'conn', role: 'status' }, h('span', { class: 'conn-text' }));
   const bell = h('button', { type: 'button', title: 'Notifications (N)', onclick: () => openNotifications() }, icon('bell'), h('span', null, 'Inbox'), badge());
   // The project chat floats over the screen, in the corner its window opens in.
-  const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, icon('message'));
+  const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, face('sand'), icon('message'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
-    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: new URL('../icons/icon.svg', import.meta.url).href, alt: '', width: 34, height: 34 })),
+    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Raincall home' } }, h('img', { src: new URL('../icons/icon-192.png', import.meta.url).href, alt: '', width: 38, height: 38 })),
     nav().filter((n) => !n.foot).map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
@@ -179,7 +180,7 @@ function buildChrome() {
     if (st === 'live') { offline.hidden = true; return; }
     offlineTimer = setTimeout(() => {
       offline.hidden = false;
-      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : 'Reconnecting to Galactus…';
+      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : 'Reconnecting to Raincall…';
     }, 4000);
   }, { immediate: true });
 
@@ -235,7 +236,7 @@ function match(path) {
 
 const ctx = {
   navigate: (to, opts) => navigate(to, opts),
-  setTitle(t) { document.title = t ? `${t} · Galactus` : 'Galactus'; },
+  setTitle(t) { document.title = t ? `${t} · Raincall` : 'Raincall'; },
   newSession: (opts) => newSession(opts),
 };
 
@@ -251,9 +252,9 @@ async function render() {
   if (!found) {
     disposeCurrent();
     ctx.setTitle('Not found');
-    mount(viewEl, h('div', { class: 'page' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    mount(viewEl, h('div', { class: 'pane-empty' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
-    presence.setScene('page');
+    presence.setScene('lost', 'lost');
     return;
   }
   const { route, params } = found;
@@ -263,7 +264,7 @@ async function render() {
     ctx.setTitle('Not for you');
     mount(viewEl, h('div', { class: 'page' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
-    presence.setScene('page');
+    presence.setScene('page', '');
     return;
   }
   params.query = Object.fromEntries(new URLSearchParams(location.search));
@@ -271,8 +272,8 @@ async function render() {
   setNav(route.nav, immersive);
   // A session has its own box to write in, and its menu leads to the chat.
   document.body.classList.toggle('no-ask', route.scene === 'work');
-  // The backdrop keeps out of the way where the user reads and works.
-  presence.setScene(route.scene || 'page');
+  // The photographs keep out of the way where the user reads and works.
+  presence.setScene(route.scene || 'page', route.photos || route.nav, params.id);
 
   if (current && current.route.view === route.view && current.handle.update) {
     current.route = route;
@@ -317,12 +318,15 @@ export function navigate(to, { replace = false } = {}) {
   render();
 }
 
+// Documents of their own beside the app (internal/web/web.go).
+const PAGES = new Set(['/welcome', '/credits']);
+
 function onLinkClick(e) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = e.target.closest && e.target.closest('a[href]');
   if (!a || a.target === '_blank' || a.hasAttribute('download')) return;
   const url = new URL(a.href, location.origin);
-  if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.origin !== location.origin || url.pathname.startsWith('/api/') || PAGES.has(url.pathname)) return;
   e.preventDefault();
   a.closest('dialog[open]')?.close();
   navigate(url.pathname + url.search + url.hash);
@@ -396,7 +400,7 @@ bindShortcuts({
 
 function promptUpdate(reg) {
   if (document.querySelector('.update-bar')) return;
-  const bar = h('div', { class: 'update-bar', role: 'status' }, 'A new version of Galactus is ready.',
+  const bar = h('div', { class: 'update-bar', role: 'status' }, 'A new version of Raincall is ready.',
     h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => {
       // The waiting worker takes over, then every tab reloads once.
       reg.waiting?.postMessage({ type: 'skip-waiting' });
@@ -454,7 +458,7 @@ async function boot() {
       break;
     } catch (err) {
       mount(viewEl, h('div', { class: 'page' }, h('div', { class: 'page-inner narrow' }, h('div', { class: 'page-head' }),
-        errorBox(err, () => location.reload(), 'Galactus is not reachable'))));
+        errorBox(err, () => location.reload(), 'Raincall is not reachable'))));
       await api.pause(5000); // and asks on, so that nobody has to press anything
     }
   }

@@ -15,7 +15,7 @@ export const REASON = {
   cli: { label: 'CLI', title: 'Its CLI cannot do it' },
   terms: { label: 'Provider', title: 'Its provider does not allow or support it' },
   open: { label: 'Not built yet', title: 'Nothing stands in the way but the work' },
-  choice: { label: 'Left out', title: 'Galactus leaves it out by choice' },
+  choice: { label: 'Left out', title: 'Raincall leaves it out by choice' },
 };
 export const STATE = {
   yes: { label: 'Yes', icon: 'check', tone: 'ok' },

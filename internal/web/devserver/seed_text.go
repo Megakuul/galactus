@@ -66,9 +66,9 @@ bool intersect_bvh(in Ray ray, out Hit hit) {
 
 var projectMemory = map[string]core.Memory{
 	"galactus": {
-		Idea: t(`# Galactus: idea
+		Idea: t(`# Raincall: idea
 
-Galactus is a self-hosted control plane for coding agents. It runs on one cheap, always-on server and borrows the heavy machines only when a job needs them.
+Raincall is a self-hosted control plane for coding agents. It runs on one cheap, always-on server and borrows the heavy machines only when a job needs them.
 
 ## The problem
 

@@ -67,7 +67,7 @@ function card(b, paint) {
   run.addEventListener('click', () => busy(run, async () => { after(await api.backups.run(b.kind)); toast('The backup has started.', { tone: 'ok' }); }, err));
   const remove = button('Remove', { icon: 'trash', kind: 'danger-quiet' });
   remove.addEventListener('click', async () => {
-    const ok = await confirm({ title: `Remove the backup settings of ${k.title.toLowerCase()}?`, message: 'Address, password and keys are deleted from this server and no more backups are made. What is on the storage stays there, but Galactus can no longer restore from it. To pause, switch the backup off instead.', confirmLabel: 'Remove settings', danger: true });
+    const ok = await confirm({ title: `Remove the backup settings of ${k.title.toLowerCase()}?`, message: 'Address, password and keys are deleted from this server and no more backups are made. What is on the storage stays there, but Raincall can no longer restore from it. To pause, switch the backup off instead.', confirmLabel: 'Remove settings', danger: true });
     if (ok) busy(remove, async () => { after(await api.backups.remove(b.kind)); toast('Backup settings removed.', { tone: 'ok' }); }, err);
   });
 
@@ -122,7 +122,7 @@ function openTrial(after) {
     }, err));
     return {
       body: h('div', { class: 'vstack gap-3' },
-        h('p', null, 'The newest backup is read to its end, as a restore would, and its database is opened. Nothing of the running Galactus is changed, and no copy stays.'),
+        h('p', null, 'The newest backup is read to its end, as a restore would, and its database is opened. Nothing of the running Raincall is changed, and no copy stays.'),
         field('Your recovery password', password, 'Type it from the place where you keep it: then you also know that it is the right one.'),
         h('p', { class: 'st-foot' }, 'All of the backup is downloaded from the storage once, so a large one takes a while.'), err),
       foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), go],
@@ -235,7 +235,7 @@ function showPassword(kind, password, after) {
       body: h('div', { class: 'vstack gap-3' },
         h('p', null, state
           ? 'If this server is lost, this password is the only way to open its backup. Save it somewhere else now, for example in a password manager, together with the storage address and keys.'
-          : 'Galactus keeps this password and uses it to restore. Save it somewhere else if you want to open the backup without Galactus.'),
+          : 'Raincall keeps this password and uses it to restore. Save it somewhere else if you want to open the backup without Raincall.'),
         copyField(password, { wrap: true, label: 'Copy the password' }),
         note('It is shown this once and never again.', { tone: 'warning', icon: 'alert' }),
         state ? h('label', { class: 'hstack gap-2', for: 'backup-kept' }, kept, h('span', null, 'I saved it in a place that is not this server')) : null,

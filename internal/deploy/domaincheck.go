@@ -107,12 +107,12 @@ func (s *Service) ReissueCertificate(ctx context.Context, serviceID, domain stri
 	}
 	switch {
 	case domain == "" && host == "":
-		return invalidf("no address under a domain of the cluster leads to %s, so Galactus orders no certificate for it", v.Name)
+		return invalidf("no address under a domain of the cluster leads to %s, so Raincall orders no certificate for it", v.Name)
 	case domain == "" || domain == host:
 	case slices.Contains(v.Spec.Domains, domain) && s.keepsCert(domain):
 		host = domain
 	default:
-		return invalidf("%q is no domain of %s that Galactus orders a certificate for", domain, v.Name)
+		return invalidf("%q is no domain of %s that Raincall orders a certificate for", domain, v.Name)
 	}
 	now := s.now()
 	s.mu.Lock()
@@ -290,12 +290,12 @@ func (s *Service) CheckDomain(ctx context.Context, serviceID, domain string) (co
 		// Port 80 answers, but what keeps the order from being made shows only
 		// when the authority's question is asked.
 		if why := s.probeAddress(ctx, domain); why != nil {
-			step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Galactus orders the certificate as soon as this is solved: "+sentence(why.Error()))
+			step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Raincall orders the certificate as soon as this is solved: "+sentence(why.Error()))
 		} else {
 			ordered()
 		}
 	case kept && known.valid(s.now()):
-		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Galactus has a valid certificate and gives it to the servers, so this may be a server that does not answer or a proxy in front with a certificate of its own.")
+		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Raincall has a valid certificate and gives it to the servers, so this may be a server that does not answer or a proxy in front with a certificate of its own.")
 	case kept:
 		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Order the certificate again when the steps above work.")
 	default:

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func trayIcon(s trayState) []byte { return iconPNG(64, s, false) }
+func trayIcon(s trayState) []byte { return iconPNG(64, s) }
 
 func trayPreflight(stateDir string, _ func() bool) (func(), error) {
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
@@ -54,8 +54,8 @@ func installTray(e *svcEnv) error {
 	}
 	text := fmt.Sprintf(`[Desktop Entry]
 Type=Application
-Name=Galactus node
-Comment=Shows whether this machine is connected to Galactus
+Name=Raincall node
+Comment=Shows whether this machine is connected to Raincall
 Exec=%s tray --autostart --state-dir %s
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

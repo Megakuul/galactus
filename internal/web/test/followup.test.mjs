@@ -12,7 +12,7 @@ test('one line on what happens next', () => {
   assert.match(followUpText({ state: 'scheduled', reason: 'it checks', at: '2026-12-24T10:05:00Z' }, now), /^It checks, .*\d/);
 });
 
-test('what Galactus tells a session is no message of the user', () => {
+test('what Raincall tells a session is no message of the user', () => {
   const tl = new Timeline();
   tl.add([{ seq: 1, kind: 'user', time: '2026-12-24T10:00:00Z', data: { text: 'The user answered:\n\nyes', auto: true, follow_up: true } }]);
   assert.equal(tl.items[0].type, 'system');

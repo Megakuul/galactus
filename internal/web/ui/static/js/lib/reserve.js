@@ -21,7 +21,7 @@ export function grantedOf(limits, threads, memory) {
 
 /** What to say about a machine that is short of something, and what to do. */
 export const shortCare = (what) => what === 'disk space'
-  ? 'Short of disk space: no jobs start here. The helper removes what Galactus itself no longer needs; if this stays, free some space on the machine'
+  ? 'Short of disk space: no jobs start here. The helper removes what Raincall itself no longer needs; if this stays, free some space on the machine'
   : `Short of ${what}: no new jobs start here until some is free`;
 
 /** What the machine has too little of for another job, '' if nothing. */

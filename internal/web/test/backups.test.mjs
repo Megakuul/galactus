@@ -34,7 +34,7 @@ test('the label in About looks at every backup', () => {
   const m = (state, projects) => ({ backup_configured: state.on && projects.on, backups: { state, projects } });
   assert.equal(backupTag(m({ on: true }, { on: true })).tone, 'ok');
   assert.match(backupTag(m({ on: false }, { on: true })).text, /projects only/);
-  assert.match(backupTag(m({ on: true }, { on: false })).text, /Galactus only/);
+  assert.match(backupTag(m({ on: true }, { on: false })).text, /Raincall only/);
   assert.equal(backupTag(m({ on: false }, { on: false })).text, 'Backups not set up');
   assert.match(backupTag(m({ on: true, attention: true }, { on: true })).text, /need a look/);
   assert.equal(backupTag({ backup_configured: true }).text, 'Backups on');
@@ -43,8 +43,8 @@ test('the label in About looks at every backup', () => {
 test('the banner names what needs a look', () => {
   assert.equal(backupBanner(null), '');
   assert.equal(backupBanner({ backups: { state: { on: true }, projects: { on: false } } }), '');
-  assert.equal(backupBanner({ backups: { state: { attention: true }, projects: {} } }), 'The backup of Galactus itself needs a look.');
-  assert.equal(backupBanner({ backups: { state: { attention: true }, projects: { attention: true } } }), 'The backups of Galactus itself and project data need a look.');
+  assert.equal(backupBanner({ backups: { state: { attention: true }, projects: {} } }), 'The backup of Raincall itself needs a look.');
+  assert.equal(backupBanner({ backups: { state: { attention: true }, projects: { attention: true } } }), 'The backups of Raincall itself and project data need a look.');
 });
 
 test('times and schedules', () => {

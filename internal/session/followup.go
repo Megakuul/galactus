@@ -228,7 +228,7 @@ func readFollowPast(events []core.Event) followPast {
 			case d.State == core.SessionFailed && d.Detail != "":
 				p.failure = d.Detail
 			case strings.HasPrefix(d.Detail, shutdownDetail) || strings.HasPrefix(d.Detail, crashDetail):
-				p.failure = "Galactus went down while you were working."
+				p.failure = "Raincall went down while you were working."
 			}
 		}
 	}

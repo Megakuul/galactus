@@ -536,7 +536,7 @@ func (s *Service) end(w *work, err error) {
 		if err != nil {
 			w.State, w.Detail = core.DiskWorkFailed, plain(err)
 			if errors.Is(err, context.Canceled) {
-				w.Detail = "Galactus was restarted. Nothing is lost, and it goes on by itself."
+				w.Detail = "Raincall was restarted. Nothing is lost, and it goes on by itself."
 			}
 		}
 	})
@@ -576,19 +576,19 @@ func (s *Service) Doing(dir string, _ core.DiskLevel) string {
 		}
 		if w.State == core.DiskWorkRunning {
 			if w.Kind != "move" {
-				return "Galactus is making room on it now."
+				return "Raincall is making room on it now."
 			}
-			return "Galactus is moving files to another disk now."
+			return "Raincall is moving files to another disk now."
 		}
 		waits = true
 	}
 	switch {
 	case waits:
-		return "Galactus moves files to another disk as soon as their sessions are between two turns."
+		return "Raincall moves files to another disk as soon as their sessions are between two turns."
 	case s.stuck[dir]:
-		return "Galactus has moved what it could. More room comes from a larger or further disk, or from removing files of sessions."
+		return "Raincall has moved what it could. More room comes from a larger or further disk, or from removing files of sessions."
 	}
-	return "Galactus is looking for what it can move to another disk."
+	return "Raincall is looking for what it can move to another disk."
 }
 
 // ------------------------------------------------------------------- deciding
@@ -830,7 +830,7 @@ func (s *Service) background() (context.Context, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx == nil || s.ctx.Err() != nil {
-		return nil, fmt.Errorf("%w: Galactus is starting or stopping; try again in a moment", core.ErrConflict)
+		return nil, fmt.Errorf("%w: Raincall is starting or stopping; try again in a moment", core.ErrConflict)
 	}
 	s.wg.Add(1)
 	return s.ctx, nil

@@ -59,10 +59,10 @@ func (m *Manager) SetKeepWindow(ctx context.Context, accountID string, on bool) 
 		return err
 	}
 	if _, ok := windowStarterFor(a.Provider, ""); on && !ok {
-		return fmt.Errorf("%w: Galactus cannot start usage windows for %s accounts", core.ErrInvalid, a.Provider)
+		return fmt.Errorf("%w: Raincall cannot start usage windows for %s accounts", core.ErrInvalid, a.Provider)
 	}
 	if on && !m.autoChecks {
-		return fmt.Errorf("%w: GALACTUS_ACCOUNT_CHECKS=manual keeps Galactus from asking a provider for anything by itself", core.ErrConflict)
+		return fmt.Errorf("%w: GALACTUS_ACCOUNT_CHECKS=manual keeps Raincall from asking a provider for anything by itself", core.ErrConflict)
 	}
 	return m.deps.Accounts.SetKeepWindow(ctx, accountID, on)
 }
@@ -225,7 +225,7 @@ func (m *Manager) keepWindow(ctx context.Context, a core.Account) {
 	m.storeWindow(ctx, a, last)
 	if err != nil {
 		m.log.Warn("session: starting a usage window failed", "account", a.ID, "err", err)
-		m.reportWindow(ctx, a, core.Usage{WindowProblem: "The request that starts the window failed. Galactus tries again every half hour."})
+		m.reportWindow(ctx, a, core.Usage{WindowProblem: "The request that starts the window failed. Raincall tries again every half hour."})
 		return
 	}
 	m.log.Info("session: started the account's next usage window", "account", a.ID)
@@ -248,7 +248,7 @@ func (m *Manager) confirmWindow(ctx context.Context, a core.Account, last window
 		m.reportWindow(ctx, a, core.Usage{WindowStarted: last.At})
 	case last.Reads >= windowReads:
 		m.log.Warn("session: the usage shows no window after the start of one", "account", a.ID, "started", last.At)
-		m.reportWindow(ctx, a, core.Usage{WindowProblem: "Galactus sent the request that starts the window, but the provider's numbers do not show one."})
+		m.reportWindow(ctx, a, core.Usage{WindowProblem: "Raincall sent the request that starts the window, but the provider's numbers do not show one."})
 	}
 }
 

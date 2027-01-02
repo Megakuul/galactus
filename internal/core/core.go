@@ -37,7 +37,7 @@ var (
 	ErrNoCapacity = errors.New("no node with the required capabilities is available")
 	// ErrRestarting: galactusd is going down. What was asked for was not
 	// done, or goes on by itself once it is back; whoever asked asks again.
-	ErrRestarting = errors.New("Galactus is restarting")
+	ErrRestarting = errors.New("Raincall is restarting")
 	// ErrNoAccount: no enabled account with usage left for the provider.
 	ErrNoAccount = errors.New("no account available")
 	// ErrForbidden: the caller is not allowed to do this (e.g. a session
@@ -1067,7 +1067,7 @@ type Idea struct {
 	// installation (Discord). A session that starts by itself works for this user.
 	UserID string `json:"user_id"`
 	// Earlier are those who wrote it before UserID changed it, with their
-	// words: they had a part in it too (D209).
+	// words: they had a part in it too (D213).
 	Earlier []Asked `json:"earlier,omitempty"`
 	// Hold keeps the idea for later: it never starts by itself.
 	Hold bool `json:"hold"`

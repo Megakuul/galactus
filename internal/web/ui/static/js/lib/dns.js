@@ -63,6 +63,6 @@ export function keeperState(dns) {
   if (!dns) return { text: 'You change these records yourself. When a server dies, visitors who get its address have to try again until you take it out.', tone: 'muted', lines: [] };
   const name = DNS_PROVIDERS.find((p) => p.id === dns.provider)?.name || dns.provider;
   const lines = (dns.trouble || []).map((t) => (t.domain ? `${t.domain}: ${t.error}` : t.error));
-  if (lines.length) return { text: `Galactus keeps these records up to date at ${name}, except for:`, tone: 'warning', lines };
-  return { text: dns.working ? `Galactus keeps these records up to date at ${name}: a server that dies is taken out.` : `Galactus is comparing these records at ${name}.`, tone: 'ok', lines };
+  if (lines.length) return { text: `Raincall keeps these records up to date at ${name}, except for:`, tone: 'warning', lines };
+  return { text: dns.working ? `Raincall keeps these records up to date at ${name}: a server that dies is taken out.` : `Raincall is comparing these records at ${name}.`, tone: 'ok', lines };
 }

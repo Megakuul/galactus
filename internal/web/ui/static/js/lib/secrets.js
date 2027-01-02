@@ -20,7 +20,7 @@ export const secretsOnly = (cluster) => [...new Set((cluster?.secrets || []).map
 export function secretNameProblem(name) {
   if (!name) return 'Give it the name the app reads it by.';
   if (name.length > 128 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return 'The name of an environment variable such as STRIPE_KEY: letters, digits and underscores.';
-  if (['PORT', 'HOST', 'STATE_DIRECTORY'].includes(name) || name.startsWith('GALACTUS_')) return `${name} is set by Galactus. Choose another name.`;
+  if (['PORT', 'HOST', 'STATE_DIRECTORY'].includes(name) || name.startsWith('GALACTUS_')) return `${name} is set by Raincall. Choose another name.`;
   return '';
 }
 

@@ -1,7 +1,7 @@
 // Package approval is the lock in front of what a project delivers: work that
 // anybody but the project's owner had a part in goes onto the default branch,
 // into a pull request or into a cluster only after the owner approved exactly
-// those commits (docs/DECISIONS.md, D209).
+// those commits (docs/DECISIONS.md, D213).
 //
 // Nothing here reads what a text says. What counts is who it is from, which
 // Galactus records outside the sandbox (session.Manager.AskedBy). What cannot

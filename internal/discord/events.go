@@ -380,7 +380,7 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 		if detail != "" {
 			line += ": " + truncate(detail, 500)
 		}
-		line, mention = b.whoGoesOn(ctx, sid, line, ". Galactus tells it to go on")
+		line, mention = b.whoGoesOn(ctx, sid, line, ". Raincall tells it to go on")
 	case core.SessionLimited:
 		line, mention = b.whoGoesOn(ctx, sid, "⏳ **Usage limit reached**"+b.limitLifts(ctx, sid, detail, until)+b.freeElsewhere(ctx, sid), "")
 	case core.SessionPaused:

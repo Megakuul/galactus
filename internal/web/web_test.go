@@ -104,7 +104,7 @@ func TestStaticContentTypesAndCaching(t *testing.T) {
 		v + "/icons/sprite.svg":                           "image/svg+xml",
 		v + "/vendor/fonts/inter-latin-wght-normal.woff2": "font/woff2",
 		v + "/css/kit.css":                                "text/css; charset=utf-8",
-		v + "/icons/icon.svg":                             "image/svg+xml",
+		v + "/photos/moss.webp":                           "image/webp",
 		v + "/icons/icon-192.png":                         "image/png",
 		v + "/vendor/xterm/xterm.mjs":                     "text/javascript; charset=utf-8",
 		v + "/vendor/xterm/addon-fit.mjs":                 "text/javascript; charset=utf-8",
@@ -246,6 +246,8 @@ func TestCSPCompliance(t *testing.T) {
 	evalLike := regexp.MustCompile(`\beval\s*\(|new\s+Function\s*\(|setTimeout\s*\(\s*["'\x60]|setInterval\s*\(\s*["'\x60]`)
 	innerHTML := regexp.MustCompile(`\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write\s*\(`)
 
+	anchor := regexp.MustCompile(`<a\s[^>]*>`)
+
 	checked := 0
 	err := fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -280,6 +282,9 @@ func TestCSPCompliance(t *testing.T) {
 		}
 		if jsURL.MatchString(s) && !vendored && !strings.HasSuffix(p, "markdown.js") {
 			t.Errorf("%s: javascript: URL", p)
+		}
+		if ext == ".html" {
+			s = anchor.ReplaceAllString(s, "") // a link loads nothing until it is followed
 		}
 		for _, re := range external {
 			if loc := re.FindStringIndex(s); loc != nil {
@@ -372,7 +377,7 @@ func TestVendoredDocumented(t *testing.T) {
 		if !strings.Contains(string(record), name) {
 			t.Errorf("%s is not recorded in VENDORED.md", name)
 		}
-		family := strings.TrimSuffix(name, "-latin-wght-normal.woff2")
+		family, _, _ := strings.Cut(name, "-latin-")
 		if lic, err := fs.ReadFile(uiFS, "ui/static/vendor/fonts/LICENSE-"+family+".txt"); err != nil || !strings.Contains(string(lic), "Open Font License") {
 			t.Errorf("licence of %s missing", name)
 		}

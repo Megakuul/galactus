@@ -28,16 +28,15 @@ export function mount(root, _params, ctx) {
 
   const body = h('div', { class: 'lg-body' });
   fill(root, h('div', { class: 'lg' },
-    h('div', { class: 'lg-sky', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
     h('div', { class: 'lg-card' },
       h('div', { class: 'lg-brand' },
-        h('img', { class: 'lg-mark', src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 56, height: 56 }),
-        h('h1', { class: 'lg-name', tabindex: '-1' }, 'Galactus'),
-        h('p', { class: 'lg-tag' }, 'Your fleet of coding agents and the machines they run on, in one console.')),
+        h('img', { class: 'lg-mark', src: new URL('../../icons/icon-192.png', import.meta.url).href, alt: '', width: 72, height: 72 }),
+        h('h1', { class: 'lg-name', tabindex: '-1' }, 'Raincall'),
+        h('p', { class: 'lg-tag' }, 'Your coding agents and the machines they run on, in one place.')),
       body),
-    h('p', { class: 'lg-foot' }, icon('shield'), 'Passkeys only. There is no password to steal.')));
+    h('p', { class: 'lg-foot' }, icon('shield'), 'Passkeys only. There is no password to steal.', h('a', { href: '/welcome' }, 'What is Raincall?'))));
 
-  const unsupported = () => note('This browser cannot use passkeys. Open Galactus over HTTPS in a current Safari, Chrome, Edge or Firefox.', { tone: 'danger', icon: 'alert' });
+  const unsupported = () => note('This browser cannot use passkeys. Open Raincall over HTTPS in a current Safari, Chrome, Edge or Firefox.', { tone: 'danger', icon: 'alert' });
   const enter = (user) => window.dispatchEvent(new CustomEvent('galactus:login', { detail: { user: user || null } }));
   // Logged in now: as whom, the server says.
   const done = async () => enter((await api.auth.state()).user);
@@ -155,7 +154,7 @@ export function mount(root, _params, ctx) {
     try {
       st = await api.auth.state();
     } catch (err) {
-      if (s.alive) fill(body, errorBox(err, load, 'Galactus is not reachable'));
+      if (s.alive) fill(body, errorBox(err, load, 'Raincall is not reachable'));
       return;
     }
     if (!s.alive) return;

@@ -398,7 +398,7 @@ func (s *Server) Handler() http.Handler {
 		// with a copy of the UI.
 		if s.isPreviewHost(r.Host) {
 			s.uiHeaders(w.Header())
-			httpError(w, http.StatusMisdirectedRequest, "this host name serves previews, not the Galactus UI")
+			httpError(w, http.StatusMisdirectedRequest, "this host name serves previews, not the Raincall UI")
 			return
 		}
 		// The split is made on the path exactly as received. Anything that is

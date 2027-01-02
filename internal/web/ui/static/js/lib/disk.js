@@ -82,7 +82,7 @@ export function projectParts(p) {
 }
 
 /** What belongs to no project, like usageRows. */
-export const othersRows = (d) => usageRows({ kinds: d.others }).map((r, i) => (d.others[i].kind === 'system' && d.id !== 'main' ? { ...r, hint: 'Not made by Galactus' } : r));
+export const othersRows = (d) => usageRows({ kinds: d.others }).map((r, i) => (d.others[i].kind === 'system' && d.id !== 'main' ? { ...r, hint: 'Not made by Raincall' } : r));
 
 /** How much a move of a session or project to another disk brings there. */
 function elsewhere(disks, what, to) {
@@ -116,7 +116,7 @@ export function moveText(what, to) {
 export function freeText(d) {
   const all = d.cache_bytes + d.finished_bytes;
   return {
-    message: all ? `Frees up to ${fmtBytes(all)}: ${fmtBytes(d.cache_bytes)} of caches and ${fmtBytes(d.finished_bytes)} of files of closed sessions.` : 'Nothing is known on it that could be deleted without a loss. Galactus measures again and deletes what it finds.',
+    message: all ? `Frees up to ${fmtBytes(all)}: ${fmtBytes(d.cache_bytes)} of caches and ${fmtBytes(d.finished_bytes)} of files of closed sessions.` : 'Nothing is known on it that could be deleted without a loss. Raincall measures again and deletes what it finds.',
     detail: 'Caches are made again when they are needed, so the next builds take longer. Sessions at work go on and give their old caches back after their turn. Closed sessions keep their conversation, branch and artifacts, and those with work that is nowhere else keep their files too.',
   };
 }

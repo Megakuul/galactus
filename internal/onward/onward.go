@@ -119,7 +119,7 @@ type record struct {
 	// may add to but not lose.
 	Corrected string `json:"corrected,omitempty"`
 	// Words are what people wrote to rounds and answered them. Later ideas
-	// rest on it, whoever has it switched on then (D209), until somebody the
+	// rest on it, whoever has it switched on then (D213), until somebody the
 	// owner trusts, or the owner, writes the direction anew.
 	Words  []core.Asked `json:"words,omitempty"`
 	Rounds []round      `json:"rounds,omitempty"` // oldest first
@@ -821,7 +821,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 		}
 	}
 	if taken >= core.MaxOwnIdeas {
-		return none, fmt.Errorf("%w: %d ideas of Galactus wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
+		return none, fmt.Errorf("%w: %d ideas of Raincall wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
 	}
 	if err := s.hear(ctx, v, &r, sessionID); err != nil {
 		return none, err

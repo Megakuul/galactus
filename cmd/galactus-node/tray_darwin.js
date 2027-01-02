@@ -22,7 +22,6 @@ function run(argv) {
     const data = $.NSData.alloc.initWithBase64EncodedStringOptions(view.icon, 0);
     const image = $.NSImage.alloc.initWithData(data);
     image.setSize($.NSMakeSize(18, 18));
-    image.setTemplate(true);
     item.button.setImage(image);
     item.button.setToolTip(view.lines[0]);
     const menu = $.NSMenu.alloc.init;
@@ -35,7 +34,7 @@ function run(argv) {
     };
     view.lines.forEach((line) => add(line, null));
     menu.addItem($.NSMenuItem.separatorItem);
-    if (url) add('Open Galactus', 'open:');
+    if (url) add('Open Raincall', 'open:');
     add(argv[2], 'quit:');
     item.setMenu(menu);
   };

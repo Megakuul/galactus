@@ -187,7 +187,7 @@ func (s *Service) recoverWork() error {
 		err := s.acquire(w.hold(), w.what())
 		if err == nil && w.Restarts > maxRestarts {
 			s.release(w.hold())
-			err = fmt.Errorf("it was cut off by %d restarts of Galactus in a row", w.Restarts)
+			err = fmt.Errorf("it was cut off by %d restarts of Raincall in a row", w.Restarts)
 		}
 		if err != nil {
 			w.Ended, w.Error = s.now(), err.Error()
@@ -240,7 +240,7 @@ func (s *Service) recoverInterrupted() error {
 		case rec.Canceling:
 			why = "galactusd restarted meanwhile"
 		case rec.Restarts > maxRestarts:
-			why = fmt.Sprintf("the deployment was cut off by %d restarts of Galactus in a row", rec.Restarts)
+			why = fmt.Sprintf("the deployment was cut off by %d restarts of Raincall in a row", rec.Restarts)
 		default:
 			if err := s.acquire(hold{rec.ClusterID, rec.ProjectID}, "a deployment"); err != nil {
 				why = err.Error()
@@ -248,7 +248,7 @@ func (s *Service) recoverInterrupted() error {
 				s.release(hold{rec.ClusterID, rec.ProjectID})
 				why = err.Error()
 			} else {
-				lg.Printf("Galactus was restarted while the deployment was %s; it goes on", rec.State)
+				lg.Printf("Raincall was restarted while the deployment was %s; it goes on", rec.State)
 				s.resumeDeployment(rec, lg)
 				continue
 			}

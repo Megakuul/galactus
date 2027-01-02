@@ -167,7 +167,7 @@ func (s *server) backupRoutes(api apiFunc) {
 		}
 		b := s.backupConf[core.BackupOfState]
 		if b.Source == core.BackupFromNowhere {
-			return nil, conflict("the backup of Galactus itself is not set up")
+			return nil, conflict("the backup of Raincall itself is not set up")
 		}
 		s.tryStep(b, core.BackupTrial{StartedAt: time.Now(), Step: core.TrialFind, OwnPassword: in.Password != ""}, in.Password == "wrong")
 		return s.backupView(), nil

@@ -50,7 +50,7 @@ function repository(v) {
   let next;
   const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
     next = null;
-    await busy(save, async () => { next = await store(input.value, input.value.trim() ? 'Galactus can read the repository and uses it now.' : 'No repository is used any more.'); }, err);
+    await busy(save, async () => { next = await store(input.value, input.value.trim() ? 'Raincall can read the repository and uses it now.' : 'No repository is used any more.'); }, err);
     if (next) replace(next);
   } }, 'Use this repository');
   const drop = v.repository ? button('Stop using it', { kind: 'ghost', onclick: async () => {

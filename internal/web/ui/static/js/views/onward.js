@@ -33,7 +33,7 @@ export function onwardPanel(panel, project, s) {
     if (on) {
       const ok = await confirm({
         title: `Let ${project.name} go on by itself?`,
-        message: 'Galactus uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.',
+        message: 'Raincall uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.',
         detail: 'It works only with allowance and machines you have to spare, after your own sessions and ideas. At most 3 of its ideas are open at once. Each is delivered separately, so you can have a single one undone.',
         confirmLabel: 'Switch on',
       });
@@ -113,12 +113,12 @@ export function onwardPanel(panel, project, s) {
     const edit = work ? button(o.direction.text ? 'Correct it' : 'Write it yourself', { size: 'sm', kind: 'ghost', icon: 'edit', onclick: editDirection }) : null;
     render(panel,
       h('div', { class: 'card own-card' },
-        setting('Go on your own', 'Galactus develops the project further by itself: it uses it, finds what holds it back, decides what to improve or add, builds it and looks at the result. You write no requirements.', sw),
+        setting('Go on your own', 'Raincall develops the project further by itself: it uses it, finds what holds it back, decides what to improve or add, builds it and looks at the result. You write no requirements.', sw),
         h('div', { class: 'own-state', dataset: { tone: st.tone } }, icon(st.tone === 'warning' ? 'alert' : 'agents'), h('span', { class: 'grow' }, st.text, sum ? h('span', { class: 'muted' }, ` So far: ${sum}.`) : null), again,
           st.needsAuto && can('settings.manage') ? button('To the switch', { size: 'sm', href: `/projects/${id}?tab=ideas` }) : null),
         o.enabled && o.state === 'finished' ? note([h('b', null, 'Finished, because: '), o.reason], { icon: 'check' }) : null),
       o.enabled || o.direction.text ? section('How it understands the project', edit,
-        o.direction.text ? h('div', { class: 'card' }, markdown(o.direction.text, { cls: 'md' }), h('p', { class: 'xs faint' }, o.direction.by_user ? 'Corrected by you, ' : 'Written by Galactus, ', timeEl(o.direction.at)))
+        o.direction.text ? h('div', { class: 'card' }, markdown(o.direction.text, { cls: 'md' }), h('p', { class: 'xs faint' }, o.direction.by_user ? 'Corrected by you, ' : 'Written by Raincall, ', timeEl(o.direction.at)))
           : h('p', { class: 'small muted' }, 'The first round writes it down here. You can correct it at any time.')) : null,
       ownGroups(o.ideas).map((g) => section(g.title, null, h('div', { class: 'list boxed idea-list' }, g.ideas.map(ideaRow)))),
       o.rounds.length ? section('What it found', null, h('div', { class: 'list boxed idea-list' }, roundRow(last)),

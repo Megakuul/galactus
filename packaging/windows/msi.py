@@ -97,7 +97,7 @@ RIGHT, LEFT = W - 86, W - 158
 # controls in the order of the Tab key.
 DIALOGS = [
     ("StartDlg", 3, "Url", "Install", "Cancel", [
-        title("Lend this computer to Galactus"),
+        title("Lend this computer to Raincall"),
         text("New", 42, 44, "In the control panel, open Fleet, Add a node, Windows. It shows the address and a token that works once.", NOPREFIX + ENABLED),
         text("Again", 42, 44, "The helper is installed on this computer already. It is brought up to date and stays the node it is. Leave both fields empty.", NOPREFIX + ENABLED),
         text("UrlLabel", 88, 10, "Node URL (https://...)"),
@@ -110,11 +110,11 @@ DIALOGS = [
     ]),
     ("MissingDlg", 3, "Close", "Close", "Close", [
         title("Something is missing"),
-        text("What", 42, 60, "This computer is not part of Galactus yet, so both the node URL and the token are needed."),
+        text("What", 42, 60, "This computer is not part of Raincall yet, so both the node URL and the token are needed."),
         button("Close", RIGHT, "&Back"),
     ]),
     ("InstalledDlg", 3, "Uninstall", "Cancel", "Cancel", [
-        title("Galactus node is installed"),
+        title("Raincall node is installed"),
         text("What", 42, 60, "Removing it stops the service and restores the earlier power settings. The computer stays listed in the control panel until you remove it there."),
         button("Uninstall", LEFT, "&Remove"),
         button("Cancel", RIGHT, "Close"),

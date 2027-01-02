@@ -33,7 +33,7 @@ test('round trip of all byte values and large input', () => {
 test('creation options from go-webauthn shape', () => {
   const json = {
     publicKey: {
-      rp: { name: 'Galactus', id: 'g.example' },
+      rp: { name: 'Raincall', id: 'g.example' },
       user: { name: 'owner', displayName: 'Owner', id: encode(bytes(7, 7)) },
       challenge: encode(bytes(1, 2, 3)),
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],

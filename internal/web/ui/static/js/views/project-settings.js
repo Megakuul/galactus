@@ -238,8 +238,8 @@ export async function deleteProject(p) {
   const ok = await confirm({
     title: `Delete ${p.name}?`,
     message: p.github_repo
-      ? `Everything Galactus has about it is deleted for good. ${p.github_repo} on GitHub stays as it is.`
-      : 'Everything Galactus has about it is deleted for good. It has no GitHub repository, so its code exists only here and is lost.',
+      ? `Everything Raincall has about it is deleted for good. ${p.github_repo} on GitHub stays as it is.`
+      : 'Everything Raincall has about it is deleted for good. It has no GitHub repository, so its code exists only here and is lost.',
     detail: h('div', { class: 'dp-form' },
       note(`Work that was not delivered to GitHub is lost${n ? `, and ${n === 1 ? 'an open session is' : `${n} open sessions are`} ended` : ''}.`, { tone: 'warning', icon: 'alert' }),
       h('ul', { class: 'small muted' },
@@ -378,7 +378,7 @@ export function settingsPanel(panel, id, s, ctx) {
     group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, can('projects.create') ? repoBtn : null), push ? setting('Push commits automatically',
       'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push) : null)),
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
-    isolation ? group('Delete', null, h('div', { class: 'card' }, setting('Delete project', 'Deletes everything Galactus has about it, here and on your machines. The repository on GitHub stays.', removeBtn))) : null,
+    isolation ? group('Delete', null, h('div', { class: 'card' }, setting('Delete project', 'Deletes everything Raincall has about it, here and on your machines. The repository on GitHub stays.', removeBtn))) : null,
     // The error sits in the bar, which stays in view however long the form is.
     h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));
   render(panel, form);

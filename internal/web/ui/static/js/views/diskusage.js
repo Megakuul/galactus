@@ -116,7 +116,7 @@ export function diskRoom(s) {
       d.projects.length || d.others.length
         ? h('div', { class: 'dr-list' }, d.projects.map((p) => projectPart(d, p)),
           othersRows(d).map((o) => h('div', { class: 'dr-row dr-other' }, h('div', { class: 'grow' }, h('div', { class: 'dr-name' }, o.title), h('div', { class: 'xs muted' }, o.hint)), h('span', { class: 'dr-size' }, o.size))))
-        : h('p', { class: 'small muted' }, usage.measuring ? 'Being measured.' : 'Nothing of Galactus is on it.'));
+        : h('p', { class: 'small muted' }, usage.measuring ? 'Being measured.' : 'Nothing of Raincall is on it.'));
   };
 
   const workCard = (work) => {
@@ -159,7 +159,7 @@ export function diskRoom(s) {
     const at = box.contains(document.activeElement) ? [...box.querySelectorAll('a, button, summary')].indexOf(document.activeElement) : -1;
     const name = at >= 0 && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent);
     fill(box, workCard(usage.work || []), disks.map(diskCard), upkeepCard(),
-      disks.length === 1 ? h('p', { class: 'small muted' }, 'There is no other disk to move anything to. Add one to the server at its provider; Galactus takes it by itself within five minutes and moves files there.') : null,
+      disks.length === 1 ? h('p', { class: 'small muted' }, 'There is no other disk to move anything to. Add one to the server at its provider; Raincall takes it by itself within five minutes and moves files there.') : null,
       h('p', { class: 'xs muted' }, usage.measured_at && usage.disks.some((d) => d.projects.length) ? ['Measured ', timeEl(usage.measured_at)] : null, usage.measuring ? ' · measuring' : '', ' ',
         button('Measure again', { size: 'sm', kind: 'ghost', disabled: !!usage.measuring, onclick: () => load(true) })));
     if (name) {

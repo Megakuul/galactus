@@ -157,7 +157,7 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 
 	// Nor what others asked for than the owner and whom they trust: the session
 	// works for whoever starts it, so it would come back as their own request,
-	// also after the owner refused it (D209). It is not needed either: what the
+	// also after the owner refused it (D213). It is not needed either: what the
 	// owner approved is in the code and the documents.
 	foreign, theirs := map[string]bool{}, 0
 	isForeign := func(ids ...string) (bool, error) {
@@ -297,7 +297,7 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 
 	b.WriteString("\n# Sessions, oldest first\n")
 	for _, s := range sessions {
-		entries, skipped, others, err := m.asked(ctx, s, ideas, mayPass, counts)
+		entries, skipped, others, err := m.asked(ctx, s, ideas, mayPass, counts, isForeign)
 		if err != nil {
 			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
 		}
@@ -379,7 +379,7 @@ func questionEntry(q core.Question) requestEntry {
 
 // asked is what users wrote in a session, how much of it is left out, and how
 // much because it is of people whose work the owner has to approve.
-func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool, counts func(session string, at time.Time) (bool, error)) (out []requestEntry, left, theirs int, err error) {
+func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool, counts func(session string, at time.Time) (bool, error), isForeign func(...string) (bool, error)) (out []requestEntry, left, theirs int, err error) {
 	meta, err := m.loadMeta(ctx, s.ID)
 	if err != nil {
 		return nil, 0, 0, err

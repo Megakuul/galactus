@@ -13,7 +13,7 @@ import (
 )
 
 // Who had a part in what a session works on, for the lock in front of
-// deliveries (internal/approval, D209). Unlike the record that bounds what a
+// deliveries (internal/approval, D213). Unlike the record that bounds what a
 // session may use (gitident.go), which begins anew with each message, this one
 // only grows: what somebody wrote stays in the conversation.
 //

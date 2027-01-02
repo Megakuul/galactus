@@ -15,12 +15,10 @@
   var dark = theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.density = density;
-  // Presence when nothing was chosen: full on a desktop, subtle on a phone,
-  // off on a device that says it is short of memory, cores or data.
+  // The large photographs when nothing was chosen: shown, unless the browser
+  // is to save data.
   var nav = window.navigator;
-  var weak = (nav.deviceMemory && nav.deviceMemory <= 2) || (nav.hardwareConcurrency && nav.hardwareConcurrency <= 2) ||
-    (nav.connection && nav.connection.saveData === true);
-  var auto = weak ? 'off' : window.matchMedia('(max-width: 899px)').matches ? 'subtle' : 'full';
+  var auto = nav.connection && nav.connection.saveData === true ? 'off' : 'full';
   root.dataset.presenceAuto = auto;
   root.dataset.presence = presence === 'full' || presence === 'subtle' || presence === 'off' ? presence : auto;
 })();

@@ -592,7 +592,7 @@ func (s *Server) bridgeTerminal(ctx context.Context, conn *websocket.Conn, term 
 	_ = term.Close()
 	if s.stopping.Load() {
 		// The browser connects again by itself.
-		_ = conn.Close(websocket.StatusServiceRestart, "Galactus is restarting")
+		_ = conn.Close(websocket.StatusServiceRestart, "Raincall is restarting")
 	} else if res.fromTerm {
 		// A PTY whose process exited reports EOF or EIO depending on the
 		// platform; for the browser both mean "the terminal is over".

@@ -29,8 +29,8 @@ test('what is installed but not running is not called up to date', () => {
 test('versions and links', () => {
   assert.equal(versionRev('0.1.0-f17cd2a'), 'f17cd2a');
   assert.equal(versionRev('0.1.0-f17cd2a-dirty'), '');
-  assert.equal(runningText({ version: '0.1.0-f17cd2a' }), 'Galactus f17cd2a');
-  assert.equal(runningText({ version: 'dev' }), 'Galactus dev');
+  assert.equal(runningText({ version: '0.1.0-f17cd2a' }), 'Raincall f17cd2a');
+  assert.equal(runningText({ version: 'dev' }), 'Raincall dev');
   assert.equal(commitURL({ commit: A, repository: 'https://github.com/o/r' }), `https://github.com/o/r/commit/${A}`);
   assert.equal(commitURL({ commit: 'sha256-x', repository: 'https://github.com/o/r' }), '');
   assert.equal(commitURL({ commit: A }), '');

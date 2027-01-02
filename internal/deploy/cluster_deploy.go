@@ -661,7 +661,7 @@ func (s *Service) move(id string, req core.MoveRequest, why string, w *work) err
 		if v, _, err := s.clusterServiceByID(s.ctx, id); err == nil && v.MachineID == req.MachineID {
 			return nil
 		}
-		why += ", taken up after a restart of Galactus"
+		why += ", taken up after a restart of Raincall"
 	}
 	if w != nil && req.FromBackup {
 		// Whether the old machine is there decides.

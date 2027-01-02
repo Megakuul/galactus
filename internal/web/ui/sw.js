@@ -43,6 +43,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // The API is never cached: its answers are live state.
   if (url.pathname.startsWith('/api/')) return;
+  // Documents of their own, not screens of the app.
+  if (url.pathname === '/welcome' || url.pathname === '/credits') return;
 
   if (url.pathname.startsWith('/static/')) {
     // Immutable, versioned assets: cache first.
@@ -85,7 +87,7 @@ async function kinds() {
 // session_id, question_id, deployment_id, close}; url is a UI path.
 function describe(data) {
   if (!data || typeof data !== 'object') {
-    return { title: 'Galactus', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };
+    return { title: 'Raincall', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };
   }
   let url = typeof data.url === 'string' ? data.url : '';
   if (!url) {
@@ -100,7 +102,7 @@ function describe(data) {
       url = u.origin === self.location.origin ? u.pathname + u.search : '/';
     } catch { url = '/'; }
   }
-  return { title: data.title || 'Galactus', body: data.body || '', url, tag: data.tag || '', kind: data.kind || '' };
+  return { title: data.title || 'Raincall', body: data.body || '', url, tag: data.tag || '', kind: data.kind || '' };
 }
 
 // Takes notifications off the screen whose matter is settled, by their tags.

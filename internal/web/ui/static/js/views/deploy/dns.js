@@ -34,13 +34,13 @@ function openKeeper(cluster) {
       toast(done, { tone: 'ok' });
       close();
     };
-    go.addEventListener('click', () => busy(go, save(provider.value, token.value.trim(), 'Galactus keeps the DNS records up to date'), err));
+    go.addEventListener('click', () => busy(go, save(provider.value, token.value.trim(), 'Raincall keeps the DNS records up to date'), err));
     const off = cluster.dns ? button('Stop', { kind: 'ghost', onclick: () => busy(off, save('', '', 'You look after the DNS records yourself'), err) }) : null;
     return {
       body: h('div', { class: 'dp-form' },
-        h('p', { class: 'muted' }, 'When a server of the cluster dies, its address is taken out of the records of your domains, and put back when it answers again. While Galactus is away, the servers do that themselves.'),
+        h('p', { class: 'muted' }, 'When a server of the cluster dies, its address is taken out of the records of your domains, and put back when it answers again. While Raincall is away, the servers do that themselves.'),
         field('Where the domain is managed', provider), field('API token', token), how,
-        h('p', { class: 'muted small' }, 'The token is kept on the Galactus server and on the servers of this cluster, readable for root only. Names that lead anywhere else are never touched, and none is created.'),
+        h('p', { class: 'muted small' }, 'The token is kept on the Raincall server and on the servers of this cluster, readable for root only. Names that lead anywhere else are never touched, and none is created.'),
         cluster.dns ? null : passkeyHint(), err),
       foot: [off, button('Cancel', { kind: 'ghost', onclick: () => close() }), go],
     };
@@ -81,7 +81,7 @@ export function dnsSection(s, id) {
           rows(() => h('span', { class: 'muted' }, dns.domains.length ? 'any other domain' : 'your domain'), all, null)))),
       all.some((r) => r.private) ? note('This address is private: it only works for visitors in the same network. From the internet, use the public address of the server.', { tone: 'warning', icon: 'alert' }) : null,
       noAddress.length ? note(`The address of ${noAddress.map((m) => m.name).join(', ')} could not be looked up.`, { tone: 'warning', icon: 'alert' }) : null,
-      h('p', { class: 'faint small dns-foot' }, 'Checked from the Galactus server ', timeEl(at), ', the way Let\'s Encrypt does before it gives out a certificate. A change can take as long as the TTL of the old record.'));
+      h('p', { class: 'faint small dns-foot' }, 'Checked from the Raincall server ', timeEl(at), ', the way Let\'s Encrypt does before it gives out a certificate. A change can take as long as the TTL of the old record.'));
   };
 
   const load = async () => {

@@ -190,7 +190,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const suffix = h('span', { class: 'mono muted' });
     const nameIn = textInput({ class: 'input mono grow', maxlength: '63', 'aria-label': 'Address' });
     const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, suffix),
-      'Where the project is reachable, behind your Galactus login unless you make its service public. It keeps the address until you change it here.');
+      'Where the project is reachable, behind your Raincall login unless you make its service public. It keeps the address until you change it here.');
     // Host names of the user's own, only sent when changed here.
     const domainsIn = textInput({ class: 'input mono', placeholder: 'app.example.org', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false' });
     const domainsField = checkedField('Another domain (optional)', domainsIn,

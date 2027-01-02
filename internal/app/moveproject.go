@@ -417,7 +417,7 @@ func (a *App) ImportProject(ctx context.Context, src io.Reader, in core.ImportPr
 		}
 	}
 	if x.Pinned {
-		note("It worked with one certain account. Until its settings name one here, Galactus picks among yours.")
+		note("It worked with one certain account. Until its settings name one here, Raincall picks among yours.")
 	}
 	if s := m.LeftOut.Secrets; len(s) > 0 {
 		note("These secrets have to be entered again before it is deployed: %s.", strings.Join(s, ", "))
@@ -452,7 +452,7 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 		return m, badFile("%s cannot be read", manifestName)
 	}
 	if m.Format > exportFormat {
-		return m, fmt.Errorf("%w: a newer Galactus (%s) wrote this file. Update this one first", core.ErrInvalid, m.Galactus)
+		return m, fmt.Errorf("%w: a newer Raincall (%s) wrote this file. Update this one first", core.ErrInvalid, m.Galactus)
 	}
 	if len(m.Ideas)+len(m.Questions) > maxItems {
 		return m, badFile("it has more than %d ideas and questions", maxItems)

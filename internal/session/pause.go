@@ -63,7 +63,7 @@ type pausedAgent struct {
 	Said   string   `json:"said,omitempty"`
 }
 
-const pauseCutOff = "galactusd was restarted before the agent had written down its status; what Galactus recorded is used instead."
+const pauseCutOff = "galactusd was restarted before the agent had written down its status; what Raincall recorded is used instead."
 
 const (
 	pauseEventWindow = 5000 // events looked through for sub-agents
@@ -238,7 +238,7 @@ func (r *run) settlePauseLocked(detail string) {
 		}
 		detail += ". Messages sent until then are kept."
 		if rec.Working && rec.NoStatus != "" {
-			detail += " The agent's own status is missing or incomplete (" + rec.NoStatus + "); what Galactus recorded is used instead."
+			detail += " The agent's own status is missing or incomplete (" + rec.NoStatus + "); what Raincall recorded is used instead."
 		}
 	}
 	r.mu.Unlock()

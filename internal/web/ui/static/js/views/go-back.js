@@ -28,8 +28,8 @@ export function openGoBack(project) {
 
     function pick() {
       const older = button('Show older ones', { size: 'sm', kind: 'ghost', icon: 'history', onclick: () => busy(older, async () => { await load(); pick(); }) });
-      render(body, h('p', { class: 'muted' }, 'Pick how the code should be again. Nothing is deleted: Galactus adds a new commit, and you can go forward again the same way.'),
-        states.some((st) => st.delivered) ? h('p', { class: 'muted small' }, 'Galactus delivered those marked “delivered” exactly as they are. Others can be steps in between, without what was made elsewhere at that time.') : null,
+      render(body, h('p', { class: 'muted' }, 'Pick how the code should be again. Nothing is deleted: Raincall adds a new commit, and you can go forward again the same way.'),
+        states.some((st) => st.delivered) ? h('p', { class: 'muted small' }, 'Raincall delivered those marked “delivered” exactly as they are. Others can be steps in between, without what was made elsewhere at that time.') : null,
         states.length < 2 ? h('p', null, 'There is no earlier state yet.') : null,
         h('div', { class: 'list boxed' }, states.map((st, i) => (i === 0
           ? h('div', { class: 'row' }, h('div', { class: 'row-body' }, line(st)), h('span', { class: 'xs faint' }, 'now'))
