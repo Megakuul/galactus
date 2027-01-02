@@ -148,16 +148,20 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   if (!isTouch()) input.focus();
 
   Promise.all([data.need('projects', 'accounts', 'meta'), data.needUsed()]).then(() => { if (s.alive) build(); }).catch((err) => {
-    if (s.alive) mount(setup, note(`The projects and accounts could not be loaded: ${errMsg(err)}`, { tone: 'danger', icon: 'alert' }));
+    if (!s.alive) return;
+    blocked = () => ({ text: 'The projects and accounts could not be loaded. Reload the page to try again.', at: setup });
+    mount(setup, note(`The projects and accounts could not be loaded: ${errMsg(err)}`, { tone: 'danger', icon: 'alert' }));
   });
 
   function build() {
     const projects = data.workable();
     if (!projects.length && !can('projects.create')) {
+      blocked = () => ({ text: 'Nothing is shared with you to work in, so no session can start yet.', at: setup });
       mount(setup, empty('projects', 'No project to work in', 'Nothing is shared with you to work in. The owner of a project or an administrator can change that.', null, { compact: true }));
       return;
     }
     if (!projects.length) {
+      blocked = () => ({ text: 'Create a project first. A session works on one.', at: setup });
       mount(setup, empty('projects', 'No project yet', 'A session works on a project. Create one first.', button('Projects', { href: '/projects', kind: 'primary' }), { compact: true }));
       return;
     }

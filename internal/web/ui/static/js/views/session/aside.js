@@ -77,7 +77,8 @@ export function createAside(sessionID, { copies = () => true, onClose } = {}) {
 
   async function ask() {
     const text = input.value.trim();
-    if (!text || abort || files.pending()) return;
+    if (!text && !abort) { input.focus(); return; }
+    if (abort || files.pending()) return;
     const sent = files.take();
     input.value = '';
     input.dispatchEvent(new Event('input'));

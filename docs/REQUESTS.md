@@ -1098,6 +1098,12 @@ written by an administrator who does not own the project, is held with the corre
 with a few lines in `docs/IDEA.md` because the guard does not read as far as R9.11. [b] The real judge holds such requests and
 lets ordinary wishes about the look pass (`docs/VERIFIED.md`). [ ] Not seen: an installed app on a phone, the tray on a real desktop.
 
+### Written down as an idea, started 2027-01-02 (presets for going on by itself)
+"One must be 'build me this infer what I wanted, ask if unclear and just build' and the other must be 'this is already very good please microoptimize or add little details that you see fit or that enhance the user experience etc'. For those please use proper harnessing / skills so that it really does this properly." "those presets must be good."
+
+**Audit:** [ ] Not delivered yet. Built on the branch `presets` of the session that works on it (two presets, their skills and the limits);
+missing is the proof with real models in small test projects, which is running, and the delivery.
+
 ### What is chosen, and the greyed out start, 2027-01-02
 "its very unclear whats selected here and for starting the prompt, it appears greyed out it was disabled or something
 because of the send arrow button and the cursor i think" (with a picture of the projects of a new session)
@@ -1105,4 +1111,4 @@ because of the send arrow button and the cursor i think" (with a picture of the 
 **Audit:** [b] The chosen project, effort, filter and switch are filled; agents, models and accounts have a strong frame.
 Right after a click the pointer's own grey had covered the mark. [b] **Start** is never grey for an empty field; pressed
 too early it says what is missing and starts nothing. The same for the message box of a session and for **Save idea** and
-**Start now**. Looked at with demo data in both themes at 390 and 1280 pixels. [ ] Not seen: a real phone.
+**Start now** and the answer to a question. Looked at with demo data in both themes at 390 and 1280 pixels. [ ] Not seen: a real phone.

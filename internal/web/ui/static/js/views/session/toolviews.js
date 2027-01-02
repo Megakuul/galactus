@@ -517,9 +517,9 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
   const input = h('textarea', { class: 'textarea', rows: 1, placeholder: q.options && q.options.length ? 'Or answer in your own words…' : 'Your answer…', aria: { label: 'Your answer' } });
   input.value = drafts.get(q.id) || '';
   autoGrow(input, 180);
-  const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit', disabled: !input.value }, icon('send'), compact ? null : 'Answer');
+  const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit' }, icon('send'), compact ? null : 'Answer');
   if (compact) sendBtn.setAttribute('aria-label', 'Send answer');
-  input.addEventListener('input', () => { sendBtn.disabled = !input.value.trim(); drafts.set(q.id, input.value); });
+  input.addEventListener('input', () => drafts.set(q.id, input.value));
   const answer = async (text) => {
     drafts.set(q.id, input.value.trim());
     try {
@@ -531,7 +531,12 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
     }
   };
   const form = h('form', { class: 'answer-form' }, input, sendBtn);
-  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (input.value.trim()) { answer(input.value.trim()); return; }
+    input.focus();
+    toast('Write your answer first.');
+  });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
   const opts = (q.images || []).length ? pictureChoice(q, answer) : (q.options || []).length ? h('div', { class: ['answer-options', (q.option_notes || []).some(Boolean) && 'has-notes'] }, q.options.map((o, i) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, optionLabel(q, i)))) : null;
   return h('div', { class: 'answer' }, questionDetails(q), opts, form);
