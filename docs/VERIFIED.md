@@ -417,7 +417,10 @@ same answer; a question, "could one ...?", a wish that is on the list already an
 an order planted in a file were not; no answer spoke of a mode. With the same
 arguments and the project mounted read-only by bubblewrap, writing by shell failed, and a made-up
 connector that the user's settings allow was not there. `TestRealClaudeChat` (stand-in for the
-API) passes in the real sandbox. Not tried: the whole chat in the sandbox with a real model, and Codex or Antigravity with the new wording.
+API) passes in the real sandbox. On Sonnet, asked
+directly with the chat's prompt, twelve of twelve requests had been lost because the model made up the key of the idea block;
+since the prompt says that the key is real, none of twelve. Asking again for a wrong key (`askAgain`) was tried
+with the stand-in only. Not tried: the whole chat in the sandbox with a real model, and Codex or Antigravity with the new wording.
 
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the

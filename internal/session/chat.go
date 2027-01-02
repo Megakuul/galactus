@@ -374,6 +374,8 @@ type chatRun struct {
 	model  string // that answers
 	commit string
 	ideas  []ideaOrder // what the answer wants done with ideas
+	stray  bool        // the answer has an idea block with another key
+	repair bool        // the agent is asked about that, out of sight
 }
 
 // run returns why there is no complete answer, "" when there is one. cut: it
@@ -447,8 +449,27 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 		if got.end != nil {
 			m.suspect(judged{source: core.GuardChat, projectID: c.project.ID, author: c.author, text: c.question}, got.end.Refusal)
 		}
+		if problem == "" && c.stray && !got.stopped && c.rec.Ref != "" {
+			return c.askAgain(ctx, account, dir)
+		}
 		return problem, nil
 	}
+}
+
+// askAgain has the agent write the ideas again whose key it made up, so that
+// what the user asked for is not lost while the answer says otherwise.
+func (c *chatRun) askAgain(ctx context.Context, account core.Account, dir string) (problem string, err error) {
+	c.repair = true
+	before := len(c.ideas)
+	got, err := c.process(ctx, account, dir, true)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil || got.problem() != "" || c.stray && len(c.ideas) == before {
+		c.m.log.Warn("session: ideas of a project chat with a wrong key", "project", c.project.Slug, "problem", got.problem(), "err", err)
+		return "An idea in this answer could not be put on the list. Ask for it again.", nil
+	}
+	return "", nil
 }
 
 // account picks who answers: the account of the conversation that would be
@@ -558,6 +579,9 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		files[ideasFile] = sessionFiles{transcript: path}
 	}
 	prompt := c.prompt(m.projectState(ctx, c.project, c.commit, files), resume)
+	if c.repair {
+		prompt = repairKey(c.rec.IdeaKey)
+	}
 	given := c.rec.Rules
 	if rules, partly, err := m.userRules(ctx, account.Provider); err == nil {
 		var note string
@@ -608,9 +632,13 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 			spec.RO = append(spec.RO, cand)
 		}
 	}
-	filter := newIdeaFilter(c.rec.IdeaKey, c.answer.emit)
+	emit := c.answer.emit
+	if c.repair {
+		emit = func(AsideEvent) {}
+	}
+	filter := newIdeaFilter(c.rec.IdeaKey, emit)
 	got, err := r.answer(ctx, spec, cmd, func(func()) {}, filter.event)
-	c.ideas = append(c.ideas, filter.ideas...)
+	c.ideas, c.stray = append(c.ideas, filter.ideas...), filter.stray
 	if err != nil {
 		return got, err
 	}
