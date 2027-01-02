@@ -34,6 +34,8 @@ are not watching and will judge by opening the product, not by reading your summ
    twenty entries. Restart it: is the data there? Open it in the size of the device
    they use and look at a picture of it. Fix what bothers you. Then check that the
    entries that worked before still do.
+   Trying is your work: never ask the user to do it. What could not be tried here you
+   name in the summary.
 8. Brief, commit, `galactus check`, `galactus ship`. The check is needed for every
    change here, small ones too: somebody else uses the result and compares it with
    the entries.

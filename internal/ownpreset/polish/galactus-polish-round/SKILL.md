@@ -54,8 +54,9 @@ For each find, answer:
 3. Is it small: an afternoon at most, up to about 100 changed lines, nothing to migrate?
 4. Could somebody reasonably prefer it as it is? Then leave it.
 5. Is it a fact you saw, or a rule you know? "Best practice" is no reason.
+6. Can whoever builds it see the difference with what there is here?
 
-Only what passes all five becomes an idea. Not: refactoring, tests, dependencies,
+Only what passes all six becomes an idea. Not: refactoring, tests, dependencies,
 documents, settings, new screens, new features, another colour or font, rewording
 what is clear. Speed only where a person waits: 40 ms to 10 ms is nothing, 1.2 s to
 0.3 s is. If something large really is wrong, put it into `--found` in one sentence

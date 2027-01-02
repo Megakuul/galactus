@@ -22,9 +22,13 @@ make one small thing better and touch nothing else.
    long content, small screen, keyboard.
 4. If it is not clearly better, take it back and stop. Speed: the difference is larger
    than the spread of the measurements, and a person feels it.
-5. **One change, one commit**, so that a revert takes out just this. The commit
+5. **What you did not see working you do not deliver.** Nothing to try it with here? Look
+   on the other machines (`galactus nodes`, `galactus run --display`) first. If it still
+   cannot be tried, take it back and say why: the product was good without it. Never ask
+   the user to try it for you, and never ask for approval.
+6. **One change, one commit**, so that a revert takes out just this. The commit
    message says what is different for the user.
-6. Brief (`--small` is enough), commit, `galactus check`, `galactus ship`. The check
+7. Brief (`--small` is enough), commit, `galactus check`, `galactus ship`. The check
    is needed here for small changes too: somebody else compares before and after.
 
 End with before and after in one line each, with the numbers or what the pictures show.
