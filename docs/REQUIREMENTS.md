@@ -976,6 +976,14 @@ one (D178). A Windows machine is a node of its own (R7.5).
   nothing happens until you press **Look again**, correct its text or the project changes. The tab shows how it understands the project,
   which you can correct, what it plans, did and found; **Not wanted** and **Undo** are
   remembered and not proposed again. Switched off, nothing new begins (D197).
+  How it goes on is chosen with one tap, one sentence each, and can be changed for the next round (D208):
+  **Build it** ("build me this infer what I wanted, ask if unclear and just build") turns a few words into a
+  list of what a finished version has to do, with what it assumed marked and correctable, and is finished only when a
+  round saw all of it work. **Polish it** ("this is already very good please microoptimize or add little
+  details that you see fit or that enhance the user experience") makes only small, noticeable things better,
+  each compared before and after, and ends by itself. **Free hand** is how it was first, and stays for
+  projects that had it on. Rounds, the sessions that build and the check before delivery each follow the
+  choice with a method of their own, with every agent; "those presets must be good".
 - **Proof:** Switch it on for a game in the evening. In the morning the tab says what it found,
   something you can play is delivered, and one press takes it back.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Claude did this in two small

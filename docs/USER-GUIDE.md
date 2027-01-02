@@ -610,7 +610,25 @@ a large project this uses a lot of allowance.
 ### Letting it go on by itself
 
 **On its own** on a project's page has the switch **Go on your own**. Galactus
-then develops the project further without you writing requirements, in rounds:
+then develops the project further without you writing requirements. Choose how:
+
+- **Build it**: you say in a few words what you want. Galactus works out what a
+  finished version has to do and lists it on the tab, builds it piece by piece and
+  compares the running product with the list in every round. **Assumed** marks what
+  you did not say: **Correct** it, take it off with **Not needed**, or **Add** what is
+  missing. It asks only what is really unclear, at most three short questions. It is
+  finished when everything on the list was seen working.
+- **Polish it**: for what is very good already. Only small things get better that you
+  notice: waiting, unclear words, missing feedback, small screens, keyboard. Each is
+  compared before and after and changes at most 150 lines. Features and look stay. It
+  stops when nothing is worth it, and after five rounds in a row at the latest.
+- **Free hand**: it decides itself what helps most, improvements and new features in
+  turn. Projects that had it on before there was a choice work like this.
+
+Another choice holds from the next round; what is planned or being built is finished
+first. **Not wanted** drops a plan you no longer want.
+
+With **Free hand** a round goes like this, and the others are alike:
 
 1. It works out what you want, what the project should become and what is out of
    scope, and writes that down on the tab. **Correct it** when it is wrong; your
@@ -623,7 +641,8 @@ then develops the project further without you writing requirements, in rounds:
    accounts and machines have room. Then the next round looks at the result.
 
 "This is finished" is a possible result, with the reason. It then rests until you
-press **Look again**, correct its text, or something changed in the project.
+press **Look again**, correct its text, or something changed in the project. With
+**Build it** only your word starts it again: a new wish, a change of the list or **Look again**.
 
 Its ideas and sessions are marked **Galactus's own** in the lists. On the tab,
 **Not wanted** drops a plan, and **Undo** starts a session that takes back just that

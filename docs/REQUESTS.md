@@ -1099,10 +1099,9 @@ with a few lines in `docs/IDEA.md` because the guard does not read as far as R9.
 lets ordinary wishes about the look pass (`docs/VERIFIED.md`). [ ] Not seen: an installed app on a phone, the tray on a real desktop.
 
 ### Written down as an idea, started 2027-01-02 (presets for going on by itself)
-"One must be 'build me this infer what I wanted, ask if unclear and just build' and the other must be 'this is already very good please microoptimize or add little details that you see fit or that enhance the user experience etc'. For those please use proper harnessing / skills so that it really does this properly." "those presets must be good."
+"One must be 'build me this infer what I wanted, ask if unclear and just build' and the other must be 'this is already very good please microoptimize or add little details that you see fit or that enhance the user experience etc'. For those please use proper harnessing / skills so that it really does this properly." "those presets must be good." Skills for the rounds and for the sessions that build, with every agent; a check against the preset's goal; limits Galactus enforces itself; limit of open ideas and waiting times per preset; easy to choose on a phone, one sentence each; a change from the next round on; today's behaviour as a third choice. Proof with real models in small test projects, and the skills improved until it holds.
 
-**Audit:** [ ] Not delivered yet. Built on the branch `presets` of the session that works on it (two presets, their skills and the limits);
-missing is the proof with real models in small test projects, which is running, and the delivery.
+**Audit:** AUDIT
 
 ### What is chosen, and the greyed out start, 2027-01-02
 "its very unclear whats selected here and for starting the prompt, it appears greyed out it was disabled or something
