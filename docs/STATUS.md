@@ -51,8 +51,9 @@ and why something is as it is to `DECISIONS.md`.
   and pranks know the product only as Galactus; they were not measured again with the new name.
 
 - **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
-  build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two
-  small test projects, not yet in a real one.
+  build it, after the work of the users. Works only while ideas start by themselves. Three presets
+  (D214): "Build it" from a wish, "Polish it" for what is good already, "Free hand". Tried with a real Claude in
+  small test projects until each ended, not yet in a real one.
 
 - **Finished sessions close by themselves** 10 minutes after their check says that everything
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with

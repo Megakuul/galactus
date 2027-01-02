@@ -1119,7 +1119,12 @@ installed app on a phone, the tray on a real desktop, the real server.
 ### Written down as an idea, started 2027-01-02 (presets for going on by itself)
 "One must be 'build me this infer what I wanted, ask if unclear and just build' and the other must be 'this is already very good please microoptimize or add little details that you see fit or that enhance the user experience etc'. For those please use proper harnessing / skills so that it really does this properly." "those presets must be good." Skills for the rounds and for the sessions that build, with every agent; a check against the preset's goal; limits Galactus enforces itself; limit of open ideas and waiting times per preset; easy to choose on a phone, one sentence each; a change from the next round on; today's behaviour as a third choice. Proof with real models in small test projects, and the skills improved until it holds.
 
-**Audit:** AUDIT
+**Audit:** [b] Three presets, chosen on the tab, with skills for rounds and for the sessions that build, a check of their own and limits
+Galactus keeps (D214, R9.16); projects that had it on stay at "Free hand". [b] Tried with the real Claude Code in small test
+projects (`docs/VERIFIED.md`): the vague wish became a working page for a flat without a question and ended when all 13 entries were seen
+working; the finished pantry list got nine small improvements and was then left alone. Two things came out of it: nothing is
+delivered that nobody saw working, and the user is never asked to try it. [b] Codex ran one polishing round. [ ] Not seen: a real project,
+Antigravity, Codex building, and a whole polishing run since the last change of its skills.
 
 ### What is chosen, and the greyed out start, 2027-01-02
 "its very unclear whats selected here and for starting the prompt, it appears greyed out it was disabled or something

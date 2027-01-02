@@ -992,8 +992,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
   choice with a method of their own, with every agent; "those presets must be good".
 - **Proof:** Switch it on for a game in the evening. In the morning the tab says what it found,
   something you can play is delivered, and one press takes it back.
-- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Claude did this in two small
-  test projects, no real project yet.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Claude did this in small
+  test projects, each preset until it said "finished" (`docs/VERIFIED.md`); no real project yet.
 - **Note:** It needs the automatic start of ideas (R2.6), which an administrator switches on for the
   whole server; the tab says so when it is off. What is being built when you switch it off is finished.
 

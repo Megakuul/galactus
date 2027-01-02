@@ -2234,9 +2234,15 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
     replaces the 1, a word when a tap was not saved), then a second round that used all of it again, named what it left
     and why, and ended with "finished" after 50 minutes. One session had delivered without a browser and asked the
     user to try it on a phone; the skills and the check forbid both since.
-  - **Build it**, "something so my flatmates and I can split costs": the first round asked nothing and wrote a direction, 12 entries of
-    what a finished version has to do (10 marked as assumed) and four ideas in a sensible order with worked sums. Stopped
-    while the first was built, because it compiled on the server.
+  - **Build it**, "something so my flatmates and I can split costs" into an empty project, in later runs with "it has to run on our
+    little server, there is only python on it and nothing can be installed". No question in any run. The first round wrote a direction
+    and 12 to 14 entries of what a finished version has to do, most marked as assumed, and four ideas in a sensible order. The first,
+    usable by itself, was on `main` after 9 minutes: one Python file, a page for the phone. Paying back, correcting, unequal shares and moving in and
+    out followed. I used it at that point: the sums were right, a wrong amount got "Please write it like 12.50". Restarts of Galactus and a
+    stop because the first run compiled on the server cut the trial into three; the last one (`GALACTUS_ONWARD_FROM`) began with what was delivered:
+    its first round judged 12 of 13 entries as working, built only the missing start with the server, and the second round
+    used everything again (25 phones at once, forced ends, a test system with systemd) and ended with "finished" after 26 minutes.
+    So no single run went from the empty project to the end.
 - **Codex** with the skill of the polishing round on a copy of the same app: a direction, two small ideas with measurements, what it
   left alone and why. Only the round, not the building. **Not tried:** Antigravity.
 
