@@ -926,7 +926,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
   look and the name from before back (D209 to D211).
 - **Proof:** Open every screen, the login and the installed app, in both themes, on a phone and a desktop: one brand,
   every title readable. Run `tools/former-look.sh` in a copy: the old look is there, and newer work too.
-- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the owners have not judged the direction yet.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the direction is confirmed from screenshots:
+  "Keep it" (2027-01-02).
 
 ### R9.12 The server itself
 

@@ -1112,8 +1112,8 @@ Asked for the name: "Raincall".
 **Audit:** [b] Photographs on every screen, 37 frogs, each free for commercial use and credited at `/credits` (D209). [b] The
 name Raincall wherever people read it (D210). [b] The landing page at `/welcome` (D212). [b] The way back,
 `tools/former-look.sh`, tried in copies: at once, after newer work that uses the frogs, there and back again, with a
-conflict (D211). Looked at with demo data in both themes at 390 and 1440 pixels. [ ] Whether it is the right direction: the
-owners decide after seeing it. [ ] New colours, "later even". [ ] Trademark and domain of the name. [ ] Not seen: an
+conflict (D211). Looked at with demo data in both themes at 390 and 1440 pixels. [x] The right direction:
+shown with pictures on 2027-01-02, answered "Keep it". [ ] New colours, "later even". [ ] Trademark and domain of the name. [ ] Not seen: an
 installed app on a phone, the tray on a real desktop, the real server.
 
 ### Written down as an idea, started 2027-01-02 (presets for going on by itself)
