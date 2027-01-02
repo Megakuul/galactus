@@ -27,8 +27,8 @@ export function onwardState(o, now = Date.now()) {
 
 /** The ways it can go on (core.OwnPreset), as they are offered. */
 export const PRESETS = [
-  { value: 'build', title: 'Build it', text: 'You say in a few words what you want. It works out the rest, asks only if something is really unclear, and builds until it is all there.' },
-  { value: 'polish', title: 'Polish it', text: 'It is very good already. Only small things get nicer or faster; features and look stay, and it stops when nothing is worth it.' },
+  { value: 'build', title: 'Build it', text: 'You say in a few words what you want: it works out the rest, asks only if something is really unclear, and builds until all of it is there.' },
+  { value: 'polish', title: 'Polish it', text: 'It is very good already: only small things get nicer or faster, features and look stay, and it stops when nothing is worth it.' },
   { value: 'free', title: 'Free hand', text: 'It decides itself what helps most, improvements and new features in turn.' },
 ];
 
