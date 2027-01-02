@@ -1411,7 +1411,10 @@ in
     # for above: a request file, a path unit, no privilege. What may be asked
     # is little, and checked there (internal/backup/runner.go).
     {
-      environment.systemPackages = [ stateRestic ownerCommand ];
+      environment.systemPackages = [
+        stateRestic
+        ownerCommand
+      ];
       systemd.tmpfiles.rules = [ "d ${stateBackupDir} 0750 root ${cfg.group} -" ];
       systemd.paths.galactus-state-backup = {
         description = "Requests of Galactus about the backup of its state";
