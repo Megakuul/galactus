@@ -932,7 +932,7 @@ they are set on your server:
 | logs of Nix builds | after 30 days |
 | temporary files, and what interrupted builds left | after 7 to 30 days |
 | memory images of crashed programs | after 14 days, and the oldest above 500 MB |
-| earlier versions of the server | all but the newest 5 |
+| earlier versions of the server | all but the newest 5 (older than 14 days too, if the server's own configuration says so) |
 | what updates downloaded | above 2 GB |
 
 Conversations, work that is nowhere else and backups are never deleted by this. Nothing that runs is

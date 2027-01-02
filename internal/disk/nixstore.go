@@ -19,9 +19,9 @@ const (
 	// A collection reads the whole store, which a small server feels. So it
 	// is not repeated soon when it gave little, unless space got shorter by a
 	// level since.
-	storePause      = 30 * time.Minute
-	storePauseShort = 2 * time.Hour // it gave little, and space is short
-	storePauseIdle  = 6 * time.Hour // it gave little, and nothing is short yet
+	storePause      = 30 * time.Minute // it helped, or failed while space is short
+	storePauseShort = 2 * time.Hour    // it gave little, and space is short
+	storePauseIdle  = 6 * time.Hour    // it gave little, and nothing is short yet
 	storeWorthwhile = 256 << 20
 )
 
@@ -137,7 +137,7 @@ func due(last core.StoreCleanup, stage int, now time.Time) bool {
 	switch {
 	case last.At.IsZero() || stage > last.Stage || last.At.After(now):
 		return true
-	case last.FreedBytes >= storeWorthwhile:
+	case last.FreedBytes >= storeWorthwhile, last.Error != "" && stage >= stageWarn:
 		pause = storePause
 	case stage >= stageWarn:
 		pause = storePauseShort

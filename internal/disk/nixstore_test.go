@@ -65,4 +65,12 @@ func TestNixStore(t *testing.T) {
 	if err != nil || st.Error != "not allowed" || !st.At.Equal(now) || st.BelowBytes != 12*gib || st.Running {
 		t.Errorf("%+v %v", st, err)
 	}
+	// While space is short it is tried again soon.
+	gb, now = 5, now.Add(time.Minute)
+	n.look(ctx)
+	before := ran
+	now = now.Add(time.Hour)
+	if n.look(ctx); ran != before+1 {
+		t.Error("not tried again after a failure")
+	}
 }

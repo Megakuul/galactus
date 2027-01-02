@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,7 +74,30 @@ func (a *App) upkeep(ctx context.Context) ([]core.CleanLimit, *core.StoreCleanup
 		a.log.Warn("disk: reading the last collection of the Nix store", "err", err)
 		return out, nil
 	}
+	if c := a.updateCollected(); c.At.After(st.At) {
+		st.At, st.FreedBytes, st.Error = c.At, c.FreedBytes, ""
+	}
 	return out, &st
+}
+
+// updateCollected is the last collection of the server's own update, which
+// makes one after each new version (nix/self-update.sh).
+func (a *App) updateCollected() (out core.StoreCleanup) {
+	var status struct {
+		Collected struct {
+			At   time.Time `json:"at"`
+			Said string    `json:"said"`
+		} `json:"collected"`
+	}
+	b, err := os.ReadFile(a.cfg.UpdateStatusFile)
+	if err != nil || json.Unmarshal(b, &status) != nil {
+		return out
+	}
+	freed, ok := nixgc.Freed(status.Collected.Said)
+	if !ok {
+		return out
+	}
+	return core.StoreCleanup{At: status.Collected.At, FreedBytes: freed}
 }
 
 func days(n int) string {

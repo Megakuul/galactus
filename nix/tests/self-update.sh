@@ -41,7 +41,7 @@ run() {
     echo $$ > "$dir/pid"
     flake=$dir/flake input=galactus attr=x health_url=x health_retries=2
     state=$dir/state system=$dir/old profile=$dir/profile
-    prune_generations() { jq -e "has(\"phase\") | not" "$state/status.json" >/dev/null; echo pruned >> "$dir/calls"; }
+    prune_generations() { jq -e "has(\"phase\") | not" "$state/status.json" >/dev/null; echo pruned >> "$dir/calls"; echo "7 store paths deleted, 1.5 GiB freed" > "$garbage_log"; }
     source "$1"' self-update "$script" > "$dir/out" 2>&1 || got=$?
   if [ "$got" != "$want" ]; then cat "$dir/out"; echo "exit code $got, not $want ($*)"; exit 1; fi
 }
@@ -62,6 +62,7 @@ is "$idle"' and .current.commit == "a" and .check_error == "could not resolve ho
 echo b > "$dir/remote"
 run 0
 is "$idle"' and .current.commit == "b" and has("updated_at") and (has("check_error") or has("failed") | not)'
+is '.collected.said == "7 store paths deleted, 1.5 GiB freed" and (.collected | has("at"))'
 [ "$(tr '\n' ,  < "$dir/calls")" = "build building b,switch switching b,pruned," ]
 lock b
 

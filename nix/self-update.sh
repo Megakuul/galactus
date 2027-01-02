@@ -134,7 +134,12 @@ if nixos-rebuild switch --flake "$flake#$attr" && step=health && healthy; then
   rm -f "$state/failed"
   note '.current = $v | .updated_at = $now | del(.failed, .phase, .phase_since, .target)' --argjson v "$new"
   # Every update adds a system, which would fill the disk (D87).
+  garbage_log=$state/garbage.log
+  rm -f "$garbage_log"
   prune_generations "$profile"
+  if grep -q freed "$garbage_log" 2>/dev/null; then
+    note '.collected = {at: $now, said: $s}' --arg s "$(grep freed "$garbage_log" | tail -n 1)"
+  fi
   exit 0
 fi
 

@@ -179,7 +179,8 @@ in
     gc = {
       automatic = true;
       dates = "weekly";
-      options = "--delete-older-than 14d";
+      # No --delete-older-than: the self-update keeps the newest five versions
+      # of the system, and a quiet fortnight must not take them.
       randomizedDelaySec = "1h";
     };
     # No channels on a flake-managed machine.

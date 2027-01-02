@@ -286,6 +286,13 @@ let
           toString v;
       journal = config.services.journald.settings.Journal or { };
       limit = name: limit: { inherit name limit; };
+      # The owner's weekly nix.gc may also delete versions by age.
+      age = builtins.match ".*--delete-older-than ([0-9]+)d.*" (toString config.nix.gc.options);
+      versions =
+        "the newest 5 stay, to go back to"
+        + lib.optionalString (
+          config.nix.gc.automatic && age != null
+        ) ", for up to ${builtins.elemAt age 0} days";
     in
     [
       (limit "The system's log" (
@@ -314,7 +321,7 @@ let
       (limit "Memory images of crashed programs" "after 14 days")
     ]
     ++ lib.optionals (cfg.selfUpdate.enable or false) [
-      (limit "Earlier versions of this server" "the newest 5 stay, to go back to")
+      (limit "Earlier versions of this server" versions)
       (limit "What updates downloaded" "above 2 GB")
     ];
 
