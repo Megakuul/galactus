@@ -65,8 +65,15 @@ is "$idle"' and .current.commit == "b" and has("updated_at") and (has("check_err
 [ "$(tr '\n' ,  < "$dir/calls")" = "build building b,switch switching b,pruned," ]
 lock b
 
+# What Nix kept of earlier updates goes once it is large, also after a failure.
+stub du <<<'printf "%s\tx\n" "${CACHE:-10}"'
+mkdir -p "$dir/cache/nix"
 echo c > "$dir/remote"
-run 1 FAIL=build
+run 1 FAIL=build XDG_CACHE_HOME="$dir/cache"
+[ -d "$dir/cache/nix" ]
+rm "$dir/state/failed"
+run 1 FAIL=build XDG_CACHE_HOME="$dir/cache" CACHE=3000
+[ ! -e "$dir/cache/nix" ]
 is "$idle"' and .current.commit == "b" and .failed.commit == "c" and .failed.step == "build" and (.failed.log | contains("build broke"))'
 lock b
 run 0 # not tried again, still said

@@ -5,7 +5,7 @@ import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { busy, button, confirm, errorBox, iconButton, menu, meter, note, progress, setting, sheet, skeleton, tag, timeEl, toast, toastError } from '../ui/kit.js';
-import { cleanedText, diskTitle, freeText, lossText, moveChoices, moveText, othersRows, packNote, projectParts, roomChoices, sessionParts, usageRows, workActive, workText } from '../lib/disk.js';
+import { cleanedText, diskTitle, freeText, limitRows, lossText, moveChoices, moveText, othersRows, packNote, projectParts, roomChoices, sessionParts, storeText, usageRows, workActive, workText } from '../lib/disk.js';
 import { fmtBytes } from '../lib/format.js';
 
 /** Sessions of a project that are shown before "Show all". */
@@ -135,16 +135,30 @@ export function diskRoom(s) {
       work.length > now.length + 3 && !open.has('work') ? button('Show earlier ones', { size: 'sm', kind: 'ghost', onclick: () => { open.add('work'); paint(true); } }) : null);
   };
 
+  /** What is cleaned without anybody asking, and how the Nix store is doing. */
+  const upkeepCard = () => {
+    const rows = limitRows(usage);
+    const st = storeText(usage.store);
+    if (!rows.length && !st) return null;
+    const row = (title, ...text) => h('div', { class: 'dr-row' }, h('div', { class: 'grow' }, h('div', { class: 'dr-name' }, title), text.map((t) => h('div', { class: 'xs muted' }, t))));
+    const el = h('details', { class: 'dr-project', open: open.has('upkeep') },
+      h('summary', null, icon('chevron-right'), h('span', { class: 'grow' }, h('span', { class: 'dr-name' }, 'Cleaned by itself'), h('span', { class: 'xs muted dr-parts' }, 'Logs, leftovers and old versions, and after how long'))),
+      h('div', { class: 'dr-sessions' }, rows.map((r) => row(r.title, r.text))));
+    el.addEventListener('toggle', () => { if (el.open) open.add('upkeep'); else open.delete('upkeep'); });
+    return h('section', { class: 'card', aria: { label: 'Cleaned by itself' }, dataset: { upkeep: '' } },
+      st ? row('Nix store of the server', st.rule, [st.last, st.at ? [' · ', timeEl(st.at)] : null]) : null, rows.length ? el : null);
+  };
+
   const paint = (force) => {
     if (!usage) return;
-    const next = JSON.stringify([usage.disks, usage.work, usage.measured_at, usage.measuring, data.disk.value]);
+    const next = JSON.stringify([usage.limits, usage.store, usage.disks, usage.work, usage.measured_at, usage.measuring, data.disk.value]);
     if (next === sig && !force) return;
     sig = next;
     const disks = usage.disks || [];
     // The focus stays on what the user is at: a progress paints every second.
     const at = box.contains(document.activeElement) ? [...box.querySelectorAll('a, button, summary')].indexOf(document.activeElement) : -1;
     const name = at >= 0 && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent);
-    fill(box, workCard(usage.work || []), disks.map(diskCard),
+    fill(box, workCard(usage.work || []), disks.map(diskCard), upkeepCard(),
       disks.length === 1 ? h('p', { class: 'small muted' }, 'There is no other disk to move anything to. Add one to the server at its provider; Galactus takes it by itself within five minutes and moves files there.') : null,
       h('p', { class: 'xs muted' }, usage.measured_at && usage.disks.some((d) => d.projects.length) ? ['Measured ', timeEl(usage.measured_at)] : null, usage.measuring ? ' · measuring' : '', ' ',
         button('Measure again', { size: 'sm', kind: 'ghost', disabled: !!usage.measuring, onclick: () => load(true) })));

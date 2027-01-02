@@ -165,7 +165,7 @@ export function serverDetail(s, host, spark, focus) {
 
   const disks = section('Disks', { id: 'disks' });
   const list = h('div', { class: 'card', hidden: true });
-  disks.append(h('p', { class: 'small muted fleet-lead' }, 'What is new goes to the disk with the most room. When a disk gets short, Galactus moves files to another one by itself while the sessions go on. The system, the database and the logs stay where they are.'), diskRoom(s), list);
+  disks.append(h('p', { class: 'small muted fleet-lead' }, 'What is new goes to the disk with the most room. When a disk gets short, Galactus moves files to another one by itself while the sessions go on. The system and the database stay where they are; what is old in them is deleted by itself.'), diskRoom(s), list);
 
   const usage = section('All disks together');
   usage.append(diskUsage(s), h('p', { class: 'small muted server-usage-note' }, 'Finished sessions are closed and their files deleted by themselves, and you are warned below a limit: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));

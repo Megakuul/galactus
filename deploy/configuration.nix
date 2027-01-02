@@ -166,7 +166,8 @@ in
         "nix-command"
         "flakes"
       ];
-      # Hard floor: start collecting garbage during builds below 2 GiB free.
+      # Galactus has garbage collected by itself before space gets short. This
+      # is for a single build that fills the disk faster: below 2 GiB free.
       min-free = 2 * 1024 * 1024 * 1024;
       max-free = 8 * 1024 * 1024 * 1024;
       auto-optimise-store = true;

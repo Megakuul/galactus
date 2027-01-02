@@ -1120,3 +1120,11 @@ as an idea right away." "Plain questions still create no idea." "Files, transcri
 **Audit:** [b] No plan mode for Ask, no connectors of the account, and a request is written down in the same answer (D207).
 Tried with the real Claude Code and a real model (`docs/VERIFIED.md`). [ ] Not seen: the console of this installation, Codex and
 Antigravity with the new wording.
+
+### Written down as an idea, started 2027-01-02 (the server cleans itself)
+"can you ensure that logs and system, etc on the galactus node can be automatically retentioned / that they are over time automatically
+cleaned or does it already do this?"
+
+**Audit:** Most of it had limits already. [b] The server's own Nix store, which filled the main disk that day, is cleaned before
+anybody is warned; limits for logs of Nix builds, web access logs, crash dumps, the download cache of updates and folders of work
+that was cut off; the console lists all of them (D208). Tried in a virtual machine (`docs/VERIFIED.md`). [ ] Not seen: the real server.

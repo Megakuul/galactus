@@ -914,6 +914,32 @@ Each says before how much it frees, and shows its progress and result above the 
 If you enlarge a disk at the provider, the one with the system as well, Galactus uses the new space within
 five minutes. **Clean caches now**, under the disks, deletes unused caches on all of them.
 
+### What the server cleans by itself
+
+You do not have to delete logs or old versions. Under the disks, **Nix store of the server** says
+when it was last cleaned and how much that freed, and **Cleaned by itself** lists the limits as
+they are set on your server:
+
+| What | Deleted |
+|---|---|
+| programs and builds in the server's Nix store that nothing uses | when less than twice the warning level is free (12 GB, less on a small disk) |
+| files of closed sessions, and the caches their project shares | 7 days after closing (**Settings > Cleanup**) |
+| output of jobs | after 30 days, and the oldest above 256 MB |
+| raw output of agents | after 14 days |
+| logs of deployments, of installed machines | all but the last 50 |
+| the system's log | after a month, and the oldest above 500 MB |
+| access logs of the web server | after 30 days, and the oldest above 120 MB for each site (Caddy) |
+| logs of Nix builds | after 30 days |
+| temporary files, and what interrupted builds left | after 7 to 30 days |
+| memory images of crashed programs | after 14 days, and the oldest above 500 MB |
+| earlier versions of the server | all but the newest 5 |
+| what updates downloaded | above 2 GB |
+
+Conversations, work that is nowhere else and backups are never deleted by this. Nothing that runs is
+touched, and the store is not cleaned while a machine is being installed. If a cleaning frees next to
+nothing, the next one comes hours later. When the system's log or others have another limit in the
+server's own configuration, that one holds and is shown.
+
 ## 6. Questions and the inbox
 
 When an agent needs a decision from you it runs `galactus ask`. The

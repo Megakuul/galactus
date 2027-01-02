@@ -128,6 +128,11 @@ func newCleanup(dir string) *cleanup {
 
 // ---------------------------------------------------------------- settings
 
+// CleanupSettings is what is in force, without looking at the sessions.
+func (m *Manager) CleanupSettings(ctx context.Context) (core.CleanupSettings, error) {
+	return m.cleanupSettings(ctx)
+}
+
 func (m *Manager) cleanupSettings(ctx context.Context) (core.CleanupSettings, error) {
 	set := core.DefaultCleanupSettings
 	b, err := m.deps.Store.KVGet(ctx, kvNamespace, cleanupKey)

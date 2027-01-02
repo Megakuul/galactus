@@ -656,10 +656,13 @@ project.
   sessions that write to it are held and continue by themselves (D190). The warning leads to
   these actions and says what Galactus is doing. The database holds only recent session
   events; older ones are in files on any disk and shown as before (D192). Saved states
-  of sessions take no space for what the project's repository has (D193).
+  of sessions take no space for what the project's repository has (D193). "Logs and system, etc on
+  the galactus node [are] over time automatically cleaned": garbage in the server's Nix store goes
+  before anybody is warned, every log, cache and leftover has a limit, and the console says which (D208).
 - **Proof:** Fill the main disk while a session works: everything goes to the second one, the
   session finishes its turn and answers the message that waited. Fill the second disk: a
-  warning names it, its caches are deleted, and new work goes to the other one.
+  warning names it, its caches are deleted, and new work goes to the other one. With garbage in the
+  Nix store of a nearly full disk, room comes back by itself before new work is refused.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
   files moved to it by themselves on 2026-12-29 when the main one got short.
 

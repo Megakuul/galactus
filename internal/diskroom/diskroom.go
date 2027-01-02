@@ -116,6 +116,8 @@ type Deps struct {
 	Same func(a, b string) bool
 	KV   KV
 	Log  *slog.Logger
+	// Upkeep says what is cleaned by itself (core.DiskUsage). May be nil.
+	Upkeep func(ctx context.Context) ([]core.CleanLimit, *core.StoreCleanup)
 }
 
 type Service struct {
@@ -329,7 +331,10 @@ func (s *Service) Usage(ctx context.Context, refresh bool) (core.DiskUsage, erro
 	if err != nil {
 		return u, err
 	}
-	u.Work, u.Disks = s.Work(), []core.DiskShare{}
+	u.Work, u.Disks, u.Limits = s.Work(), []core.DiskShare{}, []core.CleanLimit{}
+	if s.d.Upkeep != nil {
+		u.Limits, u.Store = s.d.Upkeep(ctx)
+	}
 	rooms, err := s.rooms(ctx)
 	if err != nil {
 		return u, err

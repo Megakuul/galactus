@@ -58,14 +58,27 @@ healthy() {
   return 1
 }
 
+# Nix remembers every flake it ever fetched or evaluated, and an update brings
+# several. It fetches again what it needs.
+trim_cache() {
+  local dir=${XDG_CACHE_HOME:-${HOME:-/root}/.cache}/nix size
+  size=$(du -sm "$dir" 2>/dev/null | cut -f1) || size=0
+  if [ "${size:-0}" -gt 2048 ]; then
+    echo "deleting $size MB that Nix kept of earlier updates"
+    rm -rf "$dir" || true
+  fi
+}
+
 restore_lock() { cp "$state/flake.lock.before" "$flake/flake.lock"; }
 
 # However this ends, nothing is going on afterwards. An update that was cut off
 # (the server shuts down) puts the lock file back: with the new revision in it
 # the next run would find nothing to do.
 unsettled=
+tried=
 finish() {
   if [ -n "$unsettled" ]; then restore_lock || true; fi
+  if [ -n "$tried" ]; then trim_cache; fi
   note 'del(.phase, .phase_since, .target)'
 }
 trap finish EXIT
@@ -98,6 +111,7 @@ if [ -f "$state/failed" ] && [ "$(cat "$state/failed")" = "$after" ]; then
   exit 0
 fi
 
+tried=1
 echo "updating $input: ${before:-unknown} -> $after"
 previous=$(readlink -f "$system")
 

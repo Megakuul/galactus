@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/megakuul/galactus/internal/nixgc"
 	"github.com/megakuul/galactus/internal/node/runner"
 )
 
@@ -59,7 +60,7 @@ func newCleaner(r *runner.Runner, workDir string, budget int64, maxAge time.Dura
 		c.collectNix = func(ctx context.Context, most uint64) (string, error) {
 			ctx, cancel := context.WithTimeout(ctx, nixGCLimit)
 			defer cancel()
-			return runner.CollectNix(ctx, nix, most)
+			return nixgc.Collect(ctx, nix, most)
 		}
 	}
 	return c
