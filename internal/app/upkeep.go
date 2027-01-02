@@ -111,10 +111,16 @@ func days(n int) string {
 // galactusd cut off. Each is made below its directory under a name of its own,
 // and nothing ever looks for it again.
 var leftovers = []string{
-	".sync-*", ".format-*", ".index-*", ".global-config-*",
-	"projects/.look-*", "projects/*/.relink-*",
-	"artifacts/*/upload-*", "attachments/*/*/.upload-*",
-	"deploy/cluster/.tmp-*",
+	".sync-*", ".format-*", ".index-*", ".global-config-*", ".galactus-probe-*",
+	"projects/.look-*", "projects/*/.relink-*", "projects/*/look/.tmp-*",
+	// Of a fetch. Git removes them only when it prunes, which is off in these
+	// repositories (D193).
+	"projects/*/repo.git/objects/pack/tmp_*", "projects/*/repo.git/objects/pack/.tmp-*",
+	"projects/*/repo.git/objects/[0-9a-f][0-9a-f]/tmp_obj_*",
+	"projects/*/snapshots/*.git/objects/pack/tmp_*", "projects/*/snapshots/*.git/objects/pack/.tmp-*",
+	"projects/*/snapshots/*.git/objects/[0-9a-f][0-9a-f]/.tmp-*",
+	"packed/*/.tmp-*", "artifacts/*/upload-*", "attachments/*/*/.upload-*",
+	"deploy/*/.tmp-*", "deploy/known_hosts/.pin-*", "settings/.*.tmp-*",
 }
 
 // clearLeftovers removes them. Called before any work begins.
