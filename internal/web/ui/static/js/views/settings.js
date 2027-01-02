@@ -36,7 +36,7 @@ function about(s) {
   const body = h('div', { class: 'st-about' });
   sec.append(body);
   const brand = h('div', { class: 'st-brand' },
-    h('img', { src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 40, height: 40 }),
+    h('img', { src: new URL('../../icons/icon-192.png', import.meta.url).href, alt: '', width: 48, height: 48 }),
     h('div', { class: 'grow' }, h('div', { class: 'st-brand-name' }, 'Galactus'), h('div', { class: 'muted small' }, 'A console for a fleet of coding agents and the machines they run on.')));
 
   s.watch([data.meta, data.stateOf('meta')], (meta, st) => {
@@ -54,6 +54,7 @@ function about(s) {
           meta.github_configured === undefined ? null : meta.github_configured ? tag('GitHub on', { tone: 'ok', icon: 'branch' }) : tag('GitHub not connected', { icon: 'branch' }),
           h('a', { href: '/settings#backups' }, tag(backups.text, { tone: backups.tone, icon: 'database' })),
           meta.discord_enabled ? tag('Discord on', { tone: 'ok', icon: 'discord' }) : tag('Discord off', { icon: 'discord' })))),
+      h('p', { class: 'st-foot' }, 'This console is called Galactus. Its commands, services and files are called galactus. The photographs show rain frogs of southern Africa. ', h('a', { href: '/credits' }, 'Who took them'), '.'),
       meta.node_url ? h('div', { class: 'st-node' }, h('span', { class: 'label' }, 'Node URL'), copyField(meta.node_url, { label: 'Copy node URL' }), h('p', { class: 'st-foot' }, 'The address machines use to join the fleet.')) : null);
   });
   data.need('meta').catch(() => {});

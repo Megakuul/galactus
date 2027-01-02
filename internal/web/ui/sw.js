@@ -43,6 +43,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // The API is never cached: its answers are live state.
   if (url.pathname.startsWith('/api/')) return;
+  // Documents of their own, not screens of the app.
+  if (url.pathname === '/welcome' || url.pathname === '/credits') return;
 
   if (url.pathname.startsWith('/static/')) {
     // Immutable, versioned assets: cache first.

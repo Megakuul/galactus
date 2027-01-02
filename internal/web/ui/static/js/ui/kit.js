@@ -5,6 +5,7 @@ import { h, icon, mount, uid, copyText, isPhone, reducedMotion } from '../core/d
 import { fmtRelative, fmtTime, fmtCountdown, isZeroTime, STATE_LABEL, stateTone, sessionLabel, sessionTone, agentLabel, agentShort } from '../lib/format.js';
 import * as sound from './sound.js';
 import { toast } from './toast.js';
+import { emptyPhoto, sessionFace } from './photos.js';
 
 export const errMsg = (err) => (err && err.message) || String(err || 'Something went wrong');
 
@@ -249,6 +250,11 @@ const VENDORS = new URL('../../icons/vendors.svg', import.meta.url).pathname;
  */
 export function vendorMark(mark, label) {
   return h('svg:svg', { class: 'vmark', dataset: { mark }, 'aria-hidden': label ? null : 'true', role: label ? 'img' : null, 'aria-label': label || null, focusable: 'false' }, label ? h('svg:title', null, label) : null, h('svg:use', { href: `${VENDORS}#${mark}` }));
+}
+
+/** The frog of a session, always the same one, with the mark of its agent at its foot. */
+export function sessionMark(sess, { live = false, small = false, label: named = false } = {}) {
+  return h('span', { class: ['smark', small && 'smark-sm', live && 'is-live'] }, sessionFace(sess.id), avatar(sess.agent, { size: 16, label: named }));
 }
 
 export function agentTag(agent) {
@@ -538,7 +544,7 @@ export function skeleton({ rows = 4, cards = 0 } = {}) {
 
 export function empty(ic, title, text, action, { compact = false } = {}) {
   return h('div', { class: ['empty', compact && 'compact'] },
-    h('div', { class: 'empty-art', 'aria-hidden': 'true' }, icon(ic)),
+    emptyPhoto(ic),
     h('div', { class: 'empty-title' }, title),
     text ? h('p', { class: 'empty-text' }, text) : null,
     action || null);

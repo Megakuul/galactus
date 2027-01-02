@@ -48,7 +48,7 @@ flake.nix
 go.mod
 internal/api/routes.go
 internal/project/project.go
-internal/screencast/viewer/favicon.svg
+internal/screencast/viewer/favicon.png
 internal/screencast/viewer/index.html
 internal/web/DESIGN.md
 internal/web/ui/index.html
@@ -58,7 +58,6 @@ internal/web/ui/static/icons/badge-96.png
 internal/web/ui/static/icons/icon-180.png
 internal/web/ui/static/icons/icon-192.png
 internal/web/ui/static/icons/icon-512.png
-internal/web/ui/static/icons/icon.svg
 internal/web/ui/static/icons/maskable-512.png
 internal/web/ui/static/icons/providers.svg
 internal/web/ui/static/icons/sprite.svg
@@ -72,8 +71,8 @@ nix/module.nix
 
 func TestRankIconsThisRepository(t *testing.T) {
 	got := rankedPaths(thisRepository...)
-	if len(got) == 0 || got[0] != "internal/web/ui/static/icons/icon.svg" {
-		t.Fatalf("ranked %v, want the app mark first", got)
+	if len(got) == 0 || got[0] != "internal/screencast/viewer/favicon.png" {
+		t.Fatalf("ranked %v, want the mark first", got)
 	}
 	for _, p := range got {
 		if strings.HasSuffix(p, "sprite.svg") || strings.HasSuffix(p, "providers.svg") || strings.Contains(p, "maskable") || strings.HasPrefix(p, "examples/") {

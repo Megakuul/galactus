@@ -1,14 +1,15 @@
 # Galactus web UI: design system
 
-The UI is an **observatory console**: a night-sky surface, hairline
-instruments, small mono "telemetry" labels, one quiet slate-blue accent,
-and an orbit as the mark of activity. It is a tool for directing a fleet of
-agents and machines in a short window of attention, mostly from a phone, so
-it is dense where the user reads and generous where the user taps.
-Behind the console sits **the presence**: something vast and watchful, half
-in the dark (see "The presence").
-This serious look is the wanted one. The two joke versions of 2027-01-01, which
-named everything after a politician, were an unwanted prank and are gone (D206).
+The UI is a **calm control room with living things in it**: a near-black
+ground, hairline instruments, small mono labels, one quiet slate-blue accent,
+and photographs of rain frogs. It is a tool for directing a fleet of agents and
+machines in a short window of attention, mostly from a phone, so it is dense
+where the user reads and generous where the user taps.
+
+The frogs are the brand, not a joke. One session is one small, harmless frog
+that digs by itself; when it rains, all of them come out at once. They are shown
+as a nature book would show them: real photographs, real names, no captions put
+in their mouths (see "The photographs").
 
 Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 `js/ui/kit.js`. Views compose components; they do not invent new ones.
@@ -20,6 +21,7 @@ Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 | UI | Inter Variable | everything by default |
 | Display | Space Grotesk Variable | page and card titles, figures |
 | Mono | JetBrains Mono Variable | code, paths, IDs, telemetry labels |
+| Serif | Newsreader Variable | the landing page and the credits, never the console |
 
 Scale (rem, 16px root): `2xs` 11, `xs` 12, `sm` 13, `base` 15, `md` 16,
 `lg` 18, `xl` 22, `2xl` 28, `3xl` 36. Body is 15/1.55. Inputs are 16px on
@@ -43,13 +45,13 @@ and sections; it is the one decorative type treatment.
 ## Colour
 
 Dark is the home theme; light is equal in function: a pale, cold variant
-(blue-grey paper, white cards) in which the presence is only a faint shadow.
+(blue-grey paper, white cards) with the same photographs.
 Both are defined as the same token names. Text tokens meet WCAG AA on their surfaces (`--text-3`,
 the weakest, is ≥ 4.5:1 on `--surface`).
 
 - **Accent (slate blue)**: interactive things and selection, always as a flat
-  colour. No gradients, glows or coloured shadows on controls; the
-  ultraviolet gradient lives only in the app mark. A filled button
+  colour. No gradients, glows or coloured shadows; the strong colours on a
+  screen are those of the photographs. A filled button
   (`-primary`) is the one main action of a view or dialog: actions that
   repeat per card or row are plain buttons, and a primary button that cannot
   be used yet is grey.
@@ -67,8 +69,7 @@ Short and purposeful: 110ms for hover/press, 190ms for state changes, 300ms
 for sheets. One easing (`--ease`); toasts hang on a spring instead
 (`lib/spring.js`), because their stack changes while it moves. Things that are **live** move: the orbit
 spinner, the pulsing dot of a working pill, the streaming caret. Nothing
-else loops (the presence does not loop either: it is still until a timer or
-an event moves it once). Everything is switched off under `prefers-reduced-motion`.
+else loops. A photograph fades in once, when it is loaded, and then holds still. Everything is switched off under `prefers-reduced-motion`.
 Live updates never move what the user is reading: lists are reconciled by
 key in place, the session timeline keeps its scroll anchor, and new output
 while scrolled up shows a "jump to latest" pill instead of scrolling.
@@ -115,82 +116,68 @@ Sizes as for provider marks, plus 40 on a project's own card; below 24px the
 tile holds one letter. The image is someone else's drawing: it is never
 recoloured, cropped or animated.
 
-**The app mark** (`icons/icon.svg`; `tools/render-icons.py` renders the PNGs
-from it) is an engraved instrument that turns out to be an eye: an orbit ring
-as an iris, a burning vertical slit for a pupil, one body on the ring, two
-limbs curling out of the lower dark and a circle of invented glyphs, in the
-ultraviolet-to-pink gradient on near-black. The fine parts vanish when it is small; it
-must still read at 16px (ring and slit) and inside the maskable safe zone. It is also the loading state: the
-mark holds still and one thin arc turns around it.
+**The app mark** is the face of one bushveld rain frog, cut from the photograph
+"moss" by `tools/photos.py`: the app icons, `tab.ico`, the tray icon and the icon
+of the screen viewer. Never redraw it. The push badge (`badge-96.png`) is the
+outline of the same frog, because Android shows only the shape of a badge.
+While something loads the mark holds still and one thin arc turns around it.
 
-## The presence
+**Session marks** (`sessionMark()` in `js/ui/kit.js`): every session has a frog of
+its own, the same one wherever the session is named, with the
+provider's mark as a badge at its edge. The badge says which agent it is, the
+frog says which session. `lib/frogs.js` gives a new session a frog no open one has;
+the browser remembers it. With more than 34 open sessions some look alike, so the
+title always stands beside it.
 
-The product is called Galactus. Behind the interface sits something of
-impossible size, half out of the dark: a crowned head with two narrow eyes in
-front of an eclipsed sun, limbs coiled around a broken astrolabe, ruins for
-scale. The owner asked for it to be epic, detailed and mystical, and still
-mostly hidden: the left of the picture and its ground are darkness, the face
-is shadow, and the console covers much of the rest.
+## The photographs
 
-What is drawn (`css/presence.css`, one fixed layer under the app shell, markup
-in `index.html`, life in `js/ui/presence.js`, tokens `--p-*`):
+Real photographs of rain frogs (genus *Breviceps*) from iNaturalist, only under
+CC0 or CC BY, so they may be used commercially. `tools/photos.py` holds the list
+(source, author, licence, crop), makes every size and writes `/credits`, which
+names every author. To add one, add a line there and run it. No drawings, no
+generated pictures, no memes.
 
-- **The painting**: `icons/presence-wide.webp`, and `presence-tall.webp` for
-  phones held upright. It covers the screen, anchored at the top right.
-  `tools/render-backdrop.py` makes both files from the originals and lifts
-  their black to `--bg`. `--p-art`, `--p-art-work` and `--p-art-door` say how
-  much of it shows on a page, in a session and at the login.
-- **The eyes** are part of the painting. Over each lie a light and a lid,
-  placed in percent of the picture (`--lx`, `--ly`, `--rx`, `--ry`); a new
-  painting needs new numbers.
-- **The veil**: behind the column of text (`.page-inner`) the painting is
-  darker, with soft edges; beside it, it is not.
-- In the **light theme** it is the same painting inverted, a pale engraving
-  on the paper.
+`js/ui/photos.js` decides which one stands where, and is the only place that does:
 
-What it may do, each from one timer or event, as one transform or opacity
-change handed to the compositor (no script per frame, no layout):
+- **The top of a page** and, beside a list, the top of the list. It scrolls away.
+- **The end of a page**, like the last picture in an album.
+- **The login** and a screen that does not exist: from edge to edge.
+- **Empty states**, and where a conversation begins.
+- **Faces**: sessions, the working ones on Home, the button that asks.
 
-- **Blink**, both eyes, every 6 to 24 seconds at random, sometimes twice.
-- **Look**: the light in the eyes leans at most 9px (4px vertically) toward
-  the pointer, easing over more than two seconds; on touch, toward the last
-  touch and then toward Home when a question is open. Level full only.
-- **Pulse**: one low swell of light behind the head and a flare of the eyes
-  when an agent starts working, a question arrives or a production deployment
-  starts; bursts within six seconds are one pulse.
-- **Narrow**: after four minutes without input or activity the lids come most
-  of the way down; any input opens them.
-- **Open** at the door: on the login and first-run screens the painting is at
-  full strength, the card stands in the dark on its left (on a phone, the form
-  below the head), and the eyes open over two seconds.
+Neighbouring screens never share one. A project keeps its own.
 
-What it may not do:
+What they may not do:
 
-- Reduce legibility. Cards, sheets and inputs stay as they are, and text on
-  the bare backdrop keeps 4.5:1 against the picture behind it (3:1 when
-  large). After changing a painting, `--p-art*` or `--p-veil`, take a
-  screenshot with the text hidden and compare each text's colour with the
-  brightest pixels in its place, in both themes.
-- Look at the reader while they work: in a session or a terminal (scene
-  `work`, set per route in `app.js`) it sinks back and the eyes are shut.
-- Move on its own beyond the list above, loop, follow quickly, react to
-  errors or destructive actions, or use a status colour.
-- Run when it should not: timers stop while the tab is hidden; under
-  `prefers-reduced-motion` (or a slow-updating display) it is the still
-  picture; on a device that reports little memory, few cores or data saving
-  the default is off.
+- **Lie under text.** A title begins where the photograph has faded into the ground;
+  buttons on one have a ground of their own. Check both themes at 390 and 1440 pixels.
+- **Push work away.** On a phone the top is 164px high, so what needs an
+  answer still begins on the first screen.
+- **Appear while someone reads.** Inside a conversation, a terminal, a log or a
+  dialog there is none (scene `work`, set per route in `app.js`).
+- **Comment.** Failures, warnings, deletions, confirmations and toasts show plain
+  icons. A frog beside "this cannot be undone" would be a joke.
+- **Replace a word.** Menus, tabs and titles say what they are.
 
-**Levels** (Profile > Appearance > Presence, stored in this browser):
-`full` (default on a desktop), `subtle` (default below 900px: dimmer, no gaze,
-no swell) and `off` (the plain backdrop, and the orbit rings on the login
-screen).
+**Levels** (Profile > Appearance > Photographs, kept in the browser): `full`,
+`subtle` (paler) and `off` (none of the large ones; the small faces stay,
+because they tell sessions apart). The markup is in `index.html`, the style in
+`css/presence.css`, the switch in `js/ui/presence.js`.
 
-**Voice.** Empty states may carry one dry, terse line in the voice of
-something that watches ("Nothing requires you.", "All of it is watched.",
-"No machine answers yet."). The line never replaces the information or the
-next step, is never cute, never first person, never a threat. Errors,
-warnings, destructive confirmations, forms and anything about security stay
-plain.
+**Voice.** Short, plain and calm. An empty state says what is the case and what to do
+next. No puns, no frog noises, no first person.
+
+## The landing page
+
+`ui/welcome.html` at `/welcome`, with `css/welcome.css`; `/credits` shares its
+style. It needs no login and no script. It has an appearance of its own: dark
+earth, sand as the one accent, a serif for what is said in large letters. It
+makes one argument: one is harmless, many are a downpour. Then it shows the day of
+the reader, the console, and what stays theirs.
+
+Every claim on it has to be true today: no customers, numbers or quotes that do
+not exist. The picture of the console is a real screenshot with demo data
+(`photos/console.webp`, 1440 by 900, the sessions in the dark theme).
 
 ## Sound
 

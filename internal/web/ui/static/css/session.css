@@ -83,7 +83,8 @@
 .tl-scroll { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; outline: none; }
 .tl-column { max-width: 880px; margin: 0 auto; padding: var(--s-4) calc(var(--s-4) + var(--safe-r)) var(--s-6) calc(var(--s-4) + var(--safe-l)); }
 @media (min-width: 900px) { .tl-column { padding-left: var(--s-6); padding-right: var(--s-6); } }
-.tl-top { display: flex; justify-content: center; min-height: 36px; margin-bottom: var(--s-3); }
+.start-photo { width: 260px; max-width: 100%; height: auto; margin: var(--s-4) 0; }
+.tl-top { display: flex; flex-direction: column; align-items: center; min-height: 36px; margin-bottom: var(--s-3); }
 .tl-top .empty { padding-top: 12dvh; }
 .tl-loading { display: flex; align-items: center; gap: var(--s-2); color: var(--text-3); font-size: var(--fs-sm); }
 .tl-item { margin-top: var(--s-4); min-width: 0; border-radius: var(--r-md); }
@@ -451,6 +452,7 @@ dialog .panel-block { padding-inline: 0; }
 .aside-head { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); background: var(--accent-soft); }
 .aside-ic { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--surface); color: var(--accent); flex: none; }
 .aside-ic .icon { width: 16px; height: 16px; }
+.aside-face { width: 30px; height: 30px; }
 .aside-title { font-weight: 600; font-size: var(--fs-sm); }
 .aside-thread { flex: 1; min-height: 120px; overflow-y: auto; padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-3); }
 .aside-intro { font-size: var(--fs-sm); color: var(--text-2); }
