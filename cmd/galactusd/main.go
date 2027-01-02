@@ -35,6 +35,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	configPath := fs.String("config", os.Getenv("GALACTUS_CONFIG"), "path of the JSON config file (default $GALACTUS_CONFIG; without one the built-in defaults apply)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	checkConfig := fs.Bool("check-config", false, "check the configuration, print the result and exit (status 1 if it is invalid)")
+	passkeyLink := fs.String("passkey-link", "", "print a link with which `USER` makes a new passkey, for somebody who cannot log in any more, and exit; galactusd has to run")
+	projectOwner := fs.String("project-owner", "", "make a user the owner of a project, as `PROJECT=USER`, when its owner is gone, and exit; galactusd has to run")
 	logJSON := fs.Bool("log-json", false, "write logs as JSON lines instead of text")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -58,6 +60,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *checkConfig {
 		return printCheck(app.Check(cfg), *configPath, stdout)
+	}
+
+	if *passkeyLink != "" || *projectOwner != "" {
+		if *passkeyLink != "" && *projectOwner != "" {
+			fmt.Fprintln(stderr, "galactusd: one of -passkey-link and -project-owner at a time")
+			return 2
+		}
+		text, err := app.AskServer(cfg, app.ServerRequest{PasskeyLink: *passkeyLink, ProjectOwner: *projectOwner}, 20*time.Second)
+		if err != nil {
+			fmt.Fprintf(stderr, "galactusd: %v\n", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, text)
+		return 0
 	}
 
 	var handler slog.Handler = slog.NewTextHandler(stderr, nil)

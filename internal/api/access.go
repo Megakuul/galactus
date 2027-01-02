@@ -300,6 +300,9 @@ func (s *Server) visible(ctx context.Context, u access.User, topic string, paylo
 		g, ok := deref(payload).(core.GuardReport)
 		return ok && s.guard.MaySee(ctx, u, g)
 	}
+	if a, ok := deref(payload).(core.Approval); ok {
+		return s.projectLevel(ctx, u, a.ProjectID) >= access.Read
+	}
 	if v, ok := payload.(core.Seen); ok || topic == core.TopicSeen {
 		return v.UserID == u.ID
 	}
@@ -447,6 +450,10 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id, me := r.PathValue("id"), currentUser(r)
 	if id == me.ID {
 		httpError(w, http.StatusConflict, "you cannot remove yourself")
+		return
+	}
+	if err := s.access.MayRemove(r.Context(), id); err != nil {
+		s.writeErr(w, r, err)
 		return
 	}
 	// Half a removal must not be left when the browser goes away.
@@ -624,21 +631,36 @@ func (s *Server) putShare(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Grants map[string]access.Level `json:"grants"`
-		// Owner hands the thing to another user. Administrators only.
+		// Owner hands the thing to another user: an account or a node
+		// administrators, a project only its owner.
 		Owner *string `json:"owner"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
 	}
 	// Whom something is shared with is its owner's and the administrators'
-	// to say, and who owns it the administrators' alone.
+	// to say, and who owns it the administrators' alone. A project is given away
+	// by its owner and nobody else: who owns it decides what it delivers.
+	if k == access.Project && in.Owner != nil {
+		if err := s.ownerOnly(r, id, "hand it over"); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		if *in.Owner == "" {
+			httpError(w, http.StatusBadRequest, "a project needs an owner")
+			return
+		}
+		if !s.requireFresh(w, r) {
+			return
+		}
+	}
 	if !u.Admin() {
 		sh, err := s.access.Share(r.Context(), k, id)
 		if err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
-		if in.Owner != nil || sh.Owner != u.ID {
+		if in.Owner != nil && k != access.Project || sh.Owner != u.ID {
 			s.writeErr(w, r, errRefused)
 			return
 		}
@@ -689,6 +711,9 @@ func (s *Server) exists(ctx context.Context, k access.Kind, id string) error {
 // without an owner is the administrators' alone, so a failure here hides it
 // from its creator rather than exposing it.
 func (s *Server) own(r *http.Request, k access.Kind, id string) {
+	if sh, err := s.access.Share(r.Context(), k, id); k == access.Project && err == nil && sh.Owner != "" {
+		return // created by an earlier request
+	}
 	if err := s.access.SetOwner(r.Context(), k, id, currentUser(r).ID); err != nil {
 		s.log.Error("api: recording the owner failed; only administrators can reach it", "kind", k, "id", id, "err", err)
 	}

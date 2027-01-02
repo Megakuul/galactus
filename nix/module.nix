@@ -249,6 +249,17 @@ let
     exec ${lib.getExe cfg.package} state-backup ${stateBackupOptions} restic "$@"
   '';
 
+  # For an owner who cannot log in any more (docs/USER-GUIDE.md): galactusd with
+  # the configuration of the service. Root or the service's user.
+  ownerCommand = pkgs.writeShellScriptBin "galactus-owner" ''
+    case "''${1-}" in
+      passkey-link) exec env GALACTUS_CONFIG=${cfg.configFile} ${lib.getExe cfg.package} -passkey-link "''${2-}" ;;
+      project) exec env GALACTUS_CONFIG=${cfg.configFile} ${lib.getExe cfg.package} -project-owner "''${2-}" ;;
+    esac
+    echo "usage: galactus-owner passkey-link USER | galactus-owner project PROJECT=USER" >&2
+    exit 2
+  '';
+
   backupJSON = b: {
     repository = nullStr b.repository;
     password_file = nullStr b.passwordFile;
@@ -1400,7 +1411,7 @@ in
     # for above: a request file, a path unit, no privilege. What may be asked
     # is little, and checked there (internal/backup/runner.go).
     {
-      environment.systemPackages = [ stateRestic ];
+      environment.systemPackages = [ stateRestic ownerCommand ];
       systemd.tmpfiles.rules = [ "d ${stateBackupDir} 0750 root ${cfg.group} -" ];
       systemd.paths.galactus-state-backup = {
         description = "Requests of Galactus about the backup of its state";

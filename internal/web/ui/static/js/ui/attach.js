@@ -188,7 +188,7 @@ export function pictureChoice(q, onpick) {
     const label = options[i] || '';
     const name = label || `Picture ${i + 1}`;
     const view = h('button', { class: 'pick-view', type: 'button', aria: { label: `Show ${name} large` } }, h('span', { class: 'pick-wait' }, icon('image')));
-    const load = (n) => api.questionImage(q.id, n);
+    const load = q.load || ((n) => api.questionImage(q.id, n));
     fileURL(f, load).then((src) => {
       const img = h('img', { alt: name, src });
       img.addEventListener('load', () => { view.replaceChildren(img); URL.revokeObjectURL(src); }, { once: true });

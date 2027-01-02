@@ -27,6 +27,7 @@ import { attachments, attachedFiles, dropZone, ideaFiles } from '../ui/attach.js
 import { ideaButtons, ideaSig } from './idea-edit.js';
 import { afterPicker, waitsLine } from './idea-after.js';
 import { autoIdeasBar } from './ideas-auto.js';
+import { approvalCard } from './approval.js';
 
 const DAY = 86_400_000;
 
@@ -147,6 +148,7 @@ function needCard(n, ctx) {
       h('p', { class: 'small muted' }, `No agent has it yet, because it does not seem to fit your project. ${r.reason}`),
       h('div', { class: 'need-actions' }, pass, refuse, r.session_id ? button('Open', { size: 'sm', kind: 'ghost', href: `/sessions/${r.session_id}` }) : null));
   }
+  if (n.kind === 'approval') return approvalCard(n.approval);
   if (n.kind === 'login') {
     const a = n.account;
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
@@ -308,7 +310,7 @@ export function mount(root, params, ctx) {
   // start work) in one request; the full lists load behind it.
   let state = 'loading';
   let loadError = null;
-  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'trouble', 'followUps', 'nodes', 'guardReports'];
+  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'trouble', 'followUps', 'nodes', 'guardReports', 'approvals'];
   async function refresh() {
     await Promise.all([data.loadOverview().catch(() => false), data.refresh(...full)]);
   }

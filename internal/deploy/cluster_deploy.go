@@ -176,6 +176,11 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	if err := s.checkSecrets(c, p, d.Services); err != nil {
 		return fail(err)
 	}
+	if !req.Automatic {
+		if err := s.mayDeploy(ctx, c, p.ID, req.SessionID, src.commit, core.LeaveDeploy); err != nil {
+			return fail(err)
+		}
+	}
 	url, err := s.addressFor(ctx, p, c, req.Address, next)
 	if err != nil {
 		return fail(err)
@@ -470,6 +475,9 @@ func (s *Service) prepareRollback(ctx context.Context, c core.Cluster, projectID
 		return nil, nil, fmt.Errorf("project %q: %w", projectID, err)
 	}
 	if err := s.checkSecrets(c, p, to.Services); err != nil {
+		return nil, nil, err
+	}
+	if err := s.mayDeploy(ctx, c, projectID, sessionID, to.Commit, core.LeaveRollback); err != nil {
 		return nil, nil, err
 	}
 	rec := &record{

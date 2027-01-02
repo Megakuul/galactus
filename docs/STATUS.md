@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2027-01-01. Keep this file short: what was tried
+What is true now; last updated 2027-01-02. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -36,6 +36,10 @@ and why something is as it is to `DECISIONS.md`.
 - **Pranks in projects of others wait for the owner** (D205, R11.13): also those of other administrators, and nobody is
   blocked. Measured with the real models on 160 requests the wording was not tuned to: no false alarm, no miss
   (`VERIFIED.md`). Not seen: two real people.
+- **What others than the owner asked for waits for the owner's approval before it is delivered or deployed** (D208, R11.14): a
+  rule in code (`internal/approval`), for every project more than one person can work in, this one included. Tested with
+  stand-ins and the demo server (`VERIFIED.md`). Not seen: two real people, a real phone, real Discord. Galactus cannot stop
+  somebody who pushes to GitHub with their own login there.
 - **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
   for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
 - **The console has its serious look, and that is the wanted one** (D206, R9.11). On 2027-01-01 it was named

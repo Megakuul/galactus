@@ -33,6 +33,7 @@ func (s *server) seedAccess(now time.Time) {
 		s.users[u.ID] = u
 	}
 	s.seedGuard(ago)
+	s.seedApprovals(ago)
 	s.invites[demoInvite] = &invite{ID: "inv-selin", Name: "Selin", Role: roleMember, By: userAdmin,
 		CreatedAt: ago(26 * time.Hour), ExpiresAt: ago(26 * time.Hour).Add(inviteTTL)}
 
@@ -44,7 +45,7 @@ func (s *server) seedAccess(now time.Time) {
 	}
 	// Everything has an owner entry; "" is the administrators.
 	for id := range s.projects {
-		set(kindProject, id, "", nil)
+		set(kindProject, id, userAdmin, nil)
 	}
 	for id := range s.accounts {
 		set(kindAccount, id, "", nil)
@@ -52,7 +53,7 @@ func (s *server) seedAccess(now time.Time) {
 	for id := range s.nodes {
 		set(kindNode, id, "", nil)
 	}
-	set(kindProject, "galactus", "", map[string]level{userMira: levelUse})
+	set(kindProject, "galactus", userAdmin, map[string]level{userMira: levelUse})
 	set(kindProject, "orbit-notes", userAdmin, map[string]level{everyone: levelRead})
 	set(kindProject, "pathtracer", userMira, map[string]level{userTheo: levelRead})
 	set(kindProject, "birdsong", userAdmin, nil)

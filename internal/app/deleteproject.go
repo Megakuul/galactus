@@ -32,7 +32,7 @@ var projectNamespaces = []string{
 	"project", "session", "chat", onward.Namespace, "session-users", "shares",
 	"preview.previews", "preview.reserved",
 	"discord.project_channel", "discord.archived", "discord.session_thread", "discord.thread_session",
-	"discord.question", "discord.message_question", "discord.session_seq", "discord.deployment",
+	"discord.question", "discord.approval", "project-trusted", "discord.message_question", "discord.session_seq", "discord.deployment",
 	"discord.confirm", "discord.idea_files", "discord.quiet_queue", "discord.reminder",
 }
 
@@ -137,6 +137,7 @@ func (a *App) deleteProject(ctx context.Context, id string) (core.ProjectDeletio
 			step("deployments", func() error { return a.Deployments.DropProject(ctx, id) }),
 			step("tests", func() error { return a.tests.Forget(ctx, id) }),
 			step("security reports", func() error { return a.Guard.DropProject(ctx, id) }),
+			step("approvals", func() error { return a.Approval.DropProject(ctx, id) }),
 			step("Discord", func() error { return a.Discord.DropProject(ctx, id, sessionIDs) }),
 			step("repository copy", func() error { return a.Projects.DropProject(ctx, id) }),
 		)

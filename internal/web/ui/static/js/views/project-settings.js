@@ -18,6 +18,7 @@ import { markdown } from '../ui/content.js';
 import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle, confirm } from '../ui/kit.js';
 import { can, seesAll } from '../core/me.js';
 import { shareSetting } from '../ui/share.js';
+import { trustSetting } from './approval.js';
 import { githubMissingNote } from './integrations.js';
 import { projectChecks } from './checks.js';
 import { accountPicker } from './session/handoff.js';
@@ -369,6 +370,7 @@ export function settingsPanel(panel, id, s, ctx) {
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
     isolation ? group('Isolation', null, isolation) : null,
     access ? group('Access', null, h('div', { class: 'card' }, access)) : null,
+    group('Who decides what is delivered', null, trustSetting(s, id)),
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
     group('Checks before delivery', 'Commands that have to pass on one of your machines before a session delivers.', projectChecks(s, id)),

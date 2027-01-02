@@ -18,6 +18,8 @@ type People interface {
 	OwnerOf(ctx context.Context, kind, id string) string
 	// Addressee returns a user's name and whether the operator is meant.
 	Addressee(ctx context.Context, userID string) (name string, operator bool)
+	// Operator is the user the bot obeys.
+	Operator(ctx context.Context) string
 }
 
 // addressee is who a user ID stands for: mine when the bot's user is meant.

@@ -1280,8 +1280,9 @@ Code in `internal/access`.
 - **Behaves:** An administrator gives an existing user a new way to log in.
 - **Proof:** Bob gets a link, registers the new phone and has all his projects.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
-- **Note:** A lone administrator still needs a command on the server, which
-  logs everybody out (user guide, section 1). Open.
+- **Note:** A lone administrator needs a command on the server
+  that logs nobody else out: `galactus-owner passkey-link NAME` (user guide, section 1). Somebody who owns
+  a project others work in gets a link only from themselves or from there (D208).
 
 ### R11.13 Nobody makes a joke of your project
 
@@ -1299,7 +1300,28 @@ Code in `internal/access`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the check with the real models yes; two real people no.
 - **Note:** A file, a changed idea and a new project name have to be sent again once they were let through. Side
   questions are not held, since their agent can only read. A session's terminal cannot be checked, so in
-  projects of others administrators cannot open it.
+  projects of others administrators cannot open it. This check judges wording and was talked round on
+  2027-01-02; what keeps work away from the default branch is R11.14.
+
+### R11.14 Nothing of others is delivered without the owner
+
+- **Wants:** "A hard lock in front of the default branch": what "anybody other than its owner asked for or decided is not
+  delivered or deployed until the owner has approved it. This is a fixed rule in Galactus's code, not the judgement of a
+  model." "I have no trust anymore in this guard."
+- **Behaves:** In a project more than one person can work in, a session that anybody but the owner started, wrote to,
+  answered, gave its idea, added a file to or opened the terminal of cannot put anything onto the default branch, into a pull
+  request, onto GitHub or into a cluster. The owner gets one request on Home, on the phone and on Discord: who asked, in their
+  own words, the commits, the files, pictures where the look changes, **Approve** and **Refuse**. Approval covers exactly
+  these commits; refused ones never go. Only the owner decides, hands the project on, and says, with their passkey, whose work
+  goes through without asking: nobody's at first. What the owner asks for, and "Go on your own" that they switched on, goes as
+  before. When it cannot be told who asked, it waits. Work that was open when this arrived is covered (D208).
+- **Proof:** Another administrator starts a session, answers a question of one of yours and writes an idea that starts by
+  itself. Nothing of the three reaches the default branch until you approve, whatever the texts say, and they can neither
+  approve it nor make themselves the owner. Your own work ships as before (`TestOwnerApprovesTheWorkOfOthers`).
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** Galactus cannot stop who pushes to GitHub with a login of their own there, or who is root on the server. What is on
+  the default branch can be deployed and rolled back by hand by those who may deploy. A session stays marked for as long as it
+  lives; start a new one for work that is yours alone.
 
 ## Not planned
 

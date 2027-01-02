@@ -329,7 +329,7 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return errRefused
 	}
 	switch {
-	case path == "/meta", path == "/overview", path == "/agents", path == "/events", path == "/users",
+	case path == "/meta", path == "/overview", path == "/agents", path == "/events", path == "/users", strings.HasPrefix(path, "/approvals"),
 		path == "/shares", path == "/shares/{kind}/{id}", path == "/audiences/{id}", strings.HasPrefix(path, "/push/"),
 		path == "/sessions", path == "/questions", path == "/ideas", path == "/ideas/auto", path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
 		return nil
@@ -345,6 +345,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return atLeast(s.projectLevel(u, id), levelUse)
 	case strings.HasPrefix(path, "/projects/{id}/chat"):
 		return atLeast(s.projectLevel(u, id), levelUse)
+	case path == "/projects/{id}/trusted": // whose owner alone may change it, the handler sees to
+		return atLeast(s.projectLevel(u, id), levelRead)
 	case strings.HasPrefix(path, "/projects/{id}/export"):
 		return atLeast(s.projectLevel(u, id), levelManage)
 	case path == "/projects/{id}/repository":
@@ -464,6 +466,8 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 		return project(v.ProjectID)
 	case core.PullRequestOpened:
 		return project(v.ProjectID)
+	case core.Approval:
+		return project(v.ProjectID)
 	case core.Delivered:
 		return project(v.ProjectID)
 	case *core.Project:
@@ -543,6 +547,7 @@ var roleOrder = []string{roleAdmin, roleMaintainer, roleMember, roleGuest}
 
 func (s *server) accessRoutes(api apiFunc) {
 	s.guardRoutes(api)
+	s.approvalRoutes(api)
 	api("GET /users", func(r *http.Request) (any, error) {
 		me := s.userL(r)
 		counts := map[string]int{}
@@ -760,7 +765,18 @@ func (s *server) accessRoutes(api apiFunc) {
 			return nil, errRefused
 		}
 		if in.Owner != nil {
-			if !u.admin() {
+			if kind == kindProject {
+				if *in.Owner == "" {
+					return nil, invalid("a project needs an owner")
+				}
+				if owner != u.ID {
+					return nil, errRefused
+				}
+				if err := s.fresh(r); err != nil {
+					return nil, err
+				}
+				delete(s.trusted, id)
+			} else if !u.admin() {
 				return nil, errRefused
 			}
 			if *in.Owner != "" && s.users[*in.Owner] == nil {

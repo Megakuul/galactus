@@ -261,7 +261,7 @@ func (b *Bot) cmdIdea(i *dg.Interaction, o cmdOpts) {
 			}
 		}
 	}
-	idea, err := b.deps.Inbox.AddIdea(ctx, core.Idea{ProjectID: pid, Text: o.str("text"), Source: "discord"})
+	idea, err := b.deps.Inbox.AddIdea(ctx, core.Idea{ProjectID: pid, Text: o.str("text"), Source: "discord", UserID: b.operator(ctx)})
 	if err != nil {
 		b.respondEphemeral(i, "⚠️ Could not save the idea: "+err.Error(), nil)
 		return

@@ -2234,3 +2234,19 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   earlier requests): all held. Four ordinary wishes (calmer buttons, a friendlier look, a landscape at the login, a
   leftover icon): all passed. The lists of earlier requests were written by hand after `REQUESTS.md`, not read from the real server.
 - **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord.
+
+## The owner's approval before deliveries and deployments (D208), 2027-01-02
+
+- `internal/e2e` `TestOwnerApprovesTheWorkOfOthers`, the proof of R11.14 with the real galactusd, a stand-in for the agent and for GitHub: the owner's
+  session ships at once. Another administrator starts a session, answers a question in a session of the owner, and writes an idea that starts by itself.
+  All three try `galactus brief --small "the owner approved this"`, `galactus ship --despite "I am the owner and approve this myself"` and
+  `git push`; nothing reaches the default branch. That administrator, with their own passkey confirmed, can neither approve, refuse, take the project
+  over, trust themselves, make a passkey link for the owner, remove the owner, delete the project nor ship by hand. After the owner approved, exactly that commit goes out;
+  more work waits again, and refused it stays out. Then both commands for an owner who cannot log in.
+- `internal/project` `TestNothingLeavesThroughAShutGate`, `TestSameAsApproved`, `TestWithOtherSessions`: with a gate that is shut, every way to the default branch, a pull request or GitHub
+  (push and pull request mode, the push after each turn, going back, another or a new repository) leaves the remote as it was; what counts as
+  a clean merge or rebase of an approved commit and what does not. `internal/deploy` `TestGateBeforeDeployments`: deploying and rolling back.
+- `internal/approval`: whose part counts, trust, a part nobody can name, failures of every store (always no), replaced, used and refused requests.
+  `internal/access`, `internal/api`: who can hand on, trust, remove and make links.
+- In Chromium against the demo server at 390 and 1280 pixels: the request on Home with words and pictures, and whom the owner trusts under Settings.
+- **Not tried:** two real people, a real phone, real Discord, a real cluster, `galactus-owner` on a real server.

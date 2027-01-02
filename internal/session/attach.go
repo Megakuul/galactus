@@ -130,8 +130,13 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 
 	r.mu.Lock()
 	r.typing = core.Actor(ctx)
+	r.meta.addAsked(core.AskedTerminal, askers(ctx)...)
+	err = r.m.saveMeta(ctx, r.id, r.meta)
 	r.mu.Unlock()
-	if err := r.placeGitConfig(); err != nil {
+	if err != nil {
+		return fail(fmt.Errorf("who uses the terminal could not be recorded: %w", err))
+	}
+	if err = r.placeGitConfig(); err != nil {
 		return fail(err)
 	}
 	r.freshLogin()

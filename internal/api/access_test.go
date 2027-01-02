@@ -173,7 +173,7 @@ func TestSharing(t *testing.T) {
 // see it.
 func TestOwnership(t *testing.T) {
 	e := newEnv(t)
-	e.admin()
+	boss := e.admin()
 	bob := e.user("Bob", access.RoleMember)
 	eve := e.user("Eve", access.RoleGuest)
 
@@ -190,13 +190,31 @@ func TestOwnership(t *testing.T) {
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"`+eve.ID+`":"read"}}`), 200)
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"nobody":"read"}}`), 400)
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"`+eve.ID+`":"manage"}}`), 400)
-	// Handing it to somebody else is the administrators' call.
-	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"owner":"`+eve.ID+`"}`), 403)
+	// It always has an owner, and nobody but them hands it over, administrators
+	// neither: who owns it decides what it delivers.
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"owner":""}`), 400)
+	e.loginAs(boss)
+	e.confirmAgo(time.Second)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"owner":"`+boss.ID+`"}`), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p-new/trusted", `{"trusted":["`+boss.ID+`"]}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/users/"+bob.ID+"/passkey-link", ""), 403)
+	wantStatus(t, e.do("DELETE", "/api/v1/users/"+bob.ID, ""), 409)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p-new/delete", `{"confirm":"slug-p-new"}`), 403)
 
 	e.loginAs(eve)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p-new", ""), 200)
 	wantStatus(t, e.do("PATCH", "/api/v1/projects/p-new", `{"name":"z"}`), 403)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p1", ""), 404)
+
+	e.loginAs(bob)
+	e.confirmAgo(time.Second)
+	if got := wantStatus(t, e.do("PUT", "/api/v1/projects/p-new/trusted", `{"trusted":["`+boss.ID+`"]}`), 200); !strings.Contains(got, boss.ID) {
+		t.Errorf("trusted: %s", got)
+	}
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"owner":"`+boss.ID+`"}`), 200)
+	if ids, err := e.srv.access.Trusted(context.Background(), "p-new"); err != nil || len(ids) != 0 {
+		t.Errorf("the next owner trusts whom the one before did: %v %v", ids, err)
+	}
 }
 
 func TestUsersAndInvites(t *testing.T) {
@@ -409,6 +427,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 		"GET /accounts": true, "GET /accounts/at-limit": true, "GET /agents": true, "GET /nodes": true, "GET /previews": true,
 		"GET /events": true, "GET /push/key": true, "POST /push/subscribe": true, "POST /push/unsubscribe": true,
 		"GET /guard/reports": true, // what waits for them
+		"GET /approvals":     true, // of the projects they see
 		"GET /users":         true, "GET /shares": true, "GET /ideas/auto": true, "GET /sessions/cleanup": true,
 		"GET /sessions/follow-ups": true,
 		"GET /disk":                true, "POST /attachments": true, "DELETE /attachments/{id}": true,

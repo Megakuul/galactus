@@ -21,6 +21,10 @@ func (s *Server) concerns(ctx context.Context, payload any) string {
 		return s.access.Concerns(ctx, v.ID, v.ProjectID)
 	case core.Deployment:
 		return s.access.ConcernsDeployment(ctx, v, s.deliveries(ctx, v))
+	case core.Approval:
+		if owner, err := s.access.Keeper(ctx, v.ProjectID); err == nil && owner != "" {
+			return owner
+		}
 	case core.GuardReport:
 		switch {
 		case v.Category != core.GuardPurpose:

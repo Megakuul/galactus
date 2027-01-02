@@ -19,6 +19,8 @@ package project
 //     at this moment (checkDeliverTarget). Push and OpenPR keep refusing the
 //     default branch (checkPushTarget).
 //   - The AI traces check runs on the commits about to land.
+//   - What others than the project's owner asked for waits until the owner
+//     approved exactly these commits (Service.Gate).
 
 import (
 	"context"
@@ -78,7 +80,7 @@ func (s *Service) Deliver(ctx context.Context, projectID, checkoutID, actingSess
 	}
 	unlock := s.lock(p.ID)
 	var rec core.Delivered
-	d, err := s.deliverPush(ctx, &p, checkoutID, func(d core.Delivery) error {
+	d, err := s.deliverPush(ctx, &p, checkoutID, actingSessionID, func(d core.Delivery) error {
 		if strings.TrimSpace(title) == "" {
 			title, _ = s.git(ctx, s.repoDir(p), "log", "-1", "--format=%s", d.Commit)
 		}
@@ -111,7 +113,7 @@ func (s *Service) Deliver(ctx context.Context, projectID, checkoutID, actingSess
 // Callers hold the project lock. p follows a change of GitHub's default
 // branch. begin is called when everything is checked and the push is next. An
 // error that wraps errPushUnknown leaves open whether the push arrived.
-func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID string, begin func(core.Delivery) error) (core.Delivery, error) {
+func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID, actingSessionID string, begin func(core.Delivery) error) (core.Delivery, error) {
 	none := core.Delivery{}
 	branch, err := s.sessionBranch(ctx, *p, checkoutID)
 	if err != nil {
@@ -180,6 +182,11 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 		return none, err
 	}
 	if err := s.checkMemoryOnly(ctx, repo, tip, sha); err != nil {
+		return none, err
+	}
+
+	// Last, so that the owner is asked only about what could go out.
+	if err := s.mayLeave(ctx, *p, checkoutID, actingSessionID, branch, sha, true); err != nil {
 		return none, err
 	}
 

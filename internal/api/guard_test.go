@@ -44,12 +44,12 @@ func TestMaintainer(t *testing.T) {
 		t.Errorf("a maintainer sees %s", got)
 	}
 	wantStatus(t, e.do("POST", "/api/v1/guard/reports/attack/close", ""), 404)
-	// What is their own they may share, but not give away.
+	// What is their own they may share, and a project hand over.
 	if err := e.srv.access.SetOwner(context.Background(), access.Project, "p1", lena.ID); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"grants":{"`+bob.ID+`":"use"}}`), 200)
-	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"owner":"`+bob.ID+`"}`), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"owner":"`+bob.ID+`"}`), 200)
 }
 
 // A blocked user is out at once, the administrator sees why and lets them

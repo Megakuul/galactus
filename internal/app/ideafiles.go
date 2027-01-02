@@ -81,7 +81,13 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 	}, func(ctx context.Context, questionID string) (bool, error) {
 		q, err := a.Store.GetQuestion(ctx, questionID)
 		if errors.Is(err, core.ErrNotFound) {
-			return false, nil
+			// The pictures of a request to the owner of a project are kept like
+			// those of a question.
+			ap, err := a.Approval.Get(ctx, questionID)
+			if errors.Is(err, core.ErrNotFound) {
+				return false, nil
+			}
+			return err != nil || ap.Open() || time.Since(ap.DecidedAt) < 7*24*time.Hour, err
 		}
 		if err != nil {
 			return true, err

@@ -166,8 +166,10 @@ WHEN
 What runs in a cluster has real data and real users, unless its name or the
 user says it is there for trying things out. Deploy when the task says so,
 with a commit you have already seen working, not to experiment. The data of
-persistent services is backed up first; that cannot be skipped. You need no
-approval, and everything you do there is recorded for the user.
+persistent services is backed up first; that cannot be skipped. Work that
+somebody else than the project's owner had a part in needs the owner's approval
+first (exit 3; see galactus ship --help); otherwise you need none. Everything
+you do there is recorded for the user.
 
 IF IT GOES WRONG
 A build that fails changes nothing (exit 10). If a service does not become

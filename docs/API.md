@@ -342,7 +342,8 @@ the user's other devices as the SSE topic `seen`, in the same shape, and to nobo
 
 Further SSE topics: `project`, `deployment`, `clusters` (payload:
 `[ClusterView]`, every cluster, administrators and maintainers only), `machines` (payload: every
-`MachineInstall`, administrators and maintainers only), `guard` (payload:
+`MachineInstall`, administrators and maintainers only), `approval` (payload: `Approval`, new or changed, for
+everybody who sees the project), `guard` (payload:
 `GuardReport`, new or changed, for administrators; of the category `purpose` for who decides and who wrote it), `disk` (payload: `DiskStatus`, when the
 level changes and every 30 s while space is short), `trouble` (payload: `[Trouble]`, all that
 is wrong in the background, when that changes and every minute while there is any;
@@ -357,7 +358,7 @@ unknown topic in `?topics=` is 400.
 
 `{"title", "body", "url", "tag", "kind", "project_id", "session_id",
 "question_id", "deployment_id"}`. `url` is always a UI path. `kind`
-is `question`, `session`, `account`, `guard` or `deployment` (sent when a
+is `question`, `approval`, `session`, `account`, `guard` or `deployment` (sent when a
 deployment failed or was rolled back; its `url` is `/deployments/{id}`).
 
 ## Session additions
@@ -583,7 +584,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `idea.removed` (the ID), `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `clusters`, `machines`, `disk`, `trouble`, `guard`, `seen`. A stream without `?topics=` delivers exactly these.
+  `clusters`, `machines`, `disk`, `trouble`, `guard`, `approval`, `seen`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -1406,7 +1407,27 @@ agent something answer 403 for everyone but administrators.
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
 | DELETE | `/invites/{id}` | -> `{}` |
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
-| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` of a project only for its owner, with re-authentication and never `""`; of accounts and nodes only for administrators |
+
+### The owner's approval (D208)
+
+| Method | Path | |
+|---|---|---|
+| GET | `/approvals` | -> `[Approval]` of the projects the caller sees, newest first: the open ones and the last 50 decided ones |
+| POST | `/approvals/{id}/approve`, `/approvals/{id}/refuse` | only the owner of the project -> `Approval`. 403 for everybody else, 409 when it was decided otherwise or the work has changed since |
+| GET | `/approvals/{id}/images/{name}` | a picture of the request |
+| GET | `/projects/{id}/trusted` | -> `{"owner", "trusted": [user ID], "others": bool}`. `others`: somebody else than the owner can work in it, so the lock is on |
+| PUT | `/projects/{id}/trusted` | `{"trusted": [user ID]}` -> the same. Only the owner, with re-authentication |
+
+`Approval` is `{"id", "at", "project_id", "session_id", "checkout_id", "title", "action", "target"?, "target_id"?, "commit", "base"?,
+"asked", "commits", "files", "more_commits"?, "more_files"?, "images"?, "no_images"?, "for", "decision"?, "decided_at"?, "decided_by"?, "used"?}`.
+`action` is `delivery`, `deploy` or `rollback` (`target` is then the cluster); `asked` is `[{"user_id", "name", "how", "text"?, "at"}]` with
+`how` `start`, `message`, `answer`, `terminal`, `file` or `ship`, and an empty `user_id` for somebody nobody can name; `decision` is
+`approved`, `refused` or `replaced` (the work changed or needs none any more).
+
+A delivery or deployment that waits answers **409** and one that was refused **403**; the `galactus` command exits with 3 and 126. Actions of
+a person who is not the owner and not trusted that would change what the project delivers (going back, another repository, deleting the
+project) answer **403**.
 
 ### The guard
 

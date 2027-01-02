@@ -788,7 +788,13 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
+	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto, AskedKnown: true}
+	// An agent, or Galactus for it, wrote what a delegate or a successor starts
+	// with. What people said to the session it comes from counts for it.
+	inner := from != nil && len(core.Askers(ctx)) == 0
+	if from == nil {
+		meta.addAsked(core.AskedStart, askers(ctx)...)
+	}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -810,6 +816,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		meta.AnswersRead = slices.Clone(from.meta.AnswersRead)
 		// It carries on what somebody asked for, whoever moved it.
 		meta.Prompter, meta.Others = from.meta.Prompter, slices.Clone(from.meta.Others)
+		meta.Asked, meta.AskedKnown = slices.Clone(from.meta.Asked), from.meta.AskedKnown
 		from.mu.Unlock()
 	}
 	dir, branch, err := m.deps.Projects.Checkout(ctx, project.ID, s.Checkout())
@@ -850,7 +857,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours}
+	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours, Inner: inner}
+	if !inner {
+		first.From = askers(ctx)
+	}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)
@@ -914,7 +924,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), From: askers(ctx)}
 	return m.send(ctx, sessionID, func(r *run) error {
 		_, err := r.enqueue(msg, false)
 		return err
@@ -1216,6 +1226,10 @@ type sessionMeta struct {
 	// Others are further users whose words it is working on: who wrote the
 	// idea somebody else started, or answered a question meanwhile.
 	Others []string `json:"others,omitempty"`
+	// Asked is who had a part in what the session works on, from its first
+	// moment on, and AskedKnown that it is complete (askedby.go).
+	Asked      []core.Asked `json:"asked_by,omitempty"`
+	AskedKnown bool         `json:"asked_known,omitempty"`
 	// Owner is the user the session worked for when Prompter was recorded.
 	Owner string `json:"owner,omitempty"`
 	// GitDir is the repository directory a linked worktree points to, or

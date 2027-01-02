@@ -69,6 +69,12 @@ func (s *Server) routes() {
 	h("GET /guard/reports", ruleOpen, s.listGuardReports)
 	once("POST /guard/reports/{id}/close", ruleOpen, s.closeGuardReport)
 	once("POST /guard/reports/{id}/deliver", ruleOpen, s.deliverGuardReport)
+	h("GET /approvals", ruleOpen, s.listApprovals)
+	once("POST /approvals/{id}/approve", ruleOpen, s.approve)
+	once("POST /approvals/{id}/refuse", ruleOpen, s.refuseApproval)
+	h("GET /approvals/{id}/images/{name}", ruleOpen, s.approvalImage)
+	h("GET /projects/{id}/trusted", ruleOn(access.Project, access.Read), s.getTrusted)
+	h("PUT /projects/{id}/trusted", ruleOn(access.Project, access.Read), s.putTrusted)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -455,6 +461,11 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.requireFresh(w, r) {
+		return
+	}
+	// Deleted and made again from its repository it would have another owner.
+	if err := s.ownerOnly(r, p.ID, "delete it"); err != nil {
+		s.writeErr(w, r, err)
 		return
 	}
 	s.noteDeleting(r)

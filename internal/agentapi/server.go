@@ -695,6 +695,12 @@ func coreErr(err error) (int, wire.Error) {
 	// First: whatever else such an error wraps, the agent must not retry.
 	case errors.Is(err, core.ErrHostKeyChanged):
 		return http.StatusBadGateway, wire.Error{Code: wire.CodeHostKeyChanged, Message: err.Error() + ". " + hostKeyAdvice}
+	case errors.Is(err, core.ErrApproval) && !errors.Is(err, core.ErrInvalid) && !errors.Is(err, core.ErrForbidden):
+		if errors.Is(err, core.ErrApprovalRefused) {
+			return http.StatusForbidden, wire.Error{Code: wire.CodeForbidden, Message: err.Error()}
+		}
+		// It waits, as for a check that still runs.
+		return http.StatusConflict, wire.Error{Code: wire.CodeRunning, Message: err.Error()}
 	case errors.Is(err, core.ErrNotFound):
 		return http.StatusNotFound, wire.Error{Code: wire.CodeNotFound, Message: err.Error()}
 	case errors.Is(err, core.ErrConflict):

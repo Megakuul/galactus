@@ -659,6 +659,17 @@ unless the change is small, a passed "galactus check"; the refusal says what is
 missing (exit 2). --despite "why" delivers although the check objects twice or
 cannot take place; the user is then asked whether that is right.
 
+Work that somebody else than the project's owner asked for or decided (started
+the session, wrote to it, answered a question, wrote the idea, used its
+terminal) waits for the owner's approval, unless the owner trusts them. ship
+then shows them the commits and returns with exit code 3: do what does not
+depend on it and end your turn; a message tells you what they decided. After
+"approved" run ship again. The approval is for exactly that commit, or a clean
+merge of it with the default branch; any other change is asked about anew, and
+what was refused is never delivered (exit 126). Nothing gets around this, also
+not --despite. When files of the look changed the owner needs to see it: give
+--image PICTURE for each view that changed, or --no-image "why".
+
 Checks the user wrote for all projects or this one ("checks" in galactus.json)
 then run on a machine, one after the other, on the working tree: commit or
 remove everything first. One that fails stops the delivery (exit 2, with the
@@ -685,7 +696,7 @@ error naming the commit and the line: amend the commit or the text and ship
 again.
 `
 
-const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F] [--despite WHY] [--wait 9m]\n" + shipText
+const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F] [--despite WHY] [--wait 9m]\n                     [--image PICTURE]... [--no-image WHY]\n" + shipText
 
 const prUsage = "usage: galactus pr [--title T] [--body B | --body-file F]\n\n" +
 	"The older name of \"galactus ship\"; both do the same.\n" + shipText
@@ -722,6 +733,9 @@ func (a *app) ship(name, usage string, args []string) int {
 	bodyFile := fs.String("body-file", "", "read the description from `FILE`, - for stdin")
 	despite := fs.String("despite", "", "`WHY` it is delivered although the check objects or cannot take place; the user is asked")
 	wait := fs.Duration("wait", 9*time.Minute, "return after `DURATION` at the latest when the project's checks still run; they go on")
+	var images []string
+	fs.Var(repeatFlag{&images}, "image", "`PICTURE` of the result for the owner of the project, who may have to approve it; repeatable")
+	noImage := fs.String("no-image", "", "`WHY` there is no picture although files of the look changed")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, code, done := fs.parse(args, true)
 	if done {
@@ -729,6 +743,9 @@ func (a *app) ship(name, usage string, args []string) int {
 	}
 	if len(pos) > 0 {
 		return fs.usageErr("unexpected argument %q (quote the title)", pos[0])
+	}
+	if len(images) > wire.MaxQuestionImages {
+		return fs.usageErr("at most %d pictures fit one request", wire.MaxQuestionImages)
 	}
 	if *body != "" && *bodyFile != "" {
 		return fs.usageErr("use --body or --body-file, not both")
@@ -751,7 +768,14 @@ func (a *app) ship(name, usage string, args []string) int {
 		return code
 	}
 	req := wire.PRRequest{Title: *title, Body: *body, Despite: *despite, WaitMS: wait.Milliseconds()}
-	req.Unprepared = a.unprepared()
+	req.Unprepared, req.NoImage = a.unprepared(), *noImage
+	for _, p := range images {
+		id, err := a.uploadPicture(c, p)
+		if err != nil {
+			return a.fail(err)
+		}
+		req.Images = append(req.Images, id)
+	}
 	var res wire.ShipResult
 	if err := c.do(context.Background(), "POST", wire.PathShip, nil, req, &res); err != nil {
 		return a.fail(err)

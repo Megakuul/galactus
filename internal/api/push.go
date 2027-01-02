@@ -411,7 +411,7 @@ func (p *pusher) dropOthers(ctx context.Context, userID, keep string) error {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard, core.TopicClusters, core.TopicNode, core.TopicTrouble)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard, core.TopicApproval, core.TopicClusters, core.TopicNode, core.TopicTrouble)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -566,6 +566,12 @@ func (p *pusher) notification(m core.Message) *pushPayload {
 		return p.forLogin(v)
 	case core.Node:
 		return p.forNode(v)
+	case core.Approval:
+		n := p.forApproval(v)
+		if n != nil {
+			n.urgency = webpush.UrgencyHigh
+		}
+		return n
 	case core.GuardReport:
 		n := p.forGuard(v)
 		if n != nil {
@@ -943,6 +949,10 @@ func (p *pusher) settled(m core.Message) []string {
 		return p.diskSettled(v)
 	case []core.Trouble:
 		return p.troubleSettled(v)
+	case core.Approval:
+		if !v.Open() {
+			return []string{"approval-" + v.ID}
+		}
 	case core.GuardReport:
 		if v.ID != "" && !v.Closed.IsZero() {
 			return []string{"guard-" + v.ID}

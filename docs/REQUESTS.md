@@ -1120,3 +1120,15 @@ as an idea right away." "Plain questions still create no idea." "Files, transcri
 **Audit:** [b] No plan mode for Ask, no connectors of the account, and a request is written down in the same answer (D207).
 Tried with the real Claude Code and a real model (`docs/VERIFIED.md`). [ ] Not seen: the console of this installation, Codex and
 Antigravity with the new wording.
+
+### Written down as an idea, started 2027-01-02 (the owner's approval)
+"A hard lock in front of the default branch: in a project, work that anybody other than its owner asked for or decided is not
+delivered or deployed until the owner has approved it. This is a fixed rule in Galactus's code, not the judgement of a model."
+"I have no trust anymore in this guard". "Approval covers exactly the commits shown; later changes need a new one. Refused work is
+never delivered." "Becoming the owner of a project that has one needs that owner's agreement, also for administrators."
+"The owner can trust single people [...] Nobody is trusted at first." "What the owner asks for themselves is delivered as today".
+
+**Audit:** [b] The lock, for every way of delivering and deploying (D208, R11.14). [b] One request on Home, by push and on Discord, with words, commits,
+files and pictures. [b] Only the owner approves, trusts and hands the project on; a locked-out owner is helped on the server. [b] The proof
+with three cases runs as a test. [b] The branch of a waiting session is not pushed to GitHub either. [ ] Not seen: two real people, a real
+phone, real Discord, a real cluster. Out of reach: a push to GitHub with a login of one's own there.

@@ -107,6 +107,10 @@ type Service struct {
 	nodes    core.Nodes
 	bus      core.Bus
 
+	// Gate, when set, is asked before anything but an update of the default
+	// branch is deployed (internal/approval). Set before use.
+	Gate core.Gate
+
 	dir string // <DataDir>/deploy
 	rem remote
 	tm  timings
