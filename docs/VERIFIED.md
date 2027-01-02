@@ -2205,6 +2205,23 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   was that of the test, with a stand-in for GitHub and made-up usage of the account.
 - **Not tried:** a real project, a round that uses a program with a window, an undo by a real model, Codex.
 
+### Its presets (D208), 2027-01-02
+
+- `internal/onward` `TestBuildsWhatWasWished`, `TestPolishesAndStops`, `TestPresetFromTheNextRound`; `internal/session`
+  `TestPresetOfASession`: the limits, the list, the skills a session gets. `internal/e2e` `TestGoesOnByItself`: "Build it" on the whole
+  stack with a fake agent. `internal/web/test/onward.test.mjs`; the tab in headless Chromium, 390 and 1280 wide.
+- `TestPresetsWithTheModel`, the real Claude Code on the test's own control plane, on the small rented server:
+  - **Polish it**, a pantry list whose README says "I like it as it is" (`testdata/onward/larder`). The first round used it at three
+    widths and wrote five ideas, each with how it is now. Four were delivered before a restart of Galactus cut the trial off:
+    the page fits a phone (it was 516 px wide at 390, − cut in half; one changed line), Enter adds, refusals in words instead of
+    "E2: name" with the text kept, no fixed wait of 0.35 s per tap. Each its own commit; no colour, layout or feature changed.
+    On the noisy server its speed comparison said nothing at first, and it said so instead of claiming a gain.
+  - **Build it**, "something so my flatmates and I can split costs": the first round asked nothing and wrote a direction, 12 entries of
+    what a finished version has to do (10 marked as assumed) and four ideas in a sensible order with worked sums. Stopped
+    while the first was built, because it compiled on the server.
+- **Codex** with the skill of the polishing round on a copy of the same app: a direction, two small ideas with measurements, what it
+  left alone and why. Only the round, not the building. **Not tried:** Antigravity.
+
 ## Each question to whom it concerns (D202), 2027-01-01
 
 - `internal/access` `TestConcerns`, `internal/inbox` `TestPassQuestion`: the order of people, who is passed over, passing on,
