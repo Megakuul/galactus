@@ -136,7 +136,10 @@ type record struct {
 	Wish   string         `json:"wish,omitempty"`
 	// WishAt is when the user wrote it, Needs what it takes, NeedID the last ID
 	// that was given out.
-	WishAt time.Time      `json:"wish_at,omitzero"`
+	WishAt time.Time `json:"wish_at,omitzero"`
+	// Wished is who wrote the wish or changed the list. What is built for it
+	// rests on their words, as on Words (D213).
+	Wished []core.Asked   `json:"wished,omitempty"`
 	Needs  []core.OwnNeed `json:"needs,omitempty"`
 	NeedID int            `json:"need_id,omitempty"`
 	// Row counts the rounds since the user last had a say.
@@ -883,6 +886,29 @@ func (s *Service) roundOf(ctx context.Context, sessionID string) (situation, rec
 	return fail(no)
 }
 
+// asked is whose words an idea of a round with this preset rests on.
+func (r *record) asked(p core.OwnPreset) []core.Asked {
+	if p != core.OwnBuild {
+		return slices.Clone(r.Words)
+	}
+	return slices.Concat(r.Words, r.Wished)
+}
+
+// wished notes that somebody wrote the wish, or an entry of the list.
+func (r *record) wished(ctx context.Context, text string, at time.Time, wish bool) {
+	user := core.Actor(ctx)
+	if wish && !slices.ContainsFunc(r.Needs, func(n core.OwnNeed) bool { return n.ByUser }) {
+		r.Wished = nil // nothing of what others wrote is left
+	}
+	if user == "" || slices.ContainsFunc(r.Wished, func(a core.Asked) bool { return a.UserID == user }) {
+		return
+	}
+	if t := []rune(text); len(t) > maxShort {
+		text = string(t[:maxShort]) + "…"
+	}
+	r.Wished = append(r.Wished, core.Asked{UserID: user, How: core.AskedMessage, Text: text, At: at})
+}
+
 // hear adds to r.Words what people said to the round that hands something in.
 func (s *Service) hear(ctx context.Context, v situation, r *record, sessionID string) error {
 	x, ok := v.sessions[sessionID]
@@ -954,7 +980,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 	if err := s.hear(ctx, v, &r, sessionID); err != nil {
 		return none, err
 	}
-	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User, Earlier: slices.Clone(r.Words),
+	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User, Earlier: r.asked(preset),
 		Text: in.Text, Reason: in.Reason, Source: core.IdeaSourceOwn, Priority: in.Priority, After: in.After})
 	if err != nil {
 		return none, err
@@ -1165,7 +1191,7 @@ func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundR
 		}
 	}
 	if err := s.hear(ctx, v, &r, sessionID); err != nil {
-		return err
+		return nil, err
 	}
 	if in.Direction != "" {
 		if r.Direction.ByUser {

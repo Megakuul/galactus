@@ -23,6 +23,9 @@ func TestPresetOfASession(t *testing.T) {
 	h.ownIdea = func(_ context.Context, _, idea string) (core.OwnPreset, string) {
 		return core.OwnPreset(idea), "THE WISH\n"
 	}
+	for _, p := range []core.OwnPreset{core.OwnBuild, core.OwnPolish, core.OwnFree} {
+		h.inbox.ideas = append(h.inbox.ideas, core.Idea{ID: string(p), ProjectID: "p1", Text: "say:hi", UserID: "owner"})
+	}
 	h.open()
 	begin := func(kind core.AgentKind, own core.OwnWork, p core.OwnPreset) (core.Session, string) {
 		t.Helper()

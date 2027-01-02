@@ -493,7 +493,13 @@ func TestBuildsWhatWasWished(t *testing.T) {
 	h.ok(h.s.SetNeed(h.ctx, "p", "n3", core.NeedEdit{Dropped: &gone}))
 	h.is(b.ID, core.OwnRefused)
 	h.is(a.ID, core.OwnPlanned)
-	h.ok(h.s.SetNeed(h.ctx, "p", "n2", core.NeedEdit{Text: &words}))
+	h.ok(h.s.SetNeed(core.WithActor(h.ctx, "mate"), "p", "n2", core.NeedEdit{Text: &words}))
+	// What is built for it waits for the owner if one of them is not trusted.
+	rec, err := h.s.load(h.ctx, "p")
+	h.ok(err)
+	if who := rec.asked(core.OwnBuild); len(who) != 2 || who[0].UserID != "u" || who[1].UserID != "mate" || len(rec.asked(core.OwnPolish)) != 0 {
+		t.Errorf("who asked: %+v", who)
+	}
 	h.built(a.ID)
 	r = h.round()
 	for _, want := range []string{"n2: Amounts are in euros (the user's words) [not looked at yet]", "- n3: Export as PDF (by the user)"} {

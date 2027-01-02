@@ -112,6 +112,7 @@ func (s *Service) Set(ctx context.Context, projectID string, in core.OnwardSet) 
 				return fmt.Errorf("%w: up to %d characters", core.ErrInvalid, maxWish)
 			}
 			if wish != r.Wish {
+				r.wished(ctx, wish, s.now(), true)
 				r.Wish, r.WishAt, again = wish, s.now(), cmp.Or(r.Preset, core.OwnFree) == core.OwnBuild
 			}
 		}
@@ -171,6 +172,7 @@ func (s *Service) SetNeed(ctx context.Context, projectID, needID string, in core
 			if _, err := r.addNeed(core.OwnNeed{Text: *in.Text, ByUser: true}); err != nil {
 				return err
 			}
+			r.wished(ctx, *in.Text, s.now(), false)
 			r.again()
 			return nil
 		}
@@ -185,6 +187,7 @@ func (s *Service) SetNeed(ctx context.Context, projectID, needID string, in core
 				return fmt.Errorf("%w: 1 to %d characters", core.ErrInvalid, maxNeed)
 			}
 			if text != n.Text {
+				r.wished(ctx, text, s.now(), false)
 				n.Text, n.ByUser, n.Assumed, n.Has, n.Seen, n.Round = text, true, false, false, "", 0
 				r.again()
 			}
@@ -193,6 +196,7 @@ func (s *Service) SetNeed(ctx context.Context, projectID, needID string, in core
 			return nil
 		}
 		if !*in.Dropped {
+			r.wished(ctx, n.Text, s.now(), false)
 			n.Dropped, n.Has, n.Seen, n.Round, n.ByUser, n.Assumed = "", false, "", 0, true, false
 			r.again()
 			return nil
