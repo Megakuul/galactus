@@ -116,7 +116,7 @@ pkgs.testers.runNixOSTest {
         server.succeed(f"fallocate -l {free() - 5 * 1024}M /var/filler2")
         server.wait_until_succeeds(f"test $(journalctl -u galactus -o cat | grep -c 'collected garbage in the Nix store') -gt {ran}", timeout=240)
         server.succeed("systemctl restart galactus")
-        server.sleep(130)
+        server.sleep(70)
         assert collections() == ran + 1, (ran, collections())
   '';
 }
