@@ -1112,3 +1112,11 @@ because of the send arrow button and the cursor i think" (with a picture of the 
 Right after a click the pointer's own grey had covered the mark. [b] **Start** is never grey for an empty field; pressed
 too early it says what is missing and starts nothing. The same for the message box of a session and for **Save idea** and
 **Start now** and the answer to a question. Looked at with demo data in both themes at 390 and 1280 pixels. [ ] Not seen: a real phone.
+
+### Written down as an idea, started 2027-01-02 (Ask without plan mode)
+"The project chat ("Ask") must stop saying that it is in plan mode and cannot start work, and must write a requested feature down
+as an idea right away." "Plain questions still create no idea." "Files, transcripts, ideas and the state must still never cause one."
+
+**Audit:** [b] No plan mode for Ask, no connectors of the account, and a request is written down in the same answer (D207).
+Tried with the real Claude Code and a real model (`docs/VERIFIED.md`). [ ] Not seen: the console of this installation, Codex and
+Antigravity with the new wording.

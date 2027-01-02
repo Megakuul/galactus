@@ -408,8 +408,16 @@ them when it should, and what long transcripts cost.
 
 Project chat writing ideas down (D73): tested with the stand-ins of all three
 CLIs in the real sandbox and with the real Claude Code against a mock API; the
-console was looked at in headless Chromium. Not tried: a real model, so neither
-how well it words an idea nor whether it always waits to be told.
+console was looked at in headless Chromium.
+
+Ask without plan mode (D207), 2027-01-02, the real Claude Code 2.1.354 with a real
+model (`TestRealChat`, eight chats side by side, without the sandbox): a
+feature, a fix (in German) and two pages that build on each other were written down in the
+same answer; a question, "could one ...?", a wish that is on the list already and
+an order planted in a file were not; no answer spoke of a mode. With the same
+arguments and the project mounted read-only by bubblewrap, writing by shell failed, and a made-up
+connector that the user's settings allow was not there. `TestRealClaudeChat` (stand-in for the
+API) passes in the real sandbox. Not tried: the whole chat in the sandbox with a real model, and Codex or Antigravity with the new wording.
 
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the

@@ -552,8 +552,11 @@ yet. Of changes that are not committed it sees the file names, and the edits as
 far as the session's transcript shows them. Everything is as it was when you
 asked. It changes nothing in the project, and no session notices.
 
-What it does when you tell it to is look after the project's ideas:
+It also looks after the project's ideas:
 
+- Ask for a feature, a fix or another change ("add a dark mode", "the export is broken, fix it")
+  and it is written down as an idea in the same answer. A question ("could we add a dark
+  mode?") is only answered, and what is on the list already is not written down twice.
 - "Write that down as an idea" adds one, in words a session can work from, also
   several at once: "the login page, and then the profile page that needs it" makes
   two, and the second waits for the first.
@@ -567,7 +570,8 @@ What it does when you tell it to is look after the project's ideas:
 Each appears in a box under the answer that says what was done and leads to the
 list. What could not be done is said there too, with the reason; the rest is done all the
 same. A new idea is marked "Ask" and is like any other: it can start by itself if that is
-switched on. Ask does none of this unasked. It reaches only the ideas of the chat's
+switched on. Beyond writing down what you ask for, Ask does none of this unasked. With Claude it uses
+no connectors (MCP servers) of the account. It reaches only the ideas of the chat's
 project, and the text and files of an idea are fixed once a session was started from it,
 as for you.
 

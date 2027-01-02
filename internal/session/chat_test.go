@@ -58,7 +58,7 @@ func TestProjectChat(t *testing.T) {
 		t.Errorf("reading the copy: %v %+v", err, last(h.chat(ctx)))
 	}
 	args := h.chatArgs("installation")
-	if len(args) != 2 || !strings.Contains(args[0], `"--session-id"`) || !strings.Contains(args[1], `"--resume"`) || !strings.Contains(args[1], `"plan"`) {
+	if len(args) != 2 || !strings.Contains(args[0], `"--session-id"`) || !strings.Contains(args[1], `"--resume"`) || strings.Contains(args[1], `"plan"`) || !strings.Contains(args[1], `"--disallowedTools","mcp__*"`) {
 		t.Errorf("invocations %v", args)
 	}
 	if s, _ := h.m.List(ctx, ""); len(s) != 0 {

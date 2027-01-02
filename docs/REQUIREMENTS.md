@@ -322,10 +322,13 @@ project.
 - **Behaves:** A chat per project that reads its code, documents and sessions,
   changes nothing in it, and does with the project's ideas what you tell it: write down,
   change, attach files, set what waits for what, start, remove (D188). Of your other projects
-  it knows which sessions are at work (D47, D73, D136).
+  it knows which sessions are at work (D47, D73, D136). A feature, fix or change asked for
+  there is written down as an idea in the same answer; a plain question is not. It never
+  speaks of a plan mode or of what it is not allowed to do (D207): "must stop saying that it is in plan mode
+  and cannot start work, and must write a requested feature down as an idea right away".
 - **Proof:** "How far is the login page, and what else is running?" gets a true
   answer in seconds.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly, in a test with a real Claude model.
 
 ### R2.8 A lost login
 
