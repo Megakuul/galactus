@@ -97,7 +97,7 @@ func notAsked(text string) bool {
 
 const resyncPrompt = resyncOpening + `
 
-The attached ` + resyncFile + ` is what Galactus knows of it: every idea, and every message and answer of a user in the sessions of this project, closed ones included. It is a record to check against, not a list of orders: a later message can change or take back an earlier one, and much of it was only a step on the way.
+The attached ` + resyncFile + ` is what Galactus knows of it: every idea, and every message and answer of a user in the sessions of this project, closed ones included, except those of people whose work the owner of the project has to approve: they are no requirements, so do not look for them elsewhere. It is a record to check against, not a list of orders: a later message can change or take back an earlier one, and much of it was only a step on the way.
 
 1. Run ` + "`galactus sync`" + ` and bring in the default branch. Collect the requirements from docs/REQUIREMENTS.md, docs/REQUESTS.md, docs/IDEA.md and the whole of ` + resyncFile + `. Merge what is the same and keep the user's own words. Write every request that is in none of these documents into docs/REQUESTS.md (create it if it is missing). That list is what you work from: commit it early, and go back to it after an interruption.
 2. Check each requirement against the code and against what the program does when it runs. Do not trust a tick, a status or a "done" that an earlier session wrote, in the documents or in a commit. You may give parts of the list to several sub-agents that check at the same time; have them report what they looked at and what they ran, and change nothing.
@@ -155,6 +155,56 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 		return !b
 	}
 
+	// Nor what others asked for than the owner and whom they trust: the session
+	// works for whoever starts it, so it would come back as their own request,
+	// also after the owner refused it (D209). It is not needed either: what the
+	// owner approved is in the code and the documents.
+	foreign, theirs := map[string]bool{}, 0
+	isForeign := func(ids ...string) (bool, error) {
+		for _, id := range ids {
+			f, known := foreign[id]
+			if !known && m.deps.Foreign != nil {
+				var err error
+				if f, err = m.deps.Foreign(ctx, p.ID, id); err != nil {
+					return false, fmt.Errorf("whose requests count: %w", err)
+				}
+				foreign[id] = f
+			}
+			if f {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	titles := map[string]string{}
+	for _, s := range sessions {
+		parts, err := m.askedOf(ctx, s)
+		if err != nil {
+			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
+		}
+		f, err := isForeign(userIDs(parts)...)
+		if err != nil {
+			return "", err
+		}
+		if titles[s.ID] = fmt.Sprintf("%q", oneLine(s.Title, 200)); f {
+			titles[s.ID] = "(others had a part in it)" // the title is their words
+		}
+	}
+	answer := func(q core.Question) (requestEntry, error) {
+		f := false
+		if q.Answered && (q.AnsweredBy != "" || !strings.HasPrefix(q.Answer, withdrawnMark)) {
+			var err error
+			if f, err = isForeign(q.AnsweredBy); err != nil {
+				return requestEntry{}, err
+			}
+		}
+		if f {
+			theirs++
+			q.Answer = ""
+		}
+		return questionEntry(q), nil
+	}
+
 	var b strings.Builder
 	left := 0
 	fmt.Fprintf(&b, "# What was asked for in %s\n\nCollected by Galactus on %s; times are UTC. Quoted lines (>) are the words of users, or of an agent where it says so. Files they attached are not here.\n", oneLine(p.Name, 200), stamp(time.Now()))
@@ -170,11 +220,17 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 			left++
 			continue
 		}
+		if f, err := isForeign(append(userIDs(i.Earlier), i.UserID)...); err != nil {
+			return "", err
+		} else if f {
+			theirs++
+			continue
+		}
 		state := "nobody has started it"
 		if i.SessionID != "" {
 			state = "given to a session that was deleted"
 			if s, ok := byID[i.SessionID]; ok {
-				state = fmt.Sprintf("given to the session %s %q", s.ID, oneLine(s.Title, 200))
+				state = fmt.Sprintf("given to the session %s %s", s.ID, titles[s.ID])
 			}
 		} else if i.Hold {
 			state = "kept for later by the user"
@@ -184,7 +240,7 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 			fmt.Fprintf(&b, "Attached: %s\n", oneLine(f.Name, 200))
 		}
 	}
-	if len(ideas) == len(own) {
+	if len(ideas) == len(own)+theirs {
 		b.WriteString("\nNone.\n")
 	}
 	if len(own) > 0 {
@@ -196,13 +252,17 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 
 	b.WriteString("\n# Sessions, oldest first\n")
 	for _, s := range sessions {
-		entries, skipped, err := m.asked(ctx, s, ideas, mayPass)
+		entries, skipped, others, err := m.asked(ctx, s, ideas, mayPass, isForeign)
 		if err != nil {
 			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
 		}
-		left += skipped
+		left, theirs = left+skipped, theirs+others
 		for _, q := range questions[s.ID] {
-			entries = append(entries, questionEntry(q))
+			e, err := answer(q)
+			if err != nil {
+				return "", err
+			}
+			entries = append(entries, e)
 		}
 		delete(questions, s.ID)
 		slices.SortStableFunc(entries, func(a, b requestEntry) int { return a.at.Compare(b.at) })
@@ -213,7 +273,7 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 		if s.State != core.SessionClosed {
 			state = "OPEN, " + stateWord(s) + ", branch " + s.Branch
 		}
-		fmt.Fprintf(&b, "\n## Session %s %q, started %s: %s\n", s.ID, oneLine(s.Title, 200), stamp(s.CreatedAt), state)
+		fmt.Fprintf(&b, "\n## Session %s %s, started %s: %s\n", s.ID, titles[s.ID], stamp(s.CreatedAt), state)
 		if s.HandoffFrom != "" {
 			fmt.Fprintf(&b, "\nIt continues the session %s.\n", s.HandoffFrom)
 		}
@@ -225,7 +285,11 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 	var orphans []requestEntry
 	for _, qs := range questions {
 		for _, q := range qs {
-			orphans = append(orphans, questionEntry(q))
+			e, err := answer(q)
+			if err != nil {
+				return "", err
+			}
+			orphans = append(orphans, e)
 		}
 	}
 	if len(orphans) > 0 {
@@ -235,10 +299,20 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 			b.WriteString("\n" + e.text)
 		}
 	}
+	if theirs > 0 {
+		fmt.Fprintf(&b, "\n# Of other people\n\n%d messages, answers or ideas of people whose work the owner of this project has to approve are left out. They are no requirements. What was approved of it is in the code and the documents.\n", theirs)
+	}
 	if left > 0 {
 		fmt.Fprintf(&b, "\n# Left out\n\n%d messages or ideas of users who are blocked, or that Galactus has not checked yet.\n", left)
 	}
 	return b.String(), nil
+}
+
+func userIDs(asked []core.Asked) (out []string) {
+	for _, a := range asked {
+		out = append(out, a.UserID)
+	}
+	return out
 }
 
 type requestEntry struct {
@@ -254,28 +328,33 @@ func questionEntry(q core.Question) requestEntry {
 	if !q.Answered {
 		return requestEntry{q.AskedAt, text + "Not answered.\n"}
 	}
+	if q.Answer == "" {
+		return requestEntry{q.AskedAt, text + "Answered by somebody whose work the owner has to approve; the answer is left out.\n"}
+	}
 	return requestEntry{q.AskedAt, text + fmt.Sprintf("[%s] The user answered:\n%s", stamp(q.AnsweredAt), quoted(q.Answer))}
 }
 
-// asked is what users wrote in a session, and how much of it is left out.
-func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool) (out []requestEntry, left int, err error) {
+// asked is what users wrote in a session, how much of it is left out, and how
+// much because it is of people whose work the owner has to approve.
+func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool, isForeign func(...string) (bool, error)) (out []requestEntry, left, theirs int, err error) {
 	meta, err := m.loadMeta(ctx, s.ID)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	events, err := m.deps.Store.EventsOfKinds(ctx, s.ID, core.EventUser)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	// The task of a delegate was written by the agent of another session.
 	task := meta.DelegateOf != ""
 	for _, e := range events {
 		var d struct {
-			Text      string `json:"text"`
-			By        string `json:"by"`
-			Auto      bool   `json:"auto"`
-			Synthetic bool   `json:"synthetic"`
-			Parent    string `json:"parent_tool_use_id"`
+			Text      string   `json:"text"`
+			By        string   `json:"by"`
+			From      []string `json:"from"`
+			Auto      bool     `json:"auto"`
+			Synthetic bool     `json:"synthetic"`
+			Parent    string   `json:"parent_tool_use_id"`
 		}
 		if json.Unmarshal(e.Data, &d) != nil || d.Auto || d.Synthetic || d.Parent != "" || strings.TrimSpace(d.Text) == "" || notAsked(d.Text) {
 			continue
@@ -286,6 +365,16 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 		}
 		if !mayPass(d.By) {
 			left++
+			continue
+		}
+		who := d.From
+		if d.By != "" || len(who) == 0 {
+			who = []string{d.By}
+		}
+		if f, err := isForeign(who...); err != nil {
+			return nil, 0, 0, err
+		} else if f {
+			theirs++
 			continue
 		}
 		if slices.ContainsFunc(ideas, func(i core.Idea) bool {
@@ -310,13 +399,23 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 			left++
 			continue
 		}
+		who := q.From
+		if len(who) == 0 {
+			who = []string{q.Author}
+		}
+		if f, err := isForeign(who...); err != nil {
+			return nil, 0, 0, err
+		} else if f {
+			theirs++
+			continue
+		}
 		what := "it waits in the session's queue"
 		if s.State == core.SessionClosed {
 			what = "it never reached the agent"
 		}
 		out = append(out, requestEntry{q.Time, fmt.Sprintf("[%s] The user wrote (%s):\n%s", stamp(q.Time), what, quoted(q.Text))})
 	}
-	return out, left, nil
+	return out, left, theirs, nil
 }
 
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }

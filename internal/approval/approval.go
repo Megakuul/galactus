@@ -98,6 +98,13 @@ func (s *Service) foreign(ctx context.Context, projectID string, asked []core.As
 	return out, owner, nil
 }
 
+// Foreign reports whether what a user asks for in a project needs the owner's
+// approval.
+func (s *Service) Foreign(ctx context.Context, projectID, userID string) (bool, error) {
+	out, _, err := s.foreign(ctx, projectID, []core.Asked{{UserID: userID}})
+	return len(out) > 0, err
+}
+
 // parts collects who had a part in the work: in its own sessions, in those its
 // commits come from, and whoever presses the button now.
 func (s *Service) parts(ctx context.Context, l core.Leaving) ([]core.Asked, error) {

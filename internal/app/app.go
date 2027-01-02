@@ -360,6 +360,7 @@ func (a *App) build() error {
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
 		Approvals:   a.Approval.Waiting,
+		Foreign:     a.Approval.Foreign,
 		DiskFull:    a.Disk.Refuse,
 		IdeaFiles:   a.Attachments,
 	}); err != nil {

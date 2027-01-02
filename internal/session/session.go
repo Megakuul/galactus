@@ -104,6 +104,9 @@ type Deps struct {
 	// Approvals, when set, returns the working trees (Session.Checkout) whose
 	// work waits for the owner of its project (internal/approval).
 	Approvals func(ctx context.Context) (map[string]bool, error)
+	// Foreign, when set, reports whether what a user asks for in a project
+	// needs its owner's approval; "" is somebody nobody can name.
+	Foreign func(ctx context.Context, projectID, userID string) (bool, error)
 }
 
 // AgentPolicy is what a project decides about its sessions' CLIs.

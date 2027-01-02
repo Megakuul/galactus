@@ -2266,5 +2266,6 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   edited, and no follow-up or closing while the owner decides (`internal/approval`, `internal/project` `TestWithOtherSessions`, `internal/inbox`,
   `internal/session` `TestDeleteSession`, `TestEditedIdeaAndWaitingWork`). `internal/api` `TestOwnership`: who changes the rules for all
   projects, and a project's name and audience. Not tested: what people tell a round of "Go on your own"; that code was only read.
+- `internal/session` `TestResyncLeavesOthersOut`: messages, titles, answers and ideas of others are not in what a resync or a round starts from.
 - In Chromium against the demo server at 390 and 1280 pixels: the request on Home with words and pictures, and whom the owner trusts under Settings.
 - **Not tried:** two real people, a real phone, real Discord, a real cluster, `galactus-owner` on a real server.

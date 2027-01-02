@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"os"
 	"regexp"
 	"strings"
@@ -104,6 +105,46 @@ func TestResyncOnce(t *testing.T) {
 	if again, started, err = h.m.Resync(ctx, "p1"); err != nil || !started {
 		t.Fatalf("after closing it: %s, started %v, %v", again.ID, started, err)
 	}
+}
+
+// What others asked for than the owner does not come back as the owner's own
+// request, refused or never decided, in a resync or a round (D209).
+func TestResyncLeavesOthersOut(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.m.deps.Foreign = func(_ context.Context, _, user string) (bool, error) { return user == "mate" || user == "", nil }
+	as := func(user string) context.Context { return core.WithAuthor(core.WithActor(ctx, user), user) }
+	begin := func(user, text string) core.Session {
+		s, err := h.m.Start(as(user), core.StartSession{ProjectID: "p1", Prompt: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.waitEvent(s.ID, 0, core.EventAssistant, "")
+		return h.waitState(s.ID, core.SessionIdle)
+	}
+	begin("mate", "say:frogs_everywhere")
+	mine := begin("owner", "say:a_search_box")
+	h.inbox.put(core.Question{ID: "q1", ProjectID: "p1", SessionID: mine.ID, Text: "Which name?", Answered: true, Answer: "Frogs", AnsweredBy: "mate"})
+	h.inbox.mu.Lock()
+	h.inbox.ideas = []core.Idea{
+		{ID: "i1", ProjectID: "p1", Text: "rename it to Frogs", UserID: "mate"},
+		{ID: "i2", ProjectID: "p1", Text: "Frogs, but corrected", UserID: "owner", Earlier: []core.Asked{{UserID: "mate"}}},
+		{ID: "i3", ProjectID: "p1", Text: "a light mode", UserID: "owner"},
+	}
+	h.inbox.mu.Unlock()
+	s, _, err := h.m.Resync(as("owner"), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := h.requestsOf(s)
+	if strings.Contains(strings.ToLower(got), "frogs") {
+		t.Errorf("somebody else's request is in it:\n%s", got)
+	}
+	for _, want := range []string{"a_search_box", "a light mode", "Which name?", "# Of other people"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing:\n%s", want, got)
+		}
+	}
+	h.waitState(s.ID, core.SessionIdle)
 }
 
 // Nobody is judged by what Galactus wrote or collected, and what the guard

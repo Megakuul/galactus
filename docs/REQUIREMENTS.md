@@ -1317,7 +1317,8 @@ Code in `internal/access`.
   own words, the commits, the files, pictures where the look changes, **Approve** and **Refuse**. Approval covers exactly
   these commits; refused ones never go. Only the owner decides, hands the project on, and says, with their passkey, whose work
   goes through without asking: nobody's at first. What the owner asks for, and "Go on your own" that they switched on, goes as
-  before. When it cannot be told who asked, it waits. Work that was open when this arrived is covered (D209).
+  before. What others asked for is no requirement for a resync or for "Go on your own", so it does not come back that way. When it
+  cannot be told who asked, it waits. Work that was open when this arrived is covered (D209).
 - **Proof:** Another administrator starts a session, answers a question of one of yours and writes an idea that starts by
   itself. Nothing of the three reaches the default branch until you approve, whatever the texts say, and they can neither
   approve it nor make themselves the owner. Your own work ships as before (`TestOwnerApprovesTheWorkOfOthers`).
