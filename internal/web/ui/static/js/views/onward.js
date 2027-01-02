@@ -61,10 +61,11 @@ export function onwardPanel(panel, project, s) {
     const text = h('textarea', { class: 'textarea', rows: 5, maxlength: 2000, autofocus: true, placeholder: 'Something so my flatmates and I can split costs' });
     text.value = o.wish;
     return sheet({ title: 'What do you want?' }, (close) => {
-      const ok = button(label, { kind: 'primary', onclick: () => close(text.value.trim()) });
-      const check = () => { ok.disabled = !text.value.trim(); };
-      text.addEventListener('input', check);
-      check();
+      const ok = button(label, { kind: 'primary', onclick: () => {
+        if (text.value.trim()) { close(text.value.trim()); return; }
+        text.focus();
+        toast('Write in a few words what you want.');
+      } });
       return { body: field('In a few words', text, 'It works out the rest and lists it here, so you can correct what it got wrong.'), foot: ok };
     });
   }
