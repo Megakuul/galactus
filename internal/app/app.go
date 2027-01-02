@@ -354,6 +354,9 @@ func (a *App) build() error {
 		Deploying:   a.deploying,
 		DiskFull:    a.Disk.Refuse,
 		IdeaFiles:   a.Attachments,
+		OwnIdea: func(ctx context.Context, projectID, ideaID string) (core.OwnPreset, string) {
+			return a.Onward.ForIdea(ctx, projectID, ideaID)
+		},
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}

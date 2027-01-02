@@ -527,6 +527,8 @@ type RoundRequest struct {
 
 type RoundAnswer struct {
 	IdeaID string `json:"idea_id,omitempty"`
+	// Needs are those the call added.
+	Needs []core.OwnNeed `json:"needs,omitempty"`
 }
 
 // BriefRequest files how the session understood the user. Same: the user's

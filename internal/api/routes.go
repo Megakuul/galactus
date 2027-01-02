@@ -132,6 +132,8 @@ func (s *Server) routes() {
 	h("GET /projects/{id}/onward", ruleOn(access.Project, access.Read), s.getOnward)
 	h("PUT /projects/{id}/onward", ruleOn(access.Project, access.Manage), s.putOnward)
 	h("PUT /projects/{id}/onward/direction", ruleOn(access.Project, access.Use), s.putOnwardDirection)
+	h("POST /projects/{id}/onward/needs", ruleOn(access.Project, access.Use), s.putOnwardNeed)
+	h("PUT /projects/{id}/onward/needs/{need}", ruleOn(access.Project, access.Use), s.putOnwardNeed)
 	h("POST /projects/{id}/onward/look", ruleOn(access.Project, access.Use), s.lookAgainOnward)
 	h("POST /projects/{id}/onward/ideas/{idea}/refuse", ruleOn(access.Project, access.Use), s.refuseOwnIdea)
 	h("POST /projects/{id}/onward/ideas/{idea}/undo", ruleOn(access.Project, access.Use), s.undoOwnIdea)

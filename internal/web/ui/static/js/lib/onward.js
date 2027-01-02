@@ -12,7 +12,7 @@ export function onwardState(o, now = Date.now()) {
     case 'building': return { text: 'Its ideas come first now. When they are built, it looks at the result and begins the next round.', tone: 'ok' };
     case 'answers': return { text: `It waits for you: ${o.reason}.`, tone: 'warning' };
     case 'later': return { text: `Its last round had nothing to build. It looks again from ${fmtClock(o.at, now)}.`, tone: 'muted' };
-    case 'finished': return { text: 'Nothing more is needed, it says. It looks again when you ask for it or when the project changes.', tone: 'ok' };
+    case 'finished': return { text: o.preset === 'build' ? 'Everything you wanted is there, it says. It looks again when you ask for it, or change your wish or the list.' : 'Nothing more is needed, it says. It looks again when you ask for it or when the project changes.', tone: 'ok' };
     case 'stuck': return { text: `It stopped: ${o.reason}. Look into their sessions below, or have it try again.`, tone: 'warning' };
     case 'due': {
       const w = o.waits;
@@ -23,6 +23,39 @@ export function onwardState(o, now = Date.now()) {
     }
   }
   return { text: '', tone: 'muted' };
+}
+
+/** The ways it can go on (core.OwnPreset), as they are offered. */
+export const PRESETS = [
+  { value: 'build', title: 'Build it', text: 'You say in a few words what you want. It works out the rest, asks only if something is really unclear, and builds until it is all there.' },
+  { value: 'polish', title: 'Polish it', text: 'It is very good already. Only small things get nicer or faster; features and look stay, and it stops when nothing is worth it.' },
+  { value: 'free', title: 'Free hand', text: 'It decides itself what helps most, improvements and new features in turn.' },
+];
+
+export const presetTitle = (v) => PRESETS.find((p) => p.value === v)?.title || '';
+
+/** What switching it on means, by preset. */
+export function presetMeans(v) {
+  if (v === 'build') return 'Galactus makes a list of what a finished version has to do, builds it piece by piece without asking for each, and is done when everything on it works. You can change the list at any time.';
+  if (v === 'polish') return 'Galactus uses the project closely and makes small things better that you notice, each compared before and after. Nothing is rebuilt and nothing big is added.';
+  return 'Galactus uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.';
+}
+
+/** An entry of the list of what is needed: [label, tone]. */
+export function needState(n, ideas = []) {
+  if (n.dropped) return [n.dropped === 'user' ? 'Not needed, you said' : 'Not needed', 'muted'];
+  if (n.has) return ['Works', 'ok'];
+  const at = ideas.filter((i) => (i.needs || []).includes(n.id)).map((i) => i.state);
+  if (at.some((s) => ['working', 'asking', 'pull-request'].includes(s))) return ['Being built', 'ok'];
+  if (at.includes('planned')) return ['Planned', 'muted'];
+  if (at.includes('done')) return ['Built, not looked at yet', 'muted'];
+  return ['Missing', 'muted'];
+}
+
+/** The list without what was taken off, that, and how much of it works. */
+export function needGroups(needs = []) {
+  const list = needs.filter((n) => !n.dropped);
+  return { list, gone: needs.filter((n) => n.dropped), works: list.filter((n) => n.has).length };
 }
 
 export const OWN_STATE = {

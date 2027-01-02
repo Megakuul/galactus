@@ -75,6 +75,9 @@ type Deps struct {
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
 	AgentPolicy func(ctx context.Context, projectID string) (AgentPolicy, error)
+	// OwnIdea says by which preset an idea of Galactus is built, and what its
+	// session has to know of the user's wish. Nil: by none.
+	OwnIdea func(ctx context.Context, projectID, ideaID string) (core.OwnPreset, string)
 	// Identity, when set, supplies who commits asked for by a user are made
 	// as ("" for nobody in particular), in place of the configuration's
 	// git_name and git_email. An empty value falls back to those. It is
@@ -788,7 +791,8 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
+	preset, wish := m.presetWork(ctx, in)
+	meta := sessionMeta{Preset: preset, Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -803,6 +807,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		}
 		meta.Resync = !delegate && from.meta.Resync
 		meta.Memory = from.meta.Memory
+		if !delegate {
+			meta.Preset = from.meta.Preset
+		}
 		// The successor works in the same tree, registered under the ID of
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
@@ -849,6 +856,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	}
 
 	// Before it runs, so that the message is complete however the start ends.
+	if from == nil && strings.TrimSpace(in.Prompt) != "" {
+		note, file := skillNote(preset, s.Own, wish)
+		in.Prompt, in.Files = in.Prompt+note, append(slices.Clone(in.Files), file...)
+	}
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
 	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours}
 	r, err := m.active(ctx, s.ID)
@@ -1208,6 +1219,9 @@ func (m *Manager) record(ctx context.Context, sessionID string, kind core.EventK
 // sessionMeta is what the manager must remember about a session beyond
 // core.Session.
 type sessionMeta struct {
+	// Preset is by which preset of "Go on your own" a round or the session of
+	// an idea works, until a user writes to the latter (round.go).
+	Preset core.OwnPreset `json:"preset,omitempty"`
 	// Pack: its files are in an archive (rescue.go).
 	Pack *packRecord `json:"pack,omitempty"`
 	// Prompter is the user who asked for what the session is doing, "" for

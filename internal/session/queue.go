@@ -116,6 +116,10 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	} else {
 		r.queue = place(r.queue, msg)
 	}
+	if !msg.Auto && !msg.own && r.meta.Preset != "" && r.s.Own == core.OwnIdea {
+		r.meta.Preset = "" // what the user says may be more than the preset allows
+		r.saveMetaLocked()
+	}
 	if !msg.Auto && !msg.own && r.meta.Memory {
 		r.meta.Memory = false // now it does what the user says
 		r.saveMetaLocked()

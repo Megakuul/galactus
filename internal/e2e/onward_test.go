@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +90,22 @@ func TestGoesOnByItself(t *testing.T) {
 		c.call("GET", path, nil, &o)
 		return o.State == core.OnwardFinished && o.Reason == "it does its job", mustJSON(o)
 	})
+	// "Build it": the next round makes a list, which the user corrects.
+	c.call("PUT", path, map[string]any{"preset": "build", "wish": "split costs with flatmates"}, &o)
+	third := round(3)
+	if x := c.events(third, 0); !slices.ContainsFunc(x, func(e core.Event) bool {
+		return e.Kind == core.EventUser && strings.Contains(eventText(e), "the skill `galactus-build-round`")
+	}) {
+		t.Error("the round is not told how to work")
+	}
+	if out := c.agentSh(third, `galactus round --need "Add an expense" --assumed "Amounts are in francs" && galactus round --found x 2>&1; echo "exit $?"
+		galactus round --because x --for n1 --idea "say:one" && galactus round --found "nothing there yet"`); !strings.Contains(out, "n2  Amounts are in francs") || !strings.Contains(out, "exit 12") || !strings.Contains(out, "nothing is planned for it") {
+		t.Errorf("the list: %s", out)
+	}
+	c.call("PUT", path+"/needs/n2", map[string]any{"text": "Amounts are in euros"}, &o)
+	if len(o.Needs) != 2 || !o.Needs[1].ByUser || o.Needs[1].Assumed || o.Preset != core.OwnBuild || len(o.Ideas) != 2 || len(o.Ideas[0].Needs) != 1 {
+		t.Errorf("the list after a correction: %s", mustJSON(o))
+	}
 	// Nobody else may use the command.
 	var other core.Session
 	c.call("POST", "/sessions", core.StartSession{ProjectID: p.ID, Prompt: "say:hello"}, &other)

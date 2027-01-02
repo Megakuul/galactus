@@ -135,8 +135,19 @@ func setup(t *testing.T) *harness {
 	s := New(Deps{Store: w, Ideas: w, Sessions: w, Projects: w})
 	s.now = func() time.Time { return w.now }
 	h := &harness{T: t, world: w, s: s, ctx: core.WithActor(context.Background(), "u")}
-	h.ok(s.Set(h.ctx, "p", true))
+	h.ok(s.Set(h.ctx, "p", on(true)))
 	return h
+}
+
+func on(v bool) core.OnwardSet { return core.OnwardSet{Enabled: &v} }
+
+func preset(p core.OwnPreset, wish string) core.OnwardSet {
+	return core.OnwardSet{Preset: &p, Wish: &wish}
+}
+
+func (h *harness) hand(session string, res core.RoundResult) error {
+	_, err := h.s.EndRound(h.ctx, session, res)
+	return err
 }
 
 func (h *harness) ok(err error) {
@@ -183,7 +194,8 @@ func (h *harness) idea(session, text string) core.Idea {
 
 func (h *harness) end(session string, res core.RoundResult) {
 	h.Helper()
-	h.ok(h.s.EndRound(h.ctx, session, res))
+	_, err := h.s.EndRound(h.ctx, session, res)
+	h.ok(err)
 	h.world.now = h.world.now.Add(10 * time.Minute)
 	h.set(session, core.SessionIdle)
 }
@@ -199,7 +211,7 @@ func TestRounds(t *testing.T) {
 	}
 	_, err := h.s.AddOwnIdea(h.ctx, r1, core.OwnIdeaInput{Text: "A fourth", Reason: "x"})
 	h.refused(err, core.ErrConflict)
-	h.refused(h.s.EndRound(h.ctx, r1, core.RoundResult{Finished: "done"}), core.ErrConflict)
+	h.refused(h.hand(r1, core.RoundResult{Finished: "done"}), core.ErrConflict)
 	h.end(r1, core.RoundResult{Direction: "A tank game", Found: "Loading takes 9 s"})
 	h.state(core.OnwardBuilding)
 
@@ -259,7 +271,7 @@ func TestSwitchedOff(t *testing.T) {
 	h := setup(t)
 	r := h.round()
 	h.idea(r, "Load faster")
-	h.ok(h.s.Set(h.ctx, "p", false))
+	h.ok(h.s.Set(h.ctx, "p", on(false)))
 	if !slices.Contains(h.closed, r) {
 		t.Error("the round goes on")
 	}
@@ -429,5 +441,141 @@ func TestOnlyRounds(t *testing.T) {
 	x := h.start("p", "")
 	_, err := h.s.AddOwnIdea(h.ctx, x.ID, core.OwnIdeaInput{Text: "A", Reason: "b"})
 	h.refused(err, core.ErrForbidden)
-	h.refused(h.s.EndRound(h.ctx, x.ID, core.RoundResult{Found: "f"}), core.ErrForbidden)
+	h.refused(h.hand(x.ID, core.RoundResult{Found: "f"}), core.ErrForbidden)
+}
+
+func (h *harness) built(id string) {
+	x := h.build(id, core.IdeaFinished, core.SessionClosed)
+	h.deliveries = append(h.deliveries, core.Delivered{SessionID: x})
+}
+
+// "Build it": a list is made, every round looks at all of it, and the project is
+// finished only when all of it was seen working.
+func TestBuildsWhatWasWished(t *testing.T) {
+	h := setup(t)
+	h.refused(h.s.Set(h.ctx, "p", preset(core.OwnBuild, " ")), core.ErrInvalid)
+	h.ok(h.s.Set(h.ctx, "p", preset(core.OwnBuild, "Split costs with flatmates")))
+	r := h.round()
+	if !strings.Contains(h.history, "> Split costs with flatmates") || !strings.Contains(h.history, "Nothing is on the list yet") {
+		t.Errorf("the round does not know the wish:\n%s", h.history)
+	}
+	h.refused(h.hand(r, core.RoundResult{Found: "f"}), core.ErrConflict) // no list
+	added, err := h.s.EndRound(h.ctx, r, core.RoundResult{Need: []string{"Add an expense"}, Assumed: []string{"Amounts are in francs", "Export as PDF"}})
+	h.ok(err)
+	if len(added) != 3 || added[0].ID != "n1" || added[0].Assumed || !added[2].Assumed {
+		t.Fatalf("%+v", added)
+	}
+	h.refused(h.hand(r, core.RoundResult{Found: "f"}), core.ErrConflict) // nobody is at what is missing
+	h.refused(h.hand(r, core.RoundResult{Finished: "f"}), core.ErrConflict)
+	file := func(r, text string, needs ...string) (core.Idea, error) {
+		return h.s.AddOwnIdea(h.ctx, r, core.OwnIdeaInput{Text: text, Reason: "x", For: needs})
+	}
+	_, err = file(r, "Dark mode")
+	h.refused(err, core.ErrInvalid) // for nothing on the list
+	_, err = file(r, "Dark mode", "n9")
+	h.refused(err, core.ErrInvalid)
+	a, err := file(r, "Add and list", "n1", "n2")
+	h.ok(err)
+	b, err := file(r, "PDF", "n3")
+	h.ok(err)
+	h.end(r, core.RoundResult{Found: "f"})
+
+	p, text := h.s.ForIdea(h.ctx, "p", a.ID)
+	if p != core.OwnBuild || !strings.Contains(text, "> Split costs") || !strings.Contains(text, "n1: Add an expense [missing in round 1: new] <- this idea is for it") || strings.Count(text, "<-") != 2 {
+		t.Errorf("%s\n%s", p, text)
+	}
+
+	// Off the list: what is planned only for it is not built, and nobody puts
+	// it back.
+	gone, words := true, "Amounts are in euros"
+	h.ok(h.s.SetNeed(h.ctx, "p", "n3", core.NeedEdit{Dropped: &gone}))
+	h.is(b.ID, core.OwnRefused)
+	h.is(a.ID, core.OwnPlanned)
+	h.ok(h.s.SetNeed(h.ctx, "p", "n2", core.NeedEdit{Text: &words}))
+	h.built(a.ID)
+	r = h.round()
+	for _, want := range []string{"n2: Amounts are in euros (the user's words) [not looked at yet]", "- n3: Export as PDF (by the user)"} {
+		if !strings.Contains(h.history, want) {
+			t.Errorf("no %q in\n%s", want, h.history)
+		}
+	}
+	h.refused(h.hand(r, core.RoundResult{Assumed: []string{"export as pdf"}}), core.ErrConflict)
+	h.refused(h.hand(r, core.RoundResult{Drop: map[string]string{"n2": "no"}}), core.ErrConflict)
+	h.refused(h.hand(r, core.RoundResult{Has: map[string]string{"n1": "added three"}, Found: "f"}), core.ErrConflict) // n2
+	h.refused(h.hand(r, core.RoundResult{Has: map[string]string{"n1": "ok"}, Lacks: map[string]string{"n2": "francs"}, Finished: "f"}), core.ErrConflict)
+	// What was refused left nothing behind.
+	if o := h.state(core.OnwardLooking); o.Needs[0].Has {
+		t.Error("half a call was kept")
+	}
+	h.end(r, core.RoundResult{Has: map[string]string{"n1": "ok", "n2": "ok"}, Found: "f", Finished: "All there"})
+	h.state(core.OnwardFinished)
+	// What was wanted is there: a later commit is no reason to build on.
+	h.now, h.tip = h.now.Add(100*time.Hour), "c9"
+	h.state(core.OnwardFinished)
+	more := "See who owes whom"
+	h.ok(h.s.SetNeed(h.ctx, "p", "", core.NeedEdit{Text: &more}))
+	h.state(core.OnwardDue)
+}
+
+// "Polish it": small things with how they are now, more of them at once, and an
+// end by itself.
+func TestPolishesAndStops(t *testing.T) {
+	h := setup(t)
+	h.ok(h.s.Set(h.ctx, "p", preset(core.OwnPolish, "")))
+	r := h.round()
+	add := func(text, now string) (core.Idea, error) {
+		return h.s.AddOwnIdea(h.ctx, r, core.OwnIdeaInput{Text: text, Reason: "x", Now: now})
+	}
+	_, err := add("Faster start", "")
+	h.refused(err, core.ErrInvalid)
+	_, err = add(strings.Repeat("x", 901), "2 s")
+	h.refused(err, core.ErrInvalid)
+	h.refused(h.hand(r, core.RoundResult{Need: []string{"x"}}), core.ErrInvalid)
+	for k := range 6 {
+		i, err := add("Small "+string(rune('A'+k)), "2 s")
+		h.ok(err)
+		if !strings.Contains(i.Text, "How it is now: 2 s") {
+			t.Errorf("its session does not know how it was: %s", i.Text)
+		}
+		h.built(i.ID)
+	}
+	h.end(r, core.RoundResult{Found: "f"})
+	for n := 2; n <= 5; n++ {
+		r = h.round()
+		i, err := add("Later "+string(rune('A'+n)), "x")
+		h.ok(err)
+		h.built(i.ID)
+		h.end(r, core.RoundResult{Found: "f"})
+	}
+	if o := h.state(core.OnwardFinished); !strings.Contains(o.Reason, "5 rounds") {
+		t.Errorf("%+v", o)
+	}
+	h.ok(h.s.LookAgain(h.ctx, "p"))
+	h.state(core.OnwardDue)
+}
+
+// Another preset holds from the next round; what the running one plans keeps the
+// old one.
+func TestPresetFromTheNextRound(t *testing.T) {
+	h := setup(t)
+	if o := h.state(core.OnwardDue); o.Preset != core.OwnFree || o.MaxIdeas != 3 {
+		t.Fatalf("it is not as before: %+v", o)
+	}
+	r := h.round()
+	h.ok(h.s.Set(h.ctx, "p", preset(core.OwnPolish, "")))
+	i := h.idea(r, "A new mode")
+	h.end(r, core.RoundResult{Found: "f"})
+	if p, _ := h.s.ForIdea(h.ctx, "p", i.ID); p == core.OwnPolish {
+		t.Error("the preset changed under way")
+	}
+	h.state(core.OnwardBuilding)
+	h.built(i.ID)
+	r = h.round()
+	if !strings.Contains(h.history, "Polish it") {
+		t.Error("the next round does not polish")
+	}
+	// Finished by the old preset is not finished by the new one.
+	h.end(r, core.RoundResult{Finished: "good"})
+	h.ok(h.s.Set(h.ctx, "p", preset(core.OwnBuild, "More")))
+	h.state(core.OnwardDue)
 }

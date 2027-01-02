@@ -30,6 +30,12 @@ type answerReader interface {
 	AnswerRead(ctx context.Context, sessionID, questionID string) error
 }
 
+// asksLess (Delegates): refuses a question of a session that is to decide for
+// itself.
+type asksLess interface {
+	MayAsk(ctx context.Context, sessionID string, recommends bool) error
+}
+
 // SetDelegates enables `galactus delegate`. Call it before sessions start.
 func (s *Server) SetDelegates(d Delegates) {
 	s.mu.Lock()

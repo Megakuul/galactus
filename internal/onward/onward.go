@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/ownpreset"
 )
 
 const (
@@ -45,12 +46,9 @@ const (
 	ideaPatience = 6 * time.Hour
 	maxFails     = 3
 	retryAfter   = 6 * time.Hour
-	// emptyWait: a round that had no idea and did not call the project
-	// finished waits for the user; the next one looks again after this.
-	emptyWait = 24 * time.Hour
-	// settled is how old "finished" is at least before a change of the
-	// project has it looked at again.
-	settled = 6 * time.Hour
+	maxWish    = 2000
+	maxNeeds   = 40 // on the list at once
+	maxNeed    = 300
 	// askEvery bounds how often GitHub and the repository are asked.
 	askEvery = 10 * time.Minute
 )
@@ -126,11 +124,25 @@ type record struct {
 	Look       bool      `json:"look,omitempty"`
 	Fails      int       `json:"fails,omitempty"`
 	Next       time.Time `json:"next,omitzero"` // no round before
+	// Preset is what the next round works by; "" is core.OwnFree, which is all
+	// there was at first.
+	Preset core.OwnPreset `json:"preset,omitempty"`
+	Wish   string         `json:"wish,omitempty"`
+	// WishAt is when the user wrote it, Needs what it takes, NeedID the last ID
+	// that was given out.
+	WishAt time.Time      `json:"wish_at,omitzero"`
+	Needs  []core.OwnNeed `json:"needs,omitempty"`
+	NeedID int            `json:"need_id,omitempty"`
+	// Row counts the rounds since the user last had a say.
+	Row int `json:"row,omitempty"`
 }
 
 type round struct {
 	core.RoundView
 	Ideas int `json:"ideas"`
+	// Listed: it changed what is needed, so somebody has to look afresh before
+	// the project is finished.
+	Listed bool `json:"listed,omitempty"`
 }
 
 type own struct {
@@ -139,6 +151,8 @@ type own struct {
 	Gone core.OwnIdeaState `json:"gone,omitempty"`
 	// UndoClosed: the pull request that would undo it was closed.
 	UndoClosed bool `json:"undo_closed,omitempty"`
+	// Preset is that of the round it came from.
+	Preset core.OwnPreset `json:"preset,omitempty"`
 }
 
 func (s *Service) load(ctx context.Context, projectID string) (record, error) {
@@ -370,7 +384,7 @@ func unwanted(st core.OwnIdeaState) bool {
 	return st == core.OwnRefused || st == core.OwnUndone || st == core.OwnUndoing || st == core.OwnUndoFailed
 }
 
-// counts reports whether an idea takes one of the core.MaxOwnIdeas places.
+// counts reports whether an idea takes one of the places (ownpreset.Limits).
 func counts(st core.OwnIdeaState) bool {
 	return st == core.OwnPlanned || st == core.OwnWorking || st == core.OwnAsking || st == core.OwnPullRequest
 }
@@ -411,7 +425,7 @@ func (s *Service) catchUp(ctx context.Context, v situation, r *record) bool {
 		case has || o.Ideas > 0:
 			r.Fails, r.Next = 0, time.Time{}
 			if o.Ideas == 0 {
-				r.Next = now.Add(emptyWait)
+				r.Next = now.Add(ownpreset.Of(o.Preset).EmptyWait)
 			}
 		default:
 			o.Failed = true
@@ -487,7 +501,8 @@ func (r *record) begin(x core.Session) {
 	if len(r.Rounds) > 0 {
 		n = r.Rounds[len(r.Rounds)-1].N + 1
 	}
-	r.Rounds = append(r.Rounds, round{RoundView: core.RoundView{N: n, SessionID: x.ID, Began: x.CreatedAt}})
+	r.Rounds = append(r.Rounds, round{RoundView: core.RoundView{N: n, SessionID: x.ID, Began: x.CreatedAt, Preset: r.Preset}})
+	r.Row++
 	// What was wanted is under way.
 	r.Look, r.Finished, r.FinishedAt, r.Commit, r.Next = false, "", time.Time{}, "", time.Time{}
 }
@@ -529,10 +544,11 @@ func (s *Service) stand(ctx context.Context, v situation, r *record) (st core.On
 			taken++
 		}
 	}
+	limit := ownpreset.Of(r.Preset)
 	switch {
 	case r.Look:
 	case r.Finished != "":
-		if now.Sub(r.FinishedAt) < settled || !s.mayAsk("tip:"+v.project.ID) {
+		if limit.Settled == 0 || now.Sub(r.FinishedAt) < limit.Settled || !s.mayAsk("tip:"+v.project.ID) {
 			return core.OnwardFinished, r.Finished, r.FinishedAt, false
 		}
 		for _, x := range v.sessions {
@@ -544,13 +560,20 @@ func (s *Service) stand(ctx context.Context, v situation, r *record) (st core.On
 		if tip == "" || tip == r.Commit {
 			return core.OnwardFinished, r.Finished, r.FinishedAt, false
 		}
-		r.Look, changed = true, true
+		r.Look, r.Row, changed = true, 0, true
+	case limit.Rounds > 0 && r.Row >= limit.Rounds && r.Preset == core.OwnPolish:
+		// It would always find something.
+		r.Finished = fmt.Sprintf("It polished in %d rounds in a row. What is left to find is probably too small to matter.", r.Row)
+		r.FinishedAt, r.Commit = now, s.tip(ctx, v.project.ID)
+		return core.OnwardFinished, r.Finished, r.FinishedAt, true
+	case limit.Rounds > 0 && r.Row >= limit.Rounds:
+		return core.OnwardStuck, fmt.Sprintf("after %d rounds in a row not everything on the list works", r.Row), time.Time{}, false
 	case r.Fails >= maxFails:
 		return core.OnwardStuck, fmt.Sprintf("%d rounds in a row came to no result", r.Fails), time.Time{}, false
 	case r.Next.After(now):
 		return core.OnwardLater, "", r.Next, false
 	}
-	if taken >= core.MaxOwnIdeas {
+	if taken >= limit.Ideas {
 		return core.OnwardAnswers, fmt.Sprintf("%d of its ideas wait for you", taken), time.Time{}, changed
 	}
 	return core.OnwardDue, "", time.Time{}, changed
@@ -623,7 +646,7 @@ func (s *Service) Begin(ctx context.Context, projectID string, with core.Picked)
 	}
 	x, err = s.deps.Sessions.StartRound(core.WithActor(ctx, r.User), core.StartSession{
 		ProjectID: projectID, Agent: with.Provider, AccountID: with.ID, AccountWhy: with.Why,
-		Title: fmt.Sprintf("Going on by itself, round %d", n),
+		Title: fmt.Sprintf("Going on by itself, round %d", n), Preset: r.Preset,
 	}, s.history(ctx, v, r))
 	if x.ID == "" {
 		return x, err
@@ -641,13 +664,112 @@ func (s *Service) Direction(ctx context.Context, projectID string) string {
 	return r.Direction.Text
 }
 
+// ForIdea says by which preset an idea of Galactus is built, and what its
+// session has to know of the wish, as text. It takes no lock: a session asks
+// while it starts.
+func (s *Service) ForIdea(ctx context.Context, projectID, ideaID string) (core.OwnPreset, string) {
+	r, err := s.load(ctx, projectID)
+	if err != nil {
+		s.deps.Log.Warn("onward: the preset of an idea cannot be told", "idea", ideaID, "err", err)
+		return "", ""
+	}
+	o, err := find(&r, ideaID)
+	if err != nil {
+		return "", ""
+	}
+	if o.Preset != core.OwnBuild {
+		return o.Preset, ""
+	}
+	var b strings.Builder
+	b.WriteString("What the user wished for, in their words:\n" + quote(r.Wish) + "\nWhat a finished version has to do:\n")
+	for _, n := range r.Needs {
+		if n.Dropped != "" {
+			continue
+		}
+		b.WriteString("- " + needLine(n))
+		if slices.Contains(o.Needs, n.ID) {
+			b.WriteString(" <- this idea is for it")
+		}
+		b.WriteString("\n")
+	}
+	return o.Preset, b.String()
+}
+
+func quote(t string) string {
+	return "> " + strings.ReplaceAll(strings.TrimSpace(t), "\n", "\n> ") + "\n"
+}
+
+// needLine is a need as agents read it.
+func needLine(n core.OwnNeed) string {
+	who := ""
+	switch {
+	case n.ByUser:
+		who = " (the user's words)"
+	case n.Assumed:
+		who = " (assumed by Galactus)"
+	}
+	st := "not looked at yet"
+	switch {
+	case n.Has:
+		st = fmt.Sprintf("works, seen in round %d", n.Round)
+	case n.Round > 0:
+		st = fmt.Sprintf("missing in round %d", n.Round)
+	}
+	if n.Seen != "" {
+		st += ": " + strings.Join(strings.Fields(n.Seen), " ")
+	}
+	return fmt.Sprintf("%s: %s%s [%s]", n.ID, n.Text, who, st)
+}
+
+// wishes is what a round of a preset is told besides.
+func (r *record) wishes(b *strings.Builder) {
+	limit := ownpreset.Of(r.Preset)
+	switch r.Preset {
+	case core.OwnPolish:
+		fmt.Fprintf(b, "\n# The user chose \"Polish it\"\n\nThis is round %d of at most %d in a row.\n", r.Row+1, limit.Rounds)
+		return
+	case core.OwnBuild:
+	default:
+		return
+	}
+	fmt.Fprintf(b, "\n# The user chose \"Build it\" and wishes for\n\n%s\nWritten %s.\n\n# What a finished version has to do\n\n", quote(r.Wish), r.WishAt.UTC().Format("2006-01-02 15:04"))
+	var gone []core.OwnNeed
+	n := 0
+	for _, x := range r.Needs {
+		if x.Dropped != "" {
+			gone = append(gone, x)
+			continue
+		}
+		n++
+		b.WriteString("- " + needLine(x) + "\n")
+	}
+	if n == 0 {
+		b.WriteString("Nothing is on the list yet.\n")
+	}
+	for i, x := range gone {
+		if i == 0 {
+			b.WriteString("\nTaken off the list; do not put it back or build it:\n\n")
+		}
+		by := "by Galactus"
+		if x.Dropped == byUser {
+			by = "by the user"
+		}
+		fmt.Fprintf(b, "- %s: %s (%s%s)\n", x.ID, x.Text, by, strings.TrimRight(": "+x.Seen, ": "))
+	}
+}
+
+const (
+	byUser     = "user"
+	byGalactus = "galactus"
+)
+
 // history is what a round is told about those before it.
 func (s *Service) history(ctx context.Context, v situation, r record) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# What Galactus did on its own in %s\n\nTimes are UTC.\n", v.project.Name)
-	quote := func(t string) string { return "> " + strings.ReplaceAll(strings.TrimSpace(t), "\n", "\n> ") + "\n" }
 	stamp := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
 
+	r.wishes(&b)
 	b.WriteString("\n# How the project is understood so far\n\n")
 	switch {
 	case r.Direction.Text == "":
@@ -762,7 +884,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 	in.Text, in.Reason = strings.TrimSpace(in.Text), strings.TrimSpace(in.Reason)
 	defer s.wake()
 	switch {
-	case in.Text == "" || len([]rune(in.Text)) > maxText:
+	case in.Text == "" || len([]rune(in.Text)) > maxText || len([]rune(in.Now)) > maxShort:
 		return none, fmt.Errorf("%w: an idea has 1 to %d characters", core.ErrInvalid, maxText)
 	case in.Reason == "" || len([]rune(in.Reason)) > maxShort:
 		return none, fmt.Errorf("%w: every idea needs its reason, up to %d characters: why the project is better with it", core.ErrInvalid, maxShort)
@@ -776,6 +898,12 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 		return none, err
 	}
 	s.catchUp(ctx, v, &r)
+	preset := r.Rounds[k].Preset
+	limit := ownpreset.Of(preset)
+	in.Now = strings.TrimSpace(in.Now)
+	if in, err = r.fits(preset, limit, in); err != nil {
+		return none, err
+	}
 	title, taken := core.Idea{Text: in.Text}.Title(), 0
 	for _, o := range r.Ideas {
 		st, _ := s.state(v, o)
@@ -792,7 +920,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 			return none, fmt.Errorf("%w: “%s” is there already (%s)", core.ErrConflict, o.Title, st)
 		}
 	}
-	if taken >= core.MaxOwnIdeas {
+	if taken >= limit.Ideas {
 		return none, fmt.Errorf("%w: %d ideas of Galactus wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
 	}
 	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User,
@@ -800,7 +928,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 	if err != nil {
 		return none, err
 	}
-	r.Ideas = append(r.Ideas, own{OwnIdeaView: core.OwnIdeaView{ID: idea.ID, Round: r.Rounds[k].N, Title: idea.Title(), Text: idea.Text, Reason: idea.Reason, At: idea.CreatedAt}})
+	r.Ideas = append(r.Ideas, own{Preset: preset, OwnIdeaView: core.OwnIdeaView{Needs: in.For, ID: idea.ID, Round: r.Rounds[k].N, Title: idea.Title(), Text: idea.Text, Reason: idea.Reason, At: idea.CreatedAt}})
 	r.Rounds[k].Ideas++
 	r.Rounds[k].Finished = "" // it thought of something after all
 	if !r.Rounds[k].Ended.IsZero() {
@@ -809,25 +937,201 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 	return idea, s.save(ctx, v.project.ID, r)
 }
 
+// fits refuses an idea that is not what the preset is for. It returns it with
+// what its session has to know in the text.
+func (r *record) fits(preset core.OwnPreset, limit ownpreset.Limits, in core.OwnIdeaInput) (core.OwnIdeaInput, error) {
+	if n := len([]rune(in.Text)); n > limit.IdeaText {
+		return in, fmt.Errorf("%w: the text has %d characters, at most %d in “%s”. What needs more words is more than one small change", core.ErrInvalid, n, limit.IdeaText, ownpreset.Name(preset))
+	}
+	if len(in.For) > 0 && preset != core.OwnBuild {
+		return in, fmt.Errorf("%w: --for is for a project that is built after a wish", core.ErrInvalid)
+	}
+	switch preset {
+	case core.OwnPolish:
+		if in.Now == "" {
+			return in, fmt.Errorf("%w: say how it is now with --now, measured or as you saw it. Without that nobody can compare before and after", core.ErrInvalid)
+		}
+	case core.OwnBuild:
+		if len(in.For) == 0 {
+			return in, fmt.Errorf("%w: say with --for which entries of the list it is for. What is for none of them is not needed for the wish; if something is missing on the list, add it with --need or --assumed first", core.ErrInvalid)
+		}
+		slices.Sort(in.For)
+		in.For = slices.Compact(in.For)
+		for _, id := range in.For {
+			if _, err := r.need(id); err != nil {
+				return in, err
+			}
+		}
+	}
+	if in.Now != "" {
+		in.Text += "\n\nHow it is now: " + in.Now
+	}
+	return in, nil
+}
+
+// need finds an entry of the list that is still on it.
+func (r *record) need(id string) (*core.OwnNeed, error) {
+	k := slices.IndexFunc(r.Needs, func(n core.OwnNeed) bool { return n.ID == id })
+	switch {
+	case k < 0:
+		return nil, fmt.Errorf("%w: there is no %q on the list of what is needed", core.ErrInvalid, id)
+	case r.Needs[k].Dropped == byUser:
+		return nil, fmt.Errorf("%w: the user took %s off the list: %s. Leave it", core.ErrConflict, id, r.Needs[k].Text)
+	case r.Needs[k].Dropped != "":
+		return nil, fmt.Errorf("%w: %s was taken off the list", core.ErrConflict, id)
+	}
+	return &r.Needs[k], nil
+}
+
+func (r *record) addNeed(n core.OwnNeed) (core.OwnNeed, error) {
+	n.Text = strings.Join(strings.Fields(n.Text), " ")
+	if n.Text == "" || len([]rune(n.Text)) > maxNeed {
+		return n, fmt.Errorf("%w: an entry of the list has 1 to %d characters: one thing somebody can do or rely on", core.ErrInvalid, maxNeed)
+	}
+	live := 0
+	for _, x := range r.Needs {
+		same := strings.EqualFold(x.Text, n.Text)
+		switch {
+		case same && x.Dropped == byUser && !n.ByUser:
+			return n, fmt.Errorf("%w: the user took this off the list: %s", core.ErrConflict, x.Text)
+		case same && x.Dropped == "":
+			return n, fmt.Errorf("%w: it is on the list already, as %s", core.ErrConflict, x.ID)
+		case x.Dropped == "":
+			live++
+		}
+	}
+	if live >= maxNeeds {
+		return n, fmt.Errorf("%w: the list has %d entries, the most it may have. Keep to what a finished version needs", core.ErrConflict, live)
+	}
+	r.NeedID++
+	n.ID = fmt.Sprintf("n%d", r.NeedID)
+	r.Needs = append(r.Needs, n)
+	return n, nil
+}
+
+// judge takes what a round says of the list.
+func (r *record) judge(k int, in core.RoundResult) (added []core.OwnNeed, err error) {
+	round := &r.Rounds[k]
+	if len(in.Need)+len(in.Assumed)+len(in.Has)+len(in.Lacks)+len(in.Drop) == 0 {
+		return nil, nil
+	}
+	if round.Preset != core.OwnBuild {
+		return nil, fmt.Errorf("%w: only a project that is built after a wish has a list of what is needed", core.ErrInvalid)
+	}
+	for _, l := range []struct {
+		texts   []string
+		assumed bool
+	}{{in.Need, false}, {in.Assumed, true}} {
+		for _, t := range l.texts {
+			n, err := r.addNeed(core.OwnNeed{Text: t, Assumed: l.assumed, Seen: "new", Round: round.N})
+			if err != nil {
+				return nil, err
+			}
+			added, round.Listed = append(added, n), true
+		}
+	}
+	for _, l := range []struct {
+		says map[string]string
+		do   func(n *core.OwnNeed) error
+	}{
+		{in.Has, func(n *core.OwnNeed) error { n.Has = true; return nil }},
+		{in.Lacks, func(n *core.OwnNeed) error { n.Has = false; return nil }},
+		{in.Drop, func(n *core.OwnNeed) error {
+			if n.ByUser {
+				return fmt.Errorf("%w: the user wrote %s, so it stays", core.ErrConflict, n.ID)
+			}
+			n.Dropped, round.Listed = byGalactus, true
+			return nil
+		}},
+	} {
+		for id, seen := range l.says {
+			n, err := r.need(id)
+			if err != nil {
+				return nil, err
+			}
+			if seen = strings.TrimSpace(seen); seen == "" || len([]rune(seen)) > maxNeed {
+				return nil, fmt.Errorf("%w: %s: say what you saw, in 1 to %d characters", core.ErrInvalid, id, maxNeed)
+			}
+			if err := l.do(n); err != nil {
+				return nil, err
+			}
+			n.Seen, n.Round = seen, round.N
+		}
+	}
+	return added, nil
+}
+
+// whole refuses the end of a round of core.OwnBuild that did not compare the
+// product with the whole list, or that leaves a gap nobody is going to fill.
+func (s *Service) whole(v situation, r *record, k int, finished bool) error {
+	n := r.Rounds[k].N
+	var unseen, lacks []string
+	live := 0
+	for _, x := range r.Needs {
+		switch {
+		case x.Dropped != "":
+			continue
+		case x.Round != n:
+			unseen = append(unseen, x.ID)
+		case !x.Has:
+			lacks = append(lacks, x.ID)
+		}
+		live++
+	}
+	switch {
+	case live == 0:
+		return fmt.Errorf("%w: there is no list yet of what a finished version has to do. Make it with --need and --assumed first", core.ErrConflict)
+	case len(unseen) > 0:
+		return fmt.Errorf("%w: this round has not looked at %s. Try each in the running product and say --has \"ID: what you saw\" or --lacks \"ID: what is missing\"", core.ErrConflict, strings.Join(unseen, ", "))
+	case finished && len(lacks) > 0:
+		return fmt.Errorf("%w: it is not finished: %s is missing. Plan it, or take it off the list with --drop if the wish does not need it", core.ErrConflict, strings.Join(lacks, ", "))
+	case finished && r.Rounds[k].Listed && n > 1:
+		return fmt.Errorf("%w: this round changed the list, so it cannot call it finished as well. End it with --found alone; the next round looks at everything once more", core.ErrConflict)
+	case len(lacks) == 0:
+		return nil
+	}
+	// Somebody has to be at what is missing: an idea, or the user.
+	for _, o := range r.Ideas {
+		if st, _ := s.state(v, o); counts(st) || st == core.OwnHeld {
+			return nil
+		}
+	}
+	for id := range v.asking {
+		if v.sessions[id].Own != "" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s is missing, and nothing is planned for it. File an idea, or ask the user if it depends on them", core.ErrConflict, strings.Join(lacks, ", "))
+}
+
 // EndRound implements core.OwnRounds.
-func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundResult) error {
+func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundResult) ([]core.OwnNeed, error) {
 	in.Direction, in.Found, in.Finished = strings.TrimSpace(in.Direction), strings.TrimSpace(in.Found), strings.TrimSpace(in.Finished)
 	switch {
-	case in == core.RoundResult{}:
-		return fmt.Errorf("%w: nothing was handed in", core.ErrInvalid)
+	case in.Empty():
+		return nil, fmt.Errorf("%w: nothing was handed in", core.ErrInvalid)
 	case len([]rune(in.Direction)) > maxDirection:
-		return fmt.Errorf("%w: the direction is a short text, up to %d characters", core.ErrInvalid, maxDirection)
+		return nil, fmt.Errorf("%w: the direction is a short text, up to %d characters", core.ErrInvalid, maxDirection)
 	case len([]rune(in.Found)) > maxShort || len([]rune(in.Finished)) > maxShort:
-		return fmt.Errorf("%w: up to %d characters each", core.ErrInvalid, maxShort)
+		return nil, fmt.Errorf("%w: up to %d characters each", core.ErrInvalid, maxShort)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, r, k, err := s.roundOf(ctx, sessionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if in.Finished != "" && r.Rounds[k].Ideas > 0 {
-		return fmt.Errorf("%w: this round has ideas, so the project is not finished. Leave --finished out", core.ErrConflict)
+		return nil, fmt.Errorf("%w: this round has ideas, so the project is not finished. Leave --finished out", core.ErrConflict)
+	}
+	added, err := r.judge(k, in)
+	if err != nil {
+		return nil, err
+	}
+	if r.Rounds[k].Preset == core.OwnBuild && (in.Found != "" || in.Finished != "") {
+		if err := s.whole(v, &r, k, in.Finished != ""); err != nil {
+			return nil, err
+		}
 	}
 	if in.Direction != "" {
 		if r.Direction.ByUser {
@@ -837,5 +1141,5 @@ func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundR
 	}
 	r.Rounds[k].Found = cmp.Or(in.Found, r.Rounds[k].Found)
 	r.Rounds[k].Finished = cmp.Or(in.Finished, r.Rounds[k].Finished)
-	return s.save(ctx, v.project.ID, r)
+	return added, s.save(ctx, v.project.ID, r)
 }

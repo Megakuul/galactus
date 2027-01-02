@@ -385,7 +385,10 @@ export const projects = {
 const own = (id, idea, what) => (why = '') => post(`/projects/${e(id)}/onward/ideas/${e(idea)}/${what}`, what === 'allow' ? undefined : { why });
 export const onward = {
   get: (id, o) => get(`/projects/${e(id)}/onward`, o),
-  set: (id, enabled) => put(`/projects/${e(id)}/onward`, { enabled }),
+  /** change: {enabled?, preset?, wish?}; what is missing stays. */
+  set: (id, change) => put(`/projects/${e(id)}/onward`, change),
+  /** An entry of the list of what is needed: {text?, dropped?}; without `need` it is added. */
+  need: (id, need, change) => (need ? put(`/projects/${e(id)}/onward/needs/${e(need)}`, change) : post(`/projects/${e(id)}/onward/needs`, change)),
   direction: (id, textBody) => put(`/projects/${e(id)}/onward/direction`, { text: textBody }),
   look: (id) => post(`/projects/${e(id)}/onward/look`),
   refuse: (id, idea, why) => own(id, idea, 'refuse')(why),

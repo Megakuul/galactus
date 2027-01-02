@@ -10,7 +10,8 @@ import (
 // Onward is "Go on your own" (internal/onward).
 type Onward interface {
 	Status(ctx context.Context, projectID string) (core.Onward, error)
-	Set(ctx context.Context, projectID string, on bool) error
+	Set(ctx context.Context, projectID string, in core.OnwardSet) error
+	SetNeed(ctx context.Context, projectID, needID string, in core.NeedEdit) error
 	SetDirection(ctx context.Context, projectID, text string) error
 	LookAgain(ctx context.Context, projectID string) error
 	Refuse(ctx context.Context, projectID, ideaID, why string) error
@@ -82,10 +83,30 @@ func (s *Server) changeOnward(w http.ResponseWriter, r *http.Request, in any, do
 }
 
 func (s *Server) putOnward(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Enabled bool `json:"enabled"`
-	}
-	s.changeOnward(w, r, &in, func(o Onward) error { return o.Set(r.Context(), r.PathValue("id"), in.Enabled) })
+	var in core.OnwardSet
+	s.changeOnward(w, r, &in, func(o Onward) error {
+		if in.Wish != nil && *in.Wish != "" {
+			// Agents read it.
+			if err := s.screen(r.Context(), core.GuardIdea, r.PathValue("id"), "", *in.Wish); err != nil {
+				return err
+			}
+		}
+		return o.Set(r.Context(), r.PathValue("id"), in)
+	})
+}
+
+// putOnwardNeed changes an entry of the list of what is needed, or adds one:
+// then the path names none.
+func (s *Server) putOnwardNeed(w http.ResponseWriter, r *http.Request) {
+	var in core.NeedEdit
+	s.changeOnward(w, r, &in, func(o Onward) error {
+		if in.Text != nil && *in.Text != "" {
+			if err := s.screen(r.Context(), core.GuardIdea, r.PathValue("id"), "", *in.Text); err != nil {
+				return err
+			}
+		}
+		return o.SetNeed(r.Context(), r.PathValue("id"), r.PathValue("need"), in)
+	})
 }
 
 func (s *Server) putOnwardDirection(w http.ResponseWriter, r *http.Request) {

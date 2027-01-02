@@ -13,6 +13,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/ownpreset"
 )
 
 // What the user really wants (decision D134). A session writes down how it
@@ -47,6 +48,10 @@ type workRecord struct {
 	Check  *checkRecord  `json:"check,omitempty"`
 	// Base is the commit up to which the work was checked or delivered.
 	Base string `json:"base,omitempty"`
+	// Shipped counts the lines one idea of a preset with a limit has
+	// delivered, up to the commit ShippedAt.
+	Shipped   int    `json:"shipped,omitempty"`
+	ShippedAt string `json:"shipped_at,omitempty"`
 	// Loose counts the lines delivered without a check for the request, so
 	// that a large change does not pass in small pieces.
 	Loose int `json:"loose,omitempty"`
@@ -54,6 +59,8 @@ type workRecord struct {
 
 type briefRecord struct {
 	core.Brief
+	// Must: it needs a check although it is small.
+	Must bool `json:"must,omitempty"`
 	// Asked is the latest message it covers.
 	Asked   string    `json:"asked,omitempty"`
 	At      time.Time `json:"at"`
@@ -91,12 +98,14 @@ func (w workRecord) clone() workRecord {
 func (w workRecord) unchecked() []briefRecord {
 	var out []briefRecord
 	for _, b := range w.Briefs {
-		if !b.Small && !b.Checked {
+		if b.needsCheck() && !b.Checked {
 			out = append(out, b)
 		}
 	}
 	return out
 }
+
+func (b briefRecord) needsCheck() bool { return !b.Small || b.Must }
 
 // passed reports whether the latest request was understood, and its work
 // checked by an agent that did not build it.
@@ -178,7 +187,7 @@ func (m *Manager) FileBrief(ctx context.Context, sessionID string, b core.Brief,
 		if w.Check != nil && !b.Small {
 			w.Check.Rounds = 0
 		}
-		w.Briefs = append(w.Briefs, briefRecord{Brief: b, Asked: w.Asked, At: time.Now()})
+		w.Briefs = append(w.Briefs, briefRecord{Brief: b, Must: ownpreset.Guided(r.meta.Preset), Asked: w.Asked, At: time.Now()})
 		if n := len(w.Briefs) - maxBriefs; n > 0 {
 			// One that still needs a check is the last to go.
 			w.Briefs = slices.DeleteFunc(w.Briefs, func(old briefRecord) bool {
@@ -239,6 +248,24 @@ type workState struct {
 	// stuck: another check may not help, so the agent may deliver with a
 	// reason.
 	stuck bool
+	// ship is how many lines count for workRecord.Shipped.
+	ship int
+}
+
+// tooMuch says why the work of an idea is more than its preset allows.
+func (m *Manager) tooMuch(ctx context.Context, look measurer, s core.Session, meta sessionMeta) (why string, lines int, err error) {
+	limit := ownpreset.Of(meta.Preset).Lines
+	if limit == 0 || s.Own != core.OwnIdea {
+		return "", 0, nil
+	}
+	u, err := look.WorkSize(ctx, s.ProjectID, s.Checkout(), meta.Work.ShippedAt)
+	if err != nil {
+		return "", 0, err
+	}
+	if n := meta.Work.Shipped + u.Since; n > limit {
+		return fmt.Sprintf("%d changed lines are more than one small change; \"%s\" allows %d for an idea, without tests and documents. Cut it to the part the user notices most. If that is not possible, deliver nothing, take it back and say so: then it is not for this preset", n, ownpreset.Name(meta.Preset), limit), u.Since, nil
+	}
+	return "", u.Since, nil
 }
 
 // unfinished says why the session's work must not be called done yet.
@@ -262,6 +289,10 @@ func (m *Manager) undeliverable(ctx context.Context, s core.Session, meta sessio
 	}
 	w := meta.Work
 	if st.size, err = look.WorkSize(ctx, s.ProjectID, s.Checkout(), w.Base); err != nil {
+		return st, err
+	}
+	// Before what was checked counts as nothing: the whole is measured here.
+	if st.why, st.ship, err = m.tooMuch(ctx, look, s, meta); err != nil || st.why != "" {
 		return st, err
 	}
 	u := st.size
@@ -298,7 +329,7 @@ func (m *Manager) undeliverable(ctx context.Context, s core.Session, meta sessio
 			st.why += "\n\nThe check after that did not take place: " + clip(c.Failed, 300)
 		}
 	case len(open) == 0 && size <= smallChange:
-	case len(open) == 0 && b.Small:
+	case len(open) == 0 && b.Small && !b.Must:
 		st.why = fmt.Sprintf("%d changed lines are no small change (up to %d for a request are). File a full brief with `galactus brief`, then run `galactus check`", size, smallChange)
 	case c != nil:
 		st.why, st.stuck = "the check did not take place ("+clip(c.Failed, 300)+"). Run `galactus check` again", true
@@ -348,6 +379,7 @@ func (m *Manager) MayDeliver(ctx context.Context, sessionID, despite string) (de
 		}
 		if err := m.changeWork(ctx, sessionID, func(w *workRecord) {
 			w.Base, w.Loose = st.size.Head, w.Loose+st.size.Since
+			w.Shipped, w.ShippedAt = w.Shipped+st.ship, st.size.Head
 			if st.why == "" {
 				return
 			}
@@ -409,7 +441,7 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 		return out, fmt.Errorf("%w: you do one task for another session, which has it checked", core.ErrForbidden)
 	case len(w.Briefs) == 0 || w.Briefs[len(w.Briefs)-1].Asked != w.Asked:
 		return refuse("file a brief for the user's latest message first (`galactus brief --help`)")
-	case !slices.ContainsFunc(w.Briefs, func(b briefRecord) bool { return !b.Small }):
+	case !slices.ContainsFunc(w.Briefs, briefRecord.needsCheck):
 		return refuse("a small change needs no check. If this is more, file a full brief with examples")
 	}
 	var last checkRecord
@@ -429,6 +461,11 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 	if last.Passed && last.Good == u.Head && len(w.unchecked()) == 0 {
 		return out, fmt.Errorf("%w: this commit passed its check; deliver it", core.ErrInvalid)
 	}
+	if why, _, err := m.tooMuch(ctx, look, s, meta); err != nil {
+		return out, err
+	} else if why != "" {
+		return refuse(why)
+	}
 	words, err := m.userWords(ctx, s, last.GoodAt)
 	if err != nil {
 		return out, err
@@ -441,7 +478,7 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 	if len(briefs) == 0 {
 		// More was changed after a check.
 		for _, b := range w.Briefs {
-			if !b.Small {
+			if b.needsCheck() {
 				briefs = []briefRecord{b}
 			}
 		}
@@ -455,7 +492,7 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 		found = last.Found
 	}
 	return core.WorkCheck{
-		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found, m.testsForCheck(ctx, s, u)),
+		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found, m.testsForCheck(ctx, s, u)) + presetCheck(meta.Preset, s.Own),
 		Commit: u.Head, Started: time.Now(), Agent: s.Agent, Model: s.Model, Effort: s.Effort,
 	}, nil
 }
@@ -628,6 +665,15 @@ End with your findings, each with the case, what happens and what should happen,
 Verdict: pass
 Verdict: fix`)
 	return b.String()
+}
+
+// presetCheck is what the work of an idea of Galactus is judged by besides.
+func presetCheck(p core.OwnPreset, own core.OwnWork) string {
+	text := ownpreset.Check(p)
+	if text == "" || own != core.OwnIdea {
+		return ""
+	}
+	return "\n\nOne more thing about this work, which counts where it says something else than the above: the words quoted at the beginning are an idea Galactus had itself for the user, with what it knows of the user's wish. Nobody asked for it in these words, so judge it by what the user chose.\n\n" + text + "\n\nThe verdict stays the last line of your answer."
 }
 
 const checkVerdict = "verdict:"

@@ -752,6 +752,9 @@ type StartSession struct {
 	// Own: Galactus thought of the work and wrote Prompt, so no user is
 	// judged by it.
 	Own OwnWork `json:"-"`
+	// Preset is what a round works by. A session of an idea gets that of the
+	// idea.
+	Preset OwnPreset `json:"-"`
 }
 
 // InFile is a file on its way to an agent. Open may be called several times.

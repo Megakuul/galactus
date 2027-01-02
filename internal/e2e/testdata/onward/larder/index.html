@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Larder</title>
+<style>
+  :root { --paper: #f6f1e7; --ink: #2f2a24; --soft: #8a7f70; --leaf: #4f6b46; --line: #e0d7c6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.5 Georgia, serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px; display: grid; grid-template-columns: 2fr 1fr; gap: 32px; }
+  @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  h1 { margin: 0; font-size: 34px; font-weight: 500; }
+  h2 { margin: 0 0 8px; font-size: 20px; font-weight: 500; color: var(--leaf); }
+  header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 14px; }
+  #total { color: var(--soft); }
+  #add { display: flex; gap: 8px; margin-bottom: 16px; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; outline: none; }
+  #name { flex: 1; min-width: 0; }
+  #count { width: 72px; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; background: var(--leaf); color: #fff; cursor: pointer; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  li .name { flex: 1; overflow-wrap: anywhere; }
+  li .n { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  li button { width: 26px; height: 26px; padding: 0; background: transparent; color: var(--leaf); border: 1px solid var(--line); line-height: 1; }
+  li button.gone { color: var(--soft); border-color: transparent; }
+  .low .n { color: #a5502f; }
+</style>
+<main>
+  <header><h1>Larder</h1><span id="total"></span></header>
+  <section>
+    <div id="add">
+      <input id="name" placeholder="Name">
+      <input id="count" type="number" value="1">
+      <button id="go">Add</button>
+    </div>
+    <ul id="items"></ul>
+  </section>
+  <section>
+    <h2>To buy</h2>
+    <ul id="buy"></ul>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  async function send(path, body) {
+    const res = await fetch(path, { method: 'POST', body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { alert(data.error); return; }
+    show(data);
+  }
+
+  function row(item) {
+    const li = document.createElement('li');
+    if (item.count <= 1) li.className = 'low';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; li.append(e); return e; };
+    el('span', 'name', item.name);
+    el('button', '', '−').onclick = () => send('/change', { name: item.name, by: -1 });
+    el('span', 'n', item.count);
+    el('button', '', '+').onclick = () => send('/change', { name: item.name, by: 1 });
+    el('button', 'gone', '×').onclick = () => send('/remove', { name: item.name });
+    return li;
+  }
+
+  function show(items) {
+    $('total').textContent = items.length + ' things';
+    $('items').replaceChildren(...items.map(row));
+    $('buy').replaceChildren(...items.filter((i) => i.count === 0).map((i) => {
+      const li = document.createElement('li');
+      li.textContent = i.name;
+      return li;
+    }));
+  }
+
+  $('go').onclick = async () => {
+    await send('/add', { name: $('name').value, count: Number($('count').value) });
+    $('name').value = '';
+    $('count').value = 1;
+  };
+
+  fetch('/items').then((r) => r.json()).then(show);
+</script>
+</html>

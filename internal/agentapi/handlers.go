@@ -127,6 +127,12 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d unanswered questions, the most it may have; wait for answers (galactus questions) and fold new points into fewer questions", len(open)))
 		return
 	}
+	if c, ok := ss.checked().(asksLess); ok {
+		if err := c.MayAsk(r.Context(), ss.s.ID, req.Recommended != ""); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+	}
 	// The inbox assigns the time, and the ID unless pictures need it first.
 	ask := core.Question{
 		ProjectID: ss.s.ProjectID,

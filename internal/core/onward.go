@@ -27,9 +27,46 @@ const (
 	OwnUndo  OwnWork = "undo"  // takes one back, because the user said so
 )
 
-// MaxOwnIdeas is how many ideas of Galactus wait, are built or wait for the
-// user in one project at once.
-const MaxOwnIdeas = 3
+// OwnPreset is how Galactus goes on by itself in a project (decision D207).
+// internal/ownpreset has the limits and the skills of each.
+type OwnPreset string
+
+const (
+	OwnFree   OwnPreset = "free"   // improvements and new features as it sees fit
+	OwnBuild  OwnPreset = "build"  // works out what the user's wish needs and builds all of it
+	OwnPolish OwnPreset = "polish" // small things in a product that is good already
+)
+
+// OwnNeed is one thing a finished version has to do (OwnBuild): what the
+// wish says or what goes without saying.
+type OwnNeed struct {
+	ID   string `json:"id"` // "n1", "n2", ...
+	Text string `json:"text"`
+	// Assumed: nobody said it; Galactus filled a gap. ByUser: the user wrote
+	// or changed it.
+	Assumed bool `json:"assumed,omitempty"`
+	ByUser  bool `json:"by_user,omitempty"`
+	// Has: a round saw it work in the running product. Seen is what it saw,
+	// or what is missing, and Round the round that looked last, 0 for none.
+	Has   bool   `json:"has"`
+	Seen  string `json:"seen,omitempty"`
+	Round int    `json:"round,omitempty"`
+	// Dropped is who took it off the list: "user" or "galactus".
+	Dropped string `json:"dropped,omitempty"`
+}
+
+// OnwardSet changes how a project goes on by itself. What is nil stays.
+type OnwardSet struct {
+	Enabled *bool      `json:"enabled"`
+	Preset  *OwnPreset `json:"preset"`
+	Wish    *string    `json:"wish"`
+}
+
+// NeedEdit is what the user changes about a need. What is nil stays.
+type NeedEdit struct {
+	Text    *string `json:"text"`
+	Dropped *bool   `json:"dropped"`
+}
 
 type OnwardState string
 
@@ -80,6 +117,8 @@ type OwnIdeaView struct {
 	Said string `json:"said,omitempty"`
 	// UndoSession takes it back.
 	UndoSession string `json:"undo_session,omitempty"`
+	// Needs are the IDs of what it is built for (OwnBuild).
+	Needs []string `json:"needs,omitempty"`
 }
 
 type RoundView struct {
@@ -92,6 +131,8 @@ type RoundView struct {
 	// Finished is why nothing more is needed, if that was its result.
 	Finished string `json:"finished,omitempty"`
 	Failed   bool   `json:"failed,omitempty"` // ended without a result
+	// Preset is the one it works by, "" for OwnFree.
+	Preset OwnPreset `json:"preset,omitempty"`
 }
 
 // OnwardDirection is how Galactus understands a project: what the user wants,
@@ -106,7 +147,15 @@ type OnwardDirection struct {
 type Onward struct {
 	Enabled bool `json:"enabled"`
 	// UserID switched it on; its sessions work with their rights.
-	UserID    string          `json:"user_id"`
+	UserID string `json:"user_id"`
+	// Preset is "" as long as nobody has chosen one and it was never on.
+	Preset OwnPreset `json:"preset"`
+	// Wish is what the user wants built, in their words (OwnBuild), and Needs
+	// what a finished version has to do for it.
+	Wish  string    `json:"wish"`
+	Needs []OwnNeed `json:"needs"`
+	// MaxIdeas is how many of its ideas may be open at once.
+	MaxIdeas  int             `json:"max_ideas"`
 	State     OnwardState     `json:"state"`
 	At        time.Time       `json:"at,omitzero"`
 	Reason    string          `json:"reason,omitempty"`
@@ -127,17 +176,35 @@ type OwnIdeaInput struct {
 	Reason   string   `json:"reason"`
 	Priority Priority `json:"priority,omitempty"`
 	After    []string `json:"after,omitempty"`
+	// For are the needs it is built for (OwnBuild), Now how it is today,
+	// measured or seen (OwnPolish).
+	For []string `json:"for,omitempty"`
+	Now string   `json:"now,omitempty"`
 }
 
 type RoundResult struct {
 	Direction string `json:"direction,omitempty"`
 	Found     string `json:"found,omitempty"`
 	Finished  string `json:"finished,omitempty"`
+	// Need and Assumed add to what a finished version has to do; Has, Lacks
+	// and Drop say of one, by ID, what was seen, what is missing, or why it
+	// is not needed after all.
+	Need    []string          `json:"need,omitempty"`
+	Assumed []string          `json:"assumed,omitempty"`
+	Has     map[string]string `json:"has,omitempty"`
+	Lacks   map[string]string `json:"lacks,omitempty"`
+	Drop    map[string]string `json:"drop,omitempty"`
+}
+
+// Empty reports whether nothing was handed in.
+func (r RoundResult) Empty() bool {
+	return r.Direction == "" && r.Found == "" && r.Finished == "" && len(r.Need)+len(r.Assumed)+len(r.Has)+len(r.Lacks)+len(r.Drop) == 0
 }
 
 // OwnRounds takes what the session of a round hands in. Owner:
 // internal/onward.
 type OwnRounds interface {
 	AddOwnIdea(ctx context.Context, sessionID string, in OwnIdeaInput) (Idea, error)
-	EndRound(ctx context.Context, sessionID string, in RoundResult) error
+	// EndRound returns what was added to the needs.
+	EndRound(ctx context.Context, sessionID string, in RoundResult) ([]OwnNeed, error)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -213,7 +214,10 @@ func (r *run) applyPolicy(ctx context.Context) error {
 	}
 	// A skill that cannot be written does not keep the session from
 	// working; the profile's instructions reach the agent either way.
-	if err := r.writeSkills(pol.Skills); err != nil {
+	r.mu.Lock()
+	skills := append(slices.Clone(pol.Skills), presetSkill(r.meta.Preset, r.s.Own)...)
+	r.mu.Unlock()
+	if err := r.writeSkills(skills); err != nil {
 		r.m.log.Warn("session: writing the skills of the project's profile", "session", r.id, "err", err)
 	}
 	return nil

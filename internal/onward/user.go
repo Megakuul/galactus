@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/ownpreset"
 )
 
 // What the user sees and does.
@@ -35,7 +36,11 @@ func (s *Service) said(ctx context.Context, v situation, o own) string {
 }
 
 func (s *Service) view(ctx context.Context, v situation, r *record, state core.OnwardState, reason string, at time.Time) core.Onward {
-	out := core.Onward{Enabled: r.On, UserID: r.User, State: state, Reason: reason, At: at, Direction: r.Direction, Ideas: []core.OwnIdeaView{}, Rounds: []core.RoundView{}}
+	out := core.Onward{Enabled: r.On, UserID: r.User, State: state, Reason: reason, At: at, Direction: r.Direction, Ideas: []core.OwnIdeaView{}, Rounds: []core.RoundView{},
+		Preset: r.Preset, Wish: r.Wish, Needs: append([]core.OwnNeed{}, r.Needs...), MaxIdeas: ownpreset.Of(r.Preset).Ideas}
+	if out.Preset == "" && (r.On || len(r.Rounds) > 0) {
+		out.Preset = core.OwnFree
+	}
 	for _, o := range slices.Backward(r.Ideas) {
 		o.State, _ = s.state(v, o)
 		w := o.OwnIdeaView
@@ -78,16 +83,21 @@ func (s *Service) Status(ctx context.Context, projectID string) (core.Onward, er
 	return s.view(ctx, v, &r, state, reason, at), nil
 }
 
-// Set switches it on for the user of ctx, or off. Off stops a round that is at
-// work; an idea that is being built is finished, because half of it would be
-// worse, and those that wait do not start.
-func (s *Service) Set(ctx context.Context, projectID string, on bool) error {
+// Set switches it on for the user of ctx, or off, and chooses the preset. Off
+// stops a round that is at work; an idea that is being built is finished,
+// because half of it would be worse, and those that wait do not start. Another
+// preset or wish holds from the next round, which begins as soon as what is open is
+// done, also after "finished".
+func (s *Service) Set(ctx context.Context, projectID string, in core.OnwardSet) error {
 	p, err := s.deps.Projects.Get(ctx, projectID)
 	if err != nil {
 		return err
 	}
-	if on && p.Archived {
+	if in.Enabled != nil && *in.Enabled && p.Archived {
 		return fmt.Errorf("%w: project %s is archived", core.ErrConflict, p.Name)
+	}
+	if in.Preset != nil && !ownpreset.Valid(*in.Preset) {
+		return fmt.Errorf("%w: there is no preset %q; there are build, polish and free", core.ErrInvalid, *in.Preset)
 	}
 	v, err := s.look(ctx, projectID)
 	if err != nil {
@@ -95,18 +105,34 @@ func (s *Service) Set(ctx context.Context, projectID string, on bool) error {
 	}
 	stop := ""
 	err = s.change(ctx, projectID, func(r *record) error {
-		if on == r.On {
-			return nil
+		again := false
+		if in.Wish != nil {
+			wish := strings.TrimSpace(*in.Wish)
+			if len([]rune(wish)) > maxWish {
+				return fmt.Errorf("%w: up to %d characters", core.ErrInvalid, maxWish)
+			}
+			if wish != r.Wish {
+				r.Wish, r.WishAt, again = wish, s.now(), cmp.Or(r.Preset, core.OwnFree) == core.OwnBuild
+			}
 		}
-		r.On = on
-		if on {
+		if in.Preset != nil {
+			again = again || *in.Preset != cmp.Or(r.Preset, core.OwnFree)
+			r.Preset = *in.Preset
+		}
+		if r.Preset == core.OwnBuild && r.Wish == "" {
+			return fmt.Errorf("%w: say in a few words what you want built", core.ErrInvalid)
+		}
+		if in.Enabled != nil && *in.Enabled != r.On {
 			// Switching it on asks for a look, also after "finished".
-			r.User, r.Look, r.Fails, r.Next = core.Actor(ctx), true, 0, time.Time{}
-			return nil
+			if r.On = *in.Enabled; r.On {
+				r.User, again = core.Actor(ctx), true
+			} else if n := len(r.Rounds); n > 0 && r.Rounds[n-1].Ended.IsZero() {
+				stop = v.last(r.Rounds[n-1].SessionID).ID
+				r.Rounds[n-1].Ended = s.now()
+			}
 		}
-		if n := len(r.Rounds); n > 0 && r.Rounds[n-1].Ended.IsZero() {
-			stop = v.last(r.Rounds[n-1].SessionID).ID
-			r.Rounds[n-1].Ended = s.now()
+		if again && r.On {
+			r.again()
 		}
 		return nil
 	})
@@ -122,6 +148,75 @@ func (s *Service) Set(ctx context.Context, projectID string, on bool) error {
 	return nil
 }
 
+// again has the next round begin whatever the last one said: the user had a
+// say.
+func (r *record) again() {
+	r.Look, r.Fails, r.Row, r.Next = true, 0, 0, time.Time{}
+}
+
+// SetNeed changes the list of what a finished version has to do; needID "" adds
+// to it. What the user says there stands, and what is planned only for
+// something they took off is not built.
+func (s *Service) SetNeed(ctx context.Context, projectID, needID string, in core.NeedEdit) error {
+	v, err := s.look(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	defer s.wake()
+	return s.change(ctx, projectID, func(r *record) error {
+		if needID == "" {
+			if in.Text == nil {
+				return fmt.Errorf("%w: what should it be able to do?", core.ErrInvalid)
+			}
+			if _, err := r.addNeed(core.OwnNeed{Text: *in.Text, ByUser: true}); err != nil {
+				return err
+			}
+			r.again()
+			return nil
+		}
+		k := slices.IndexFunc(r.Needs, func(n core.OwnNeed) bool { return n.ID == needID })
+		if k < 0 {
+			return fmt.Errorf("entry %s of the list: %w", needID, core.ErrNotFound)
+		}
+		n := &r.Needs[k]
+		if in.Text != nil {
+			text := strings.Join(strings.Fields(*in.Text), " ")
+			if text == "" || len([]rune(text)) > maxNeed {
+				return fmt.Errorf("%w: 1 to %d characters", core.ErrInvalid, maxNeed)
+			}
+			if text != n.Text {
+				n.Text, n.ByUser, n.Assumed, n.Has, n.Seen, n.Round = text, true, false, false, "", 0
+				r.again()
+			}
+		}
+		if in.Dropped == nil || *in.Dropped == (n.Dropped != "") {
+			return nil
+		}
+		if !*in.Dropped {
+			n.Dropped, n.Has, n.Seen, n.Round, n.ByUser, n.Assumed = "", false, "", 0, true, false
+			r.again()
+			return nil
+		}
+		n.Dropped, n.Seen = byUser, ""
+		for i := range r.Ideas {
+			o := &r.Ideas[i]
+			st, _ := s.state(v, *o)
+			needed := slices.ContainsFunc(o.Needs, func(id string) bool { _, err := r.need(id); return err == nil })
+			if needed || !slices.Contains(o.Needs, needID) || st != core.OwnPlanned && st != core.OwnHeld {
+				continue
+			}
+			// A conflict: a session has just been started for it.
+			if err := s.deps.Ideas.RemoveIdea(ctx, o.ID); errors.Is(err, core.ErrConflict) {
+				continue
+			} else if err != nil && !errors.Is(err, core.ErrNotFound) {
+				return err
+			}
+			o.Gone, o.Why, o.RefusedAt = core.OwnRefused, "Taken off the list: "+n.Text, s.now()
+		}
+		return nil
+	})
+}
+
 // SetDirection takes the user's version of how the project is to be
 // understood. What was called finished is looked at again with it.
 func (s *Service) SetDirection(ctx context.Context, projectID, text string) error {
@@ -135,6 +230,7 @@ func (s *Service) SetDirection(ctx context.Context, projectID, text string) erro
 			return nil
 		}
 		r.Direction, r.Corrected = core.OnwardDirection{Text: text, At: s.now(), ByUser: text != ""}, text
+		r.Row = 0
 		r.Look = r.Look || r.Finished != ""
 		return nil
 	})
@@ -148,7 +244,7 @@ func (s *Service) LookAgain(ctx context.Context, projectID string) error {
 		if !r.On {
 			return fmt.Errorf("%w: “Go on your own” is switched off", core.ErrConflict)
 		}
-		r.Look, r.Fails, r.Next = true, 0, time.Time{}
+		r.again()
 		return nil
 	})
 }

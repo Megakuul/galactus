@@ -852,6 +852,7 @@ type harness struct {
 	projectsDep core.Projects
 	// agentPolicy is Deps.AgentPolicy of the next open.
 	agentPolicy func(ctx context.Context, projectID string) (AgentPolicy, error)
+	ownIdea     func(ctx context.Context, projectID, ideaID string) (core.OwnPreset, string)
 }
 
 func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
@@ -911,7 +912,7 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 // open creates a manager on the harness's state, like galactusd starting.
 func (h *harness) open() {
 	h.t.Helper()
-	m, err := New(h.cfg, Deps{Store: h.store, Projects: h.projectsDep, Accounts: h.accounts, Inbox: h.inbox, Bus: h.bus, AgentSocket: h.socket, AgentPolicy: h.agentPolicy})
+	m, err := New(h.cfg, Deps{Store: h.store, Projects: h.projectsDep, Accounts: h.accounts, Inbox: h.inbox, Bus: h.bus, AgentSocket: h.socket, AgentPolicy: h.agentPolicy, OwnIdea: h.ownIdea})
 	if err != nil {
 		h.t.Fatal(err)
 	}

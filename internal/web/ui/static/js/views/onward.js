@@ -5,10 +5,10 @@ import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can, mayManage, mayUse } from '../core/me.js';
-import { onwardState, onwardSummary, ownActions, ownBody, ownGroups, ownOutcome, OWN_STATE } from '../lib/onward.js';
+import { needGroups, needState, onwardState, onwardSummary, ownActions, ownBody, ownGroups, ownOutcome, OWN_STATE, PRESETS, presetMeans, presetTitle } from '../lib/onward.js';
 import { autoText } from '../lib/auto-ideas.js';
 import { markdown } from '../ui/content.js';
-import { button, busy, confirm, empty, errorBox, field, note, pill, setting, sheet, skeleton, timeEl, toast, toastError, toggle } from '../ui/kit.js';
+import { button, busy, choiceCards, confirm, empty, errorBox, field, note, pill, setting, sheet, skeleton, timeEl, toast, toastError, toggle } from '../ui/kit.js';
 
 /** Asks why, which may stay empty; undefined when the user went back. */
 function askWhy({ title, message, label }) {
@@ -30,17 +30,97 @@ export function onwardPanel(panel, project, s) {
   const run = (btn, f) => busy(btn, async () => { show(await f()); });
 
   async function flip(on, input) {
+    const change = { enabled: on };
     if (on) {
+      if (!o.preset) {
+        const preset = await choosePreset();
+        if (!preset) { input.checked = false; return; }
+        change.preset = preset;
+      }
+      const preset = change.preset || o.preset;
+      if (preset === 'build' && !o.wish) {
+        change.wish = await askWish('Next');
+        if (!change.wish) { input.checked = false; return; }
+      }
       const ok = await confirm({
         title: `Let ${project.name} go on by itself?`,
-        message: 'Galactus uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.',
-        detail: 'It works only with allowance and machines you have to spare, after your own sessions and ideas. At most 3 of its ideas are open at once. Each is delivered separately, so you can have a single one undone.',
+        message: [h('b', null, `${presetTitle(preset)}. `), presetMeans(preset)],
+        detail: 'It works only with allowance and machines you have to spare, after your own sessions and ideas. Each change is delivered separately, so you can have a single one undone.',
         confirmLabel: 'Switch on',
       });
       if (!ok) { input.checked = false; return; }
     }
     input.disabled = true;
-    try { show(await api.onward.set(id, on)); } catch (err) { toastError(err); input.checked = !on; load(); } finally { input.disabled = false; }
+    try { show(await api.onward.set(id, change)); } catch (err) { toastError(err); input.checked = !on; load(); } finally { input.disabled = false; }
+  }
+
+  const choosePreset = () => sheet({ title: 'How should it go on?' }, (close) => ({ body: choiceCards(PRESETS, '', close, { label: 'How it goes on' }) }));
+
+  /** Asks for the wish; '' or undefined when the user went back. */
+  function askWish(label) {
+    const text = h('textarea', { class: 'textarea', rows: 5, maxlength: 2000, autofocus: true, placeholder: 'Something so my flatmates and I can split costs' });
+    text.value = o.wish;
+    return sheet({ title: 'What do you want?' }, (close) => {
+      const ok = button(label, { kind: 'primary', onclick: () => close(text.value.trim()) });
+      const check = () => { ok.disabled = !text.value.trim(); };
+      text.addEventListener('input', check);
+      check();
+      return { body: field('In a few words', text, 'It works out the rest and lists it here, so you can correct what it got wrong.'), foot: ok };
+    });
+  }
+
+  /** From the next round on; what is being built is finished. */
+  async function setPreset(value, cards) {
+    const change = { preset: value };
+    if (value === 'build') {
+      change.wish = await askWish(o.enabled ? 'Build it' : 'Save');
+      if (!change.wish) { cards.set(o.preset); return; }
+    }
+    try {
+      show(await api.onward.set(id, change));
+      if (o.enabled) toast(`${presetTitle(value)}: from the next round on. What is planned or being built is finished first.`, { tone: 'ok' });
+    } catch (err) { toastError(err); cards.set(o.preset); }
+  }
+
+  async function changeWish() {
+    const wish = await askWish('Save');
+    if (!wish || wish === o.wish) return;
+    try { show(await api.onward.set(id, { wish })); toast('The next round goes by it.', { tone: 'ok' }); } catch (err) { toastError(err); }
+  }
+
+  function editNeed(n) {
+    const text = h('textarea', { class: 'textarea', rows: 3, maxlength: 300, autofocus: true });
+    text.value = n?.text || '';
+    sheet({ title: n ? 'Correct it' : 'What is missing on the list?' }, (close) => {
+      const save = button('Save', { kind: 'primary', onclick: () => busy(save, async () => { show(await api.onward.need(id, n?.id, { text: text.value })); close(); }) });
+      return { body: field('One thing it should be able to do', text, 'What you write here stands. It is built, and tried before the project counts as finished.'), foot: save };
+    });
+  }
+
+  function needRow(n) {
+    const [label, tone] = needState(n, o.ideas);
+    const acts = h('div', { class: 'idea-row-actions' });
+    if (work && !n.dropped) acts.append(button('Correct', { size: 'sm', kind: 'ghost', icon: 'edit', onclick: () => editNeed(n) }));
+    if (work) {
+      const b = button(n.dropped ? 'Put back' : 'Not needed', { size: 'sm', kind: 'ghost', icon: n.dropped ? 'refresh' : 'x' });
+      b.addEventListener('click', () => run(b, () => api.onward.need(id, n.id, { dropped: !n.dropped })));
+      acts.append(b);
+    }
+    return h('div', { class: 'idea-row' }, h('div', { class: 'grow' },
+      h('div', { class: 'own-title' }, h('span', null, n.text), pill(label, tone, { dot: false }), n.assumed && !n.dropped ? pill('Assumed', 'warning', { dot: false }) : null),
+      n.seen && n.seen !== 'new' ? h('div', { class: 'small muted own-found' }, n.seen) : null), acts);
+  }
+
+  function wishSections() {
+    if (o.preset !== 'build') return [];
+    const { list, gone, works } = needGroups(o.needs);
+    return [
+      section('What you want', manage ? button('Change', { size: 'sm', kind: 'ghost', icon: 'edit', onclick: changeWish }) : null, h('div', { class: 'card own-found' }, o.wish)),
+      section(list.length ? `What it takes: ${works} of ${list.length} work` : 'What it takes', work ? button('Add', { size: 'sm', kind: 'ghost', icon: 'plus', onclick: () => editNeed(null) }) : null,
+        list.length ? h('p', { class: 'small muted' }, 'It is finished when all of this works. “Assumed” is what you did not say: correct it if it is wrong.') : h('p', { class: 'small muted' }, 'The first round works out here what a finished version has to do.'),
+        list.length ? h('div', { class: 'list boxed idea-list' }, list.map(needRow)) : null,
+        gone.length ? h('details', { class: 'own-more' }, h('summary', { class: 'small' }, `${gone.length} not needed`), h('div', { class: 'list boxed idea-list' }, gone.map(needRow))) : null),
+    ];
   }
 
   function editDirection() {
@@ -109,14 +189,18 @@ export function onwardPanel(panel, project, s) {
     again?.addEventListener('click', () => run(again, () => api.onward.look(id)));
     const sw = toggle(o.enabled, flip, 'Go on your own');
     sw.input.disabled = !manage;
+    const cards = choiceCards(PRESETS, o.preset, (v) => setPreset(v, cards), { label: 'How it goes on' });
+    if (!manage) for (const b of cards.querySelectorAll('button')) b.disabled = true;
     const last = o.rounds[0];
     const edit = work ? button(o.direction.text ? 'Correct it' : 'Write it yourself', { size: 'sm', kind: 'ghost', icon: 'edit', onclick: editDirection }) : null;
     render(panel,
       h('div', { class: 'card own-card' },
-        setting('Go on your own', 'Galactus develops the project further by itself: it uses it, finds what holds it back, decides what to improve or add, builds it and looks at the result. You write no requirements.', sw),
+        setting('Go on your own', 'Galactus develops the project further by itself: it uses it, decides what comes next, builds it and looks at the result. You write no requirements.', sw),
+        cards,
         h('div', { class: 'own-state', dataset: { tone: st.tone } }, icon(st.tone === 'warning' ? 'alert' : 'agents'), h('span', { class: 'grow' }, st.text, sum ? h('span', { class: 'muted' }, ` So far: ${sum}.`) : null), again,
           st.needsAuto && can('settings.manage') ? button('To the switch', { size: 'sm', href: `/projects/${id}?tab=ideas` }) : null),
         o.enabled && o.state === 'finished' ? note([h('b', null, 'Finished, because: '), o.reason], { icon: 'check' }) : null),
+      wishSections(),
       o.enabled || o.direction.text ? section('How it understands the project', edit,
         o.direction.text ? h('div', { class: 'card' }, markdown(o.direction.text, { cls: 'md' }), h('p', { class: 'xs faint' }, o.direction.by_user ? 'Corrected by you, ' : 'Written by Galactus, ', timeEl(o.direction.at)))
           : h('p', { class: 'small muted' }, 'The first round writes it down here. You can correct it at any time.')) : null,
