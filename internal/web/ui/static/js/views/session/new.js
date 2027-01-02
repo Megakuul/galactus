@@ -67,7 +67,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   const body = h('div', { class: 'sess-body' }, h('div', { class: 'draft-scroll' }, setup));
 
   const input = h('textarea', { class: 'composer-input', rows: 1, placeholder: 'What should the agent do? Be as specific as you would be with a colleague.', aria: { label: 'First message to the agent' }, enterkeyhint: isTouch() ? 'enter' : 'send' });
-  const sendBtn = h('button', { class: 'composer-send', type: 'submit', title: 'Start the session (Ctrl+Enter)', dataset: { sound: 'none' }, aria: { label: 'Start the session' }, disabled: true }, icon('send'));
+  const sendBtn = h('button', { class: 'composer-send composer-start', type: 'submit', title: 'Start the session (Ctrl+Enter)', dataset: { sound: 'none' } }, h('span', null, 'Start'), icon('send'));
   const summary = h('span', { class: 'composer-hint xs faint truncate' });
   const files = attachments({ onchange: () => paintSend() });
   files.pasteFrom(input);
@@ -92,9 +92,20 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   s.add(() => saveDraft.flush?.());
 
   let starting = false;
-  let canStart = () => false;
+  // What still keeps the chosen sessions from starting: {text, at} or null.
+  let blocked = () => ({ text: 'The projects and accounts are still loading.' });
   let submit = async () => {};
-  const paintSend = () => { sendBtn.disabled = starting || files.pending() || !(input.value.trim() || files.refs().length) || !canStart(); };
+  // The button stays usable and says what is missing: greyed out it looked as
+  // if no session could be started at all.
+  const missing = () => blocked()
+    || (files.pending() ? { text: 'A file is still uploading. Start when it is there.' } : null)
+    || (input.value.trim() || files.refs().length ? null : { text: 'Write what the agent should do, then start.', at: input });
+  let said = '';
+  const paintSend = () => {
+    sendBtn.disabled = starting;
+    // What was missing goes away once it is there; an error stays.
+    if (said && missing()?.text !== said) { said = ''; errEl.hidden = true; }
+  };
   const given = draftFiles;
   draftFiles = null;
   if (given) files.put(given);
@@ -110,7 +121,16 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (sendBtn.disabled) return;
+    if (starting) return;
+    const lack = missing();
+    if (lack) {
+      said = lack.text;
+      errEl.hidden = false;
+      mount(errEl, note(said, { icon: 'info' }));
+      if (lack.at === input) input.focus();
+      else lack.at?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     starting = true;
     paintSend();
     errEl.hidden = true;
@@ -175,7 +195,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     function paintProjects() {
       mount(projectChips, projects.map((p) => {
-        const b = h('button', { class: 'chip', type: 'button', aria: { pressed: String(pickedProjects.has(p.id)) } }, projectMark(p, { size: 20 }), h('span', { class: 'truncate' }, p.name));
+        const b = h('button', { class: 'chip project-pick', type: 'button', aria: { pressed: String(pickedProjects.has(p.id)) } }, projectMark(p, { size: 20 }), h('span', { class: 'truncate' }, p.name), h('span', { class: 'project-pick-check' }, icon('check')));
         b.addEventListener('click', (e) => {
           // A plain click switches the project; with Shift or Ctrl it joins
           // or leaves the selection.
@@ -300,6 +320,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       summary.textContent = parts.join(' · ');
       subEl.textContent = !n ? 'Choose the project first' : n > 1 ? `Starts ${n} sessions with your first message` : 'Starts with your first message';
       sendBtn.title = n > 1 ? `Start ${n} sessions (Ctrl+Enter)` : 'Start the session (Ctrl+Enter)';
+      sendBtn.firstChild.textContent = n > 1 ? `Start ${n}` : 'Start';
       several.textContent = n > 1 ? `${plural(pickedProjects.size, 'project')} × ${plural(pickedAgents.size, 'agent')}: ${n} sessions run in parallel from the same message, each on its own branch.` : '';
       several.hidden = n < 2;
       paintSend();
@@ -307,7 +328,12 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     function paint() { paintProjects(); paintAgents(); paintAccount(); paintModels(); paintEffort(); paintSummary(); }
 
-    canStart = () => combos().length > 0 && combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent && usableIn(c.project, a)));
+    blocked = () => {
+      if (!pickedProjects.size) return { text: 'Choose the project first.', at: projectChips };
+      const c = combos().find((x) => !data.accounts.value.some((a) => a.provider === x.agent && usableIn(x.project, a)));
+      if (!c) return null;
+      return { text: `${data.projectName(c.project)} has no ${agentLabel(c.agent)} account to work with. Choose another agent or add an account.`, at: agentOpts };
+    };
     submit = async (text) => {
       if (query.idea && !(await mayStartEarly(query.idea))) return;
       const agent = one();

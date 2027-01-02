@@ -808,6 +808,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
 
 - **Wants:** Use short moments: see, answer, write down, test.
 - **Behaves:** A web app that fits a phone and can be installed there.
+  What is chosen stands out at a glance, and a button that starts or sends does not look switched off
+  because nothing is written yet: pressed, it says what is missing ("its very unclear whats selected", 2027-01-02).
 - **Proof:** On the bus: answer a question, open the deployed application, write an idea.
 - **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For
   real:** in daily use; not looked at by this check.

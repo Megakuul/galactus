@@ -484,8 +484,8 @@ a session from this idea** on an idea) opens the session window itself, not
 a form in front of it: above the message box you pick the project, the
 agent, the model and its effort from what the accounts' CLIs listed (or type
 a model name; nothing chosen means the CLI's default), and under **More**
-the account (empty: the pool chooses) and a title. The session starts with
-your first message. The last project, agent and model are remembered. Saved
+the account (empty: the pool chooses) and a title. **Start** sends your
+first message and with it starts the session; if something is missing, it says what. The last project, agent and model are remembered. Saved
 **Quick prompts** (managed under **Profile > Quick prompts**) fill the
 message box.
 

@@ -73,7 +73,7 @@ export function createComposer(model, opts) {
   actionsBtn.setAttribute('aria-haspopup', 'menu');
   const stopBtn = h('button', { class: 'composer-stop', type: 'button', title: 'Interrupt the agent (Esc)', aria: { label: 'Interrupt the agent' }, hidden: true }, icon('stop'));
   // Silent on the press: the message is heard when it has gone (send/queue).
-  const sendBtn = h('button', { class: 'composer-send', type: 'submit', title: 'Send (Ctrl+Enter)', dataset: { sound: 'none' }, aria: { label: 'Send' }, disabled: true }, icon('send'));
+  const sendBtn = h('button', { class: 'composer-send', type: 'submit', title: 'Send (Ctrl+Enter)', dataset: { sound: 'none' }, aria: { label: 'Send' } }, icon('send'));
   // Says where the text goes: the box for ideas looks alike and does something else.
   const destEl = h('div', { class: 'composer-dest' });
   const nowBtn = h('button', { class: 'btn btn-sm btn-ghost composer-now', type: 'button', hidden: true, title: 'Interrupt the current turn and deliver this message at once' }, icon('bolt'), 'Send now');
@@ -99,7 +99,7 @@ export function createComposer(model, opts) {
   const saveDraft = debounce(() => prefs.drafts.set(id, input.value), 300);
   const ready = () => !files.pending() && (input.value.trim() !== '' || files.refs().length > 0);
   const paintSend = () => {
-    sendBtn.disabled = !ready() || sending;
+    sendBtn.disabled = sending;
     const state = model.session.value ? model.session.value.state : 'idle';
     const running = state === 'running';
     const paused = state === 'paused' || model.tl.pausing;
@@ -147,7 +147,14 @@ export function createComposer(model, opts) {
     }
   }
 
-  form.addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (ready() || sending) { send(); return; }
+    // Nothing to send yet: lead to the field instead of looking switched off.
+    setPreview(false);
+    input.focus();
+    toast(files.pending() ? 'A file is still uploading.' : 'Write a message first.');
+  });
   stopBtn.addEventListener('click', () => busy(stopBtn, async () => { await model.interrupt(); toast('Interrupt sent.', { tone: 'ok' }); }));
 
   input.addEventListener('input', () => { fit(); paintSend(); saveDraft(); paintSlash(); });

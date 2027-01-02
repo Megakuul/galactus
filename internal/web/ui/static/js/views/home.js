@@ -51,9 +51,11 @@ export function ideaBox(s, { projectID = '', onSaved, autofocus = false } = {}) 
   const proj = projectSelect(projectID);
   const after = afterPicker({ projectID: proj.value });
   const err = h('div');
-  const save = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Save idea');
-  const start = h('button', { class: 'btn', type: 'button', disabled: true, title: 'Start a session with this as the prompt' }, icon('play'), 'Start now');
-  const ready = () => { save.disabled = start.disabled = !text.value.trim() || files.pending(); };
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save idea');
+  const start = h('button', { class: 'btn', type: 'button', title: 'Start a session with this as the prompt' }, icon('play'), 'Start now');
+  // With nothing written both still work: Start now opens the empty session,
+  // Save idea leads to the field. Greyed out they looked switched off.
+  const ready = () => { save.disabled = start.disabled = files.pending(); };
   text.addEventListener('input', ready);
   // Says where the text goes: the message box of a session looks alike and does something else.
   const says = h('span');
@@ -66,6 +68,7 @@ export function ideaBox(s, { projectID = '', onSaved, autofocus = false } = {}) 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (save.disabled) return;
+    if (!text.value.trim()) { text.focus(); toast('Write the idea first.'); return; }
     busy(save, async () => {
       const idea = await api.ideas.add(proj.value, text.value.trim(), files.refs(), after.ids());
       files.clear();
