@@ -597,8 +597,8 @@ of the project's agent, or of another agent while that one is at its limit.
 **Resync requirements** on a project's page starts one session that goes through
 all of it: the project's documents, its ideas, and every message and answer of
 the users in its sessions, closed ones too (not those that were deleted, and not
-the chats of Ask, which are private). In a project others can work in, what they wrote is left out, unless the owner
-trusts them: what the owner approved of it is in the code and the documents already. The session
+the chats of Ask, which are private). In a project others can work in, what they wrote is left out, and all
+that was said in a session after they had a part in it, unless the owner trusts them: what the owner approved of it is in the code and the documents already. The session
 
 - adds requests that were never written down to `docs/REQUESTS.md`,
 - checks each against the code and the running program, with several sub-agents

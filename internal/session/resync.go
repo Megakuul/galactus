@@ -176,33 +176,78 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 		}
 		return false, nil
 	}
-	titles := map[string]string{}
+	// From the first part somebody else had in a working tree on, all that was
+	// said there is about their request as well, also what the owner answered.
+	since := map[string]time.Time{}
+	note := func(tree string, parts []core.Asked) error {
+		for _, a := range parts {
+			f, err := isForeign(a.UserID)
+			if err != nil {
+				return err
+			}
+			if t, there := since[tree]; f && (!there || a.At.Before(t)) {
+				since[tree] = a.At
+			}
+		}
+		return nil
+	}
+	trees := map[string]string{} // by session, deleted ones too
 	for _, s := range sessions {
+		trees[s.ID] = s.Checkout()
 		parts, err := m.askedOf(ctx, s)
+		if err == nil {
+			err = note(s.Checkout(), append(parts, answersTo(all, map[string]bool{s.ID: true})...))
+		}
 		if err != nil {
 			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
 		}
-		f, err := isForeign(userIDs(parts)...)
-		if err != nil {
+	}
+	gone, err := m.goneSessions(ctx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	for id, g := range gone {
+		trees[id] = g.CheckoutID
+		if err := note(g.CheckoutID, g.Asked); err != nil {
 			return "", err
 		}
-		if titles[s.ID] = fmt.Sprintf("%q", oneLine(s.Title, 200)); f {
-			titles[s.ID] = "(others had a part in it)" // the title is their words
+	}
+	// counts reports whether what was said in a session at a time is the
+	// owner's. Nobody can tell for one that is not known.
+	counts := func(session string, at time.Time) (bool, error) {
+		tree, known := trees[session]
+		if !known {
+			f, err := isForeign("")
+			return !f, err
+		}
+		t, theirs := since[tree]
+		return !theirs || at.Before(t), nil
+	}
+	titles := map[string]string{}
+	for _, s := range sessions {
+		if titles[s.ID] = fmt.Sprintf("%q", oneLine(s.Title, 200)); hasKey(since, s.Checkout()) {
+			titles[s.ID] = "(others had a part in it)" // the title may be their words
 		}
 	}
-	answer := func(q core.Question) (requestEntry, error) {
-		f := false
-		if q.Answered && (q.AnsweredBy != "" || !strings.HasPrefix(q.Answer, withdrawnMark)) {
-			var err error
-			if f, err = isForeign(q.AnsweredBy); err != nil {
-				return requestEntry{}, err
+	answers := func(qs []core.Question) (out []requestEntry, err error) {
+		for _, q := range qs {
+			ok, err := counts(q.SessionID, q.AskedAt)
+			if err != nil {
+				return nil, err
 			}
+			if !ok {
+				theirs++
+				continue
+			}
+			if ok, err = counts(q.SessionID, q.AnsweredAt); err != nil {
+				return nil, err
+			} else if q.Answered && !ok {
+				theirs++
+				q.Answer = ""
+			}
+			out = append(out, questionEntry(q))
 		}
-		if f {
-			theirs++
-			q.Answer = ""
-		}
-		return questionEntry(q), nil
+		return out, nil
 	}
 
 	var b strings.Builder
@@ -252,18 +297,16 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 
 	b.WriteString("\n# Sessions, oldest first\n")
 	for _, s := range sessions {
-		entries, skipped, others, err := m.asked(ctx, s, ideas, mayPass, isForeign)
+		entries, skipped, others, err := m.asked(ctx, s, ideas, mayPass, counts)
 		if err != nil {
 			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
 		}
 		left, theirs = left+skipped, theirs+others
-		for _, q := range questions[s.ID] {
-			e, err := answer(q)
-			if err != nil {
-				return "", err
-			}
-			entries = append(entries, e)
+		more, err := answers(questions[s.ID])
+		if err != nil {
+			return "", err
 		}
+		entries = append(entries, more...)
 		delete(questions, s.ID)
 		slices.SortStableFunc(entries, func(a, b requestEntry) int { return a.at.Compare(b.at) })
 		if len(entries) == 0 && s.State == core.SessionClosed {
@@ -284,13 +327,11 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 
 	var orphans []requestEntry
 	for _, qs := range questions {
-		for _, q := range qs {
-			e, err := answer(q)
-			if err != nil {
-				return "", err
-			}
-			orphans = append(orphans, e)
+		more, err := answers(qs)
+		if err != nil {
+			return "", err
 		}
+		orphans = append(orphans, more...)
 	}
 	if len(orphans) > 0 {
 		slices.SortFunc(orphans, func(a, b requestEntry) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.text, b.text)) })
@@ -300,13 +341,15 @@ func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.
 		}
 	}
 	if theirs > 0 {
-		fmt.Fprintf(&b, "\n# Of other people\n\n%d messages, answers or ideas of people whose work the owner of this project has to approve are left out. They are no requirements. What was approved of it is in the code and the documents.\n", theirs)
+		fmt.Fprintf(&b, "\n# Of other people\n\n%d messages, questions, answers or ideas are left out: those of people whose work the owner of this project has to approve, and what was said in a session after they had a part in it. They are no requirements. What was approved of it is in the code and the documents.\n", theirs)
 	}
 	if left > 0 {
 		fmt.Fprintf(&b, "\n# Left out\n\n%d messages or ideas of users who are blocked, or that Galactus has not checked yet.\n", left)
 	}
 	return b.String(), nil
 }
+
+func hasKey[V any](m map[string]V, k string) bool { _, ok := m[k]; return ok }
 
 func userIDs(asked []core.Asked) (out []string) {
 	for _, a := range asked {
@@ -336,7 +379,7 @@ func questionEntry(q core.Question) requestEntry {
 
 // asked is what users wrote in a session, how much of it is left out, and how
 // much because it is of people whose work the owner has to approve.
-func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool, isForeign func(...string) (bool, error)) (out []requestEntry, left, theirs int, err error) {
+func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool, counts func(session string, at time.Time) (bool, error)) (out []requestEntry, left, theirs int, err error) {
 	meta, err := m.loadMeta(ctx, s.ID)
 	if err != nil {
 		return nil, 0, 0, err
@@ -349,12 +392,11 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 	task := meta.DelegateOf != ""
 	for _, e := range events {
 		var d struct {
-			Text      string   `json:"text"`
-			By        string   `json:"by"`
-			From      []string `json:"from"`
-			Auto      bool     `json:"auto"`
-			Synthetic bool     `json:"synthetic"`
-			Parent    string   `json:"parent_tool_use_id"`
+			Text      string `json:"text"`
+			By        string `json:"by"`
+			Auto      bool   `json:"auto"`
+			Synthetic bool   `json:"synthetic"`
+			Parent    string `json:"parent_tool_use_id"`
 		}
 		if json.Unmarshal(e.Data, &d) != nil || d.Auto || d.Synthetic || d.Parent != "" || strings.TrimSpace(d.Text) == "" || notAsked(d.Text) {
 			continue
@@ -367,13 +409,9 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 			left++
 			continue
 		}
-		who := d.From
-		if d.By != "" || len(who) == 0 {
-			who = []string{d.By}
-		}
-		if f, err := isForeign(who...); err != nil {
+		if ok, err := counts(s.ID, e.Time); err != nil {
 			return nil, 0, 0, err
-		} else if f {
+		} else if !ok {
 			theirs++
 			continue
 		}
@@ -403,9 +441,15 @@ func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, 
 		if len(who) == 0 {
 			who = []string{q.Author}
 		}
-		if f, err := isForeign(who...); err != nil {
+		ok, err := counts(s.ID, q.Time)
+		if err != nil {
 			return nil, 0, 0, err
-		} else if f {
+		}
+		f, err := isForeign(who...) // it has not reached the session yet
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		if f || !ok {
 			theirs++
 			continue
 		}

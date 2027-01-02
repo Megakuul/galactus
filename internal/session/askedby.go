@@ -143,19 +143,19 @@ type goneSession struct {
 
 const goneNamespace = "session.gone"
 
-func (m *Manager) goneSessions(ctx context.Context, projectID string) ([]goneSession, error) {
+func (m *Manager) goneSessions(ctx context.Context, projectID string) (map[string]goneSession, error) {
 	all, err := m.deps.Store.KVList(ctx, goneNamespace)
 	if err != nil {
 		return nil, err
 	}
-	var out []goneSession
+	out := map[string]goneSession{}
 	for id, b := range all {
 		var g goneSession
 		if err := json.Unmarshal(b, &g); err != nil {
 			return nil, fmt.Errorf("deleted session %s: %w", id, err)
 		}
 		if g.ProjectID == projectID {
-			out = append(out, g)
+			out[id] = g
 		}
 	}
 	return out, nil

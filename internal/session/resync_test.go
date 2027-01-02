@@ -121,9 +121,14 @@ func TestResyncLeavesOthersOut(t *testing.T) {
 		h.waitEvent(s.ID, 0, core.EventAssistant, "")
 		return h.waitState(s.ID, core.SessionIdle)
 	}
-	begin("mate", "say:frogs_everywhere")
+	theirs := begin("mate", "say:frogs_everywhere")
+	now := time.Now()
+	// The owner answers in it, and it is the same request still.
+	h.inbox.put(core.Question{ID: "q2", ProjectID: "p1", SessionID: theirs.ID, Text: "Frogs on every page?", AskedAt: now, Answered: true, Answer: "Only the header", AnsweredBy: "owner", AnsweredAt: now})
+	h.inbox.put(core.Question{ID: "q3", ProjectID: "p1", SessionID: theirs.ID, Text: "Frogs in the docs too?", AskedAt: now})
+	h.inbox.put(core.Question{ID: "q4", ProjectID: "p1", SessionID: "deleted", Text: "More frogs?", AskedAt: now})
 	mine := begin("owner", "say:a_search_box")
-	h.inbox.put(core.Question{ID: "q1", ProjectID: "p1", SessionID: mine.ID, Text: "Which name?", Answered: true, Answer: "Frogs", AnsweredBy: "mate"})
+	h.inbox.put(core.Question{ID: "q1", ProjectID: "p1", SessionID: mine.ID, Text: "Which name?", AskedAt: time.Now(), Answered: true, Answer: "Frogs", AnsweredBy: "mate", AnsweredAt: time.Now().Add(time.Second)})
 	h.inbox.mu.Lock()
 	h.inbox.ideas = []core.Idea{
 		{ID: "i1", ProjectID: "p1", Text: "rename it to Frogs", UserID: "mate"},
@@ -136,7 +141,7 @@ func TestResyncLeavesOthersOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := h.requestsOf(s)
-	if strings.Contains(strings.ToLower(got), "frogs") {
+	if strings.Contains(strings.ToLower(got), "frogs") || strings.Contains(got, "Only the header") {
 		t.Errorf("somebody else's request is in it:\n%s", got)
 	}
 	for _, want := range []string{"a_search_box", "a light mode", "Which name?", "# Of other people"} {
