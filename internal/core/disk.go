@@ -130,6 +130,29 @@ type DiskUsage struct {
 	// Work is what is being done about them and what was done lately, the
 	// newest first.
 	Work []DiskWork `json:"work"`
+	// Limits is what is cleaned by itself, and when.
+	Limits []CleanLimit `json:"limits"`
+	// Store is about the server's own Nix store; nil where there is none.
+	Store *StoreCleanup `json:"store,omitempty"`
+}
+
+// CleanLimit says for something that grows how long or how much of it stays.
+type CleanLimit struct {
+	Name  string `json:"name"`
+	Limit string `json:"limit"`
+}
+
+// StoreCleanup is the last collection of garbage in the server's Nix store.
+type StoreCleanup struct {
+	At         time.Time `json:"at,omitzero"` // when it ended; zero: none yet
+	FreedBytes uint64    `json:"freed_bytes"`
+	Error      string    `json:"error,omitempty"`
+	// Stage is how short space was then: 1 below BelowBytes, 2 below WarnGB, 3
+	// below StopGB.
+	Stage   int  `json:"stage,omitempty"`
+	Running bool `json:"running,omitempty"`
+	// BelowBytes: with less free on its disk, garbage is collected.
+	BelowBytes uint64 `json:"below_bytes,omitempty"`
 }
 
 // DiskMain is the ID of the disk with the data directory.

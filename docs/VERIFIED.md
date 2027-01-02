@@ -860,6 +860,20 @@ Not run: the same on macOS or Windows.
 The leftovers on `linus.desktop.home` are largely old versions of its owner's own
 programs; asked, the owner wants those deleted too, on every machine.
 
+### The server cleans itself (D208): what was run
+
+- `checks.vm-upkeep` (2027-01-02): a virtual server with the real galactusd, Nix and its daemon, 20 GB of disk and the
+  limits 6 and 3. With 9.0 GB free the store was cleaned by itself, before the warning level: 3.3 GB in 4 seconds;
+  a program of galactusd's user that runs without a root stayed, and so did the earlier system, to which the server went back. Below the warning
+  level one more collection, then none, also after a restart. An old log of a Nix build went, a new one stayed; the
+  limits of the journal and crash dumps were in their files; the folder of interrupted work was gone after a restart.
+- `checks.self-update` (the download cache goes above 2 GB, also after a failed update, with stand-ins), `checks.caddyfile`
+  (the limits of the access logs are accepted by the real Caddy), `internal/disk` (when it is due, over two days).
+- The console with demo data in Chromium at 390 and 1280 pixels.
+
+Not run: the real server; a real agent's session during a collection (the program above stood in for it); the
+installation of a machine meanwhile (only that it is waited for, in `internal/disk`); nginx; rotation of a full access log.
+
 ### A full disk (D83 and later): what was run
 
 Tests use small stand-in files and a made-up reading of the free space.
@@ -2235,7 +2249,7 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   leftover icon): all passed. The lists of earlier requests were written by hand after `REQUESTS.md`, not read from the real server.
 - **Not tried:** Codex or Antigravity as the judge, two real people, a real phone, Discord.
 
-## The owner's approval before deliveries and deployments (D208), 2027-01-02
+## The owner's approval before deliveries and deployments (D209), 2027-01-02
 
 - `internal/e2e` `TestOwnerApprovesTheWorkOfOthers`, the proof of R11.14 with the real galactusd, a stand-in for the agent and for GitHub: the owner's
   session ships at once. Another administrator starts a session, answers a question in a session of the owner, and writes an idea that starts by itself.
@@ -2248,5 +2262,9 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
   a clean merge or rebase of an approved commit and what does not. `internal/deploy` `TestGateBeforeDeployments`: deploying and rolling back.
 - `internal/approval`: whose part counts, trust, a part nobody can name, failures of every store (always no), replaced, used and refused requests.
   `internal/access`, `internal/api`: who can hand on, trust, remove and make links.
+- After a fresh agent looked for ways around it: commits of a deleted session or of a branch nobody knows, part of another branch, an idea somebody
+  edited, and no follow-up or closing while the owner decides (`internal/approval`, `internal/project` `TestWithOtherSessions`, `internal/inbox`,
+  `internal/session` `TestDeleteSession`, `TestEditedIdeaAndWaitingWork`). `internal/api` `TestOwnership`: who changes the rules for all
+  projects, and a project's name and audience. Not tested: what people tell a round of "Go on your own"; that code was only read.
 - In Chromium against the demo server at 390 and 1280 pixels: the request on Home with words and pictures, and whom the owner trusts under Settings.
 - **Not tried:** two real people, a real phone, real Discord, a real cluster, `galactus-owner` on a real server.

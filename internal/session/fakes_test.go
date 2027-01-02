@@ -731,6 +731,17 @@ func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, 
 	return out, nil
 }
 
+func (i *fakeInbox) GetIdea(_ context.Context, id string) (core.Idea, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for _, i := range i.ideas {
+		if i.ID == id {
+			return i, nil
+		}
+	}
+	return core.Idea{}, core.ErrNotFound
+}
+
 func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()

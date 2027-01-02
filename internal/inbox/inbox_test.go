@@ -688,6 +688,9 @@ func TestEditAndRemoveIdea(t *testing.T) {
 	if stored, _ := ib.GetIdea(ctx, idea.ID); stored.Text != "y" {
 		t.Errorf("stored %+v", stored)
 	}
+	if len(got.Earlier) != 1 || got.Earlier[0].UserID != idea.UserID || got.Earlier[0].Text != idea.Text {
+		t.Errorf("who wrote it first is lost: %+v", got.Earlier)
+	}
 	if _, err := ib.EditIdea(ctx, idea.ID, "u2", " ", nil); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("empty text: %v", err)
 	}

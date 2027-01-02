@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -200,6 +201,21 @@ func TestOwnership(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/users/"+bob.ID+"/passkey-link", ""), 403)
 	wantStatus(t, e.do("DELETE", "/api/v1/users/"+bob.ID, ""), 409)
 	wantStatus(t, e.do("POST", "/api/v1/projects/p-new/delete", `{"confirm":"slug-p-new"}`), 403)
+	// Nor do they change what the owner's own sessions follow.
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p-new", `{"name":"Frogs"}`), 403)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p-new", `{"audience":"production"}`), 403)
+	second := e.user("Second", access.RoleAdmin)
+	for user, want := range map[string]bool{boss.ID: true, second.ID: false} {
+		u, err := e.srv.access.User(context.Background(), user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("PUT", "/", nil)
+		r = r.WithContext(core.WithActor(context.WithValue(r.Context(), userKey{}, u), user))
+		if err := e.srv.forAll(r); (err == nil) != want {
+			t.Errorf("%s changes the rules for all projects: %v", u.Name, err)
+		}
+	}
 
 	e.loginAs(eve)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p-new", ""), 200)

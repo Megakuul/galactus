@@ -254,7 +254,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		cfg: cfg, store: store, projects: projects, nodes: nodes, bus: bus,
 		dir: filepath.Join(cfg.DataDir, "deploy"), rem: rem, tm: tm,
 		busy:            map[hold]string{},
-		keepDeployments: 50, keepAudit: 5000,
+		keepDeployments: KeepDeployments, keepAudit: 5000,
 		active:       map[string]chan struct{}{},
 		runs:         map[string]*run{},
 		began:        make(chan struct{}),
@@ -498,6 +498,9 @@ func (s *Service) pruneAudit(ctx context.Context) {
 		}
 	}
 }
+
+// KeepDeployments is how many ended deployments stay, with their logs.
+const KeepDeployments = 50
 
 // pruneDeployments keeps the newest keepDeployments finished deployments of
 // a project in a cluster, with their logs. Older ones stay while a rollback

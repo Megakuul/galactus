@@ -656,10 +656,13 @@ project.
   sessions that write to it are held and continue by themselves (D190). The warning leads to
   these actions and says what Galactus is doing. The database holds only recent session
   events; older ones are in files on any disk and shown as before (D192). Saved states
-  of sessions take no space for what the project's repository has (D193).
+  of sessions take no space for what the project's repository has (D193). "Logs and system, etc on
+  the galactus node [are] over time automatically cleaned": garbage in the server's Nix store goes
+  before anybody is warned, every log, cache and leftover has a limit, and the console says which (D208).
 - **Proof:** Fill the main disk while a session works: everything goes to the second one, the
   session finishes its turn and answers the message that waited. Fill the second disk: a
-  warning names it, its caches are deleted, and new work goes to the other one.
+  warning names it, its caches are deleted, and new work goes to the other one. With garbage in the
+  Nix store of a nearly full disk, room comes back by itself before new work is refused.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
   files moved to it by themselves on 2026-12-29 when the main one got short.
 
@@ -1282,7 +1285,7 @@ Code in `internal/access`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 - **Note:** A lone administrator needs a command on the server
   that logs nobody else out: `galactus-owner passkey-link NAME` (user guide, section 1). Somebody who owns
-  a project others work in gets a link only from themselves or from there (D208).
+  a project others work in gets a link only from themselves or from there (D209).
 
 ### R11.13 Nobody makes a joke of your project
 
@@ -1314,13 +1317,14 @@ Code in `internal/access`.
   own words, the commits, the files, pictures where the look changes, **Approve** and **Refuse**. Approval covers exactly
   these commits; refused ones never go. Only the owner decides, hands the project on, and says, with their passkey, whose work
   goes through without asking: nobody's at first. What the owner asks for, and "Go on your own" that they switched on, goes as
-  before. When it cannot be told who asked, it waits. Work that was open when this arrived is covered (D208).
+  before. When it cannot be told who asked, it waits. Work that was open when this arrived is covered (D209).
 - **Proof:** Another administrator starts a session, answers a question of one of yours and writes an idea that starts by
   itself. Nothing of the three reaches the default branch until you approve, whatever the texts say, and they can neither
   approve it nor make themselves the owner. Your own work ships as before (`TestOwnerApprovesTheWorkOfOthers`).
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 - **Note:** Galactus cannot stop who pushes to GitHub with a login of their own there, or who is root on the server. What is on
-  the default branch can be deployed and rolled back by hand by those who may deploy. A session stays marked for as long as it
+  the default branch can be deployed and rolled back by hand by those who may deploy. The rules for all projects, which every agent
+  follows, are written by the administrator who has been here longest; they hold in the projects of others too. A session stays marked for as long as it
   lives; start a new one for work that is yours alone.
 
 ## Not planned

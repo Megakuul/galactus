@@ -486,6 +486,10 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
+	if err := s.forAgents(r, in); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	// The projects service validates every field (core.ErrInvalid is 400)
 	// and changes nothing when one is refused.
 	if in.AccountID != nil && *in.AccountID != "" && !s.allow(w, r, access.Account, *in.AccountID, access.Use) {
@@ -523,6 +527,20 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
+}
+
+// forAgents refuses a change of what shapes the work of every session, the
+// owner's too, unless the owner or somebody they trust makes it.
+func (s *Server) forAgents(r *http.Request, in core.UpdateProject) error {
+	p, err := s.deps.Projects.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	differs := func(to *string, is string) bool { return to != nil && strings.TrimSpace(*to) != is }
+	if differs(in.Name, p.Name) || differs(in.Audience, p.Audience) || differs(in.Delivery, p.Delivery) || differs(in.AITraces, p.AITraces) {
+		return s.approvals.ByHand(r.Context(), p.ID)
+	}
+	return nil
 }
 
 // setRepository links the project to another GitHub repository.

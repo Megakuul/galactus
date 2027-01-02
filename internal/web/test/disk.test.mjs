@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanedText, diskBanner, freeText, gbChoices, lossText, moveChoices, packNote, roomChoices, usageRows, workText } from '../ui/static/js/lib/disk.js';
+import { cleanedText, diskBanner, freeText, gbChoices, limitRows, lossText, moveChoices, packNote, roomChoices, storeText, usageRows, workText } from '../ui/static/js/lib/disk.js';
 
 const GB = 2 ** 30;
 
@@ -87,4 +87,15 @@ test('work under way shows how far it is, and then what it gave', () => {
   assert.match(workText(w).text, /1 GiB of 4 GiB · Main disk to sdb/);
   assert.match(workText({ ...w, state: 'done', freed_bytes: 4 * GB, auto: true }).text, /^Freed 4 GiB.*by itself/);
   assert.equal(workText({ ...w, state: 'waiting', detail: 'Copied.' }).fraction, null);
+});
+
+test('what is cleaned by itself is said, also by a server that does not know it', () => {
+  assert.deepEqual(limitRows({}), []);
+  assert.deepEqual(limitRows({ limits: [{ name: 'Output of jobs', limit: 'after 30 days' }] }), [{ title: 'Output of jobs', text: 'After 30 days' }]);
+  assert.equal(storeText(undefined), null);
+  assert.equal(storeText({ freed_bytes: 0, below_bytes: 12 * GB }).last, 'Not needed yet');
+  assert.match(storeText({ freed_bytes: 0, below_bytes: 12 * GB }).rule, /less than 12 GiB is free/);
+  assert.match(storeText({ at: '2027-01-02T10:00:00Z', freed_bytes: 4 * GB }).last, /freed 4 GiB/);
+  assert.match(storeText({ at: '2027-01-02T10:00:00Z', freed_bytes: 0 }).last, /nothing to delete/);
+  assert.equal(storeText({ at: '2027-01-02T10:00:00Z', freed_bytes: 0, error: 'not allowed' }).failed, true);
 });

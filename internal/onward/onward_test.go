@@ -19,6 +19,7 @@ type world struct {
 	stages     map[string]core.IdeaStage
 	sessions   []core.Session
 	questions  []core.Question
+	asked      []core.Asked
 	tip        string
 	closed     []string
 	prClosed   bool
@@ -57,8 +58,9 @@ func (w *world) FinishIdea(_ context.Context, id string, _ bool) error {
 func (w *world) Stages(context.Context, string) (map[string]core.IdeaStage, error) {
 	return w.stages, nil
 }
-func (w *world) Open(context.Context, string) ([]core.Question, error) { return w.questions, nil }
-func (w *world) List(context.Context, string) ([]core.Session, error)  { return w.sessions, nil }
+func (w *world) Open(context.Context, string) ([]core.Question, error)         { return w.questions, nil }
+func (w *world) List(context.Context, string) ([]core.Session, error)          { return w.sessions, nil }
+func (w *world) AskedBy(context.Context, string, string) ([]core.Asked, error) { return w.asked, nil }
 func (w *world) Close(_ context.Context, id string) error {
 	w.closed = append(w.closed, id)
 	w.set(id, core.SessionClosed)

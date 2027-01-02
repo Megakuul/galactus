@@ -128,6 +128,11 @@ func newCleanup(dir string) *cleanup {
 
 // ---------------------------------------------------------------- settings
 
+// CleanupSettings is what is in force, without looking at the sessions.
+func (m *Manager) CleanupSettings(ctx context.Context) (core.CleanupSettings, error) {
+	return m.cleanupSettings(ctx)
+}
+
 func (m *Manager) cleanupSettings(ctx context.Context) (core.CleanupSettings, error) {
 	set := core.DefaultCleanupSettings
 	b, err := m.deps.Store.KVGet(ctx, kvNamespace, cleanupKey)
@@ -198,6 +203,7 @@ type survey struct {
 	byID      map[string]core.Session
 	ideas     map[string]bool // sessions started from an idea
 	questions map[string][]core.Question
+	approvals map[string]bool // working trees whose work the owner has to approve
 }
 
 func (m *Manager) survey(ctx context.Context) (survey, error) {
@@ -224,6 +230,11 @@ func (m *Manager) survey(ctx context.Context) (survey, error) {
 	}
 	for _, q := range questions {
 		v.questions[q.SessionID] = append(v.questions[q.SessionID], q)
+	}
+	if m.deps.Approvals != nil {
+		if v.approvals, err = m.deps.Approvals(ctx); err != nil {
+			return v, err
+		}
 	}
 	return v, nil
 }
@@ -276,6 +287,9 @@ func (m *Manager) assess(ctx context.Context, v survey, s core.Session, set core
 	}
 	if meta.Turn != "" {
 		return kept("its last turn was cut off")
+	}
+	if v.approvals[s.Checkout()] {
+		return kept("its work waits for the approval of the project's owner")
 	}
 	since, answered := s.UpdatedAt, false
 	later := func(t time.Time) {
@@ -901,6 +915,9 @@ func (m *Manager) Delete(ctx context.Context, sessionID string) error {
 	}
 	if s.State != core.SessionClosed {
 		return fmt.Errorf("session %s is not closed: %w", sessionID, core.ErrConflict)
+	}
+	if err := m.rememberAsked(ctx, s); err != nil {
+		return fmt.Errorf("keep who had a part in the session: %w", err)
 	}
 	if err := m.deps.Store.DeleteSession(ctx, sessionID); err != nil {
 		return err

@@ -1,7 +1,7 @@
 // Package approval is the lock in front of what a project delivers: work that
 // anybody but the project's owner had a part in goes onto the default branch,
 // into a pull request or into a cluster only after the owner approved exactly
-// those commits (docs/DECISIONS.md, D208).
+// those commits (docs/DECISIONS.md, D209).
 //
 // Nothing here reads what a text says. What counts is who it is from, which
 // Galactus records outside the sandbox (session.Manager.AskedBy). What cannot
@@ -48,6 +48,8 @@ type Sessions interface {
 	// AskedBy returns every part somebody had in what the sessions of a working
 	// tree work on. An error when that cannot be read.
 	AskedBy(ctx context.Context, projectID, checkoutID string) ([]core.Asked, error)
+	// AskedOnBranch is AskedBy for the working trees that had a branch.
+	AskedOnBranch(ctx context.Context, projectID, branch string) ([]core.Asked, error)
 	List(ctx context.Context, projectID string) ([]core.Session, error)
 	// Decided tells the session what the owner decided.
 	Decided(ctx context.Context, a core.Approval) error
@@ -116,26 +118,12 @@ func (s *Service) parts(ctx context.Context, l core.Leaving) ([]core.Asked, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(with) == 0 {
-		return asked, nil
-	}
-	sessions, err := s.Sessions.List(ctx, l.ProjectID)
-	if err != nil {
-		return nil, err
-	}
 	for _, branch := range with {
-		seen := map[string]bool{l.CheckoutID: true}
-		for _, x := range sessions {
-			if x.Branch != branch || seen[x.Checkout()] {
-				continue
-			}
-			seen[x.Checkout()] = true
-			more, err := s.Sessions.AskedBy(ctx, l.ProjectID, x.Checkout())
-			if err != nil {
-				return nil, err
-			}
-			asked = append(asked, more...)
+		more, err := s.Sessions.AskedOnBranch(ctx, l.ProjectID, branch)
+		if err != nil {
+			return nil, err
 		}
+		asked = append(asked, more...)
 	}
 	return asked, nil
 }
@@ -477,6 +465,21 @@ func (s *Service) List(ctx context.Context, projectID string) ([]core.Approval, 
 	slices.SortFunc(out, func(a, b core.Approval) int {
 		return cmp.Or(b.At.Compare(a.At), strings.Compare(b.ID, a.ID))
 	})
+	return out, nil
+}
+
+// Waiting returns the working trees whose work the owner has yet to decide on.
+func (s *Service) Waiting(ctx context.Context) (map[string]bool, error) {
+	all, err := s.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, a := range all {
+		if a.Open() {
+			out[a.CheckoutID] = true
+		}
+	}
 	return out, nil
 }
 

@@ -9,7 +9,7 @@ import (
 
 // What somebody else than its owner asked for in a project reaches the default
 // branch, a pull request or a deployment only after the owner approved exactly
-// those commits (docs/DECISIONS.md, D208). The rule is in internal/approval;
+// those commits (docs/DECISIONS.md, D209). The rule is in internal/approval;
 // these are the types of the parts that ask it and show it.
 
 // ErrApproval: the work was not let out, it needs the approval of the

@@ -57,11 +57,35 @@ func repoName(s string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(s, "/"), ".git")
 }
 
+// forAll refuses somebody who wants to change what agents are told or held to in
+// every project, where others than they decide what is delivered: the work of an
+// owner follows it without asking. Whoever runs the installation, its
+// longest-serving administrator, may.
+func (s *Server) forAll(r *http.Request) error {
+	if s.access.Operator(r.Context()) == currentUser(r).ID {
+		return nil
+	}
+	all, err := s.deps.Projects.List(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, p := range all {
+		if err := s.approvals.ByHand(r.Context(), p.ID); err != nil {
+			return fmt.Errorf("this holds in all projects, also in %s: %w. The administrator who has been here longest can change it", p.Name, err)
+		}
+	}
+	return nil
+}
+
 // putRules changes the fields that are given.
 func (s *Server) putRules(w http.ResponseWriter, r *http.Request) {
 	c := s.deps.Rules
 	if c == nil {
 		missing(w, "rules for all projects")
+		return
+	}
+	if err := s.forAll(r); err != nil {
+		s.writeErr(w, r, err)
 		return
 	}
 	var in struct {

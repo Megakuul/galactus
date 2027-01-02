@@ -26,9 +26,11 @@ import (
 
 var _ core.Machines = (*Service)(nil)
 
+// KeepMachines is how many ended installations stay, with their logs.
+const KeepMachines = 50
+
 const (
 	nsMachines      = "deploy.machines"
-	keepMachines    = 50
 	machineLookTime = 45 * time.Second
 	// An evaluation, a build of the helper on the machine, two boots.
 	machineInstallTime = 2 * time.Hour
@@ -604,6 +606,14 @@ func (s *Service) connected(m core.MachineInstall) error {
 	return errors.New("the node has not connected")
 }
 
+// Installing reports whether a machine is being installed, which uses what Nix
+// built here for it without anything in the store saying so.
+func (s *Service) Installing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.installs, func(j *machineJob) bool { return j.m.State == core.MachineInstalling })
+}
+
 // AwaitInstalls blocks while installations run that would end with galactusd,
 // or until ctx ends, and lets no further one start. beat is called every few
 // seconds meanwhile with what is waited for.
@@ -690,7 +700,7 @@ func (s *Service) saveMachine(j *machineJob, m core.MachineInstall) {
 	if err != nil {
 		return
 	}
-	for _, old := range all[min(keepMachines, len(all)):] {
+	for _, old := range all[min(KeepMachines, len(all)):] {
 		if machineEnded(old) {
 			_ = s.store.KVDelete(ctx, nsMachines, old.ID)
 			_ = os.Remove(s.logPath(old.ID))

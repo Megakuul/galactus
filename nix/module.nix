@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -267,6 +268,74 @@ let
     inherit (b) schedule;
   };
 
+  # An access log in Caddy's own rotation: 5 old files of 20 MB, for 30 days.
+  # Without limits of its own Caddy keeps 1 GB of each for 90 days.
+  caddyLog = name: ''
+    output file ${config.services.caddy.logDir}/access-${name}.log {
+      roll_size 20MiB
+      roll_keep 5
+      roll_keep_for 720h
+    }
+  '';
+
+  # What of the system is cleaned by itself (core.CleanLimit), for the console:
+  # read from the configuration, because the owner's can differ from ours.
+  systemLimits =
+    let
+      # "1month" -> "1 month", "500M" -> "500 MB"
+      human =
+        v:
+        let
+          size = builtins.match "([0-9]+)([KMGT])" (toString v);
+          time = builtins.match "([0-9]+) ?([a-z]+)" (toString v);
+        in
+        if size != null then
+          "${builtins.elemAt size 0} ${builtins.elemAt size 1}B"
+        else if time != null then
+          "${builtins.elemAt time 0} ${builtins.elemAt time 1}"
+        else
+          toString v;
+      journal = config.services.journald.settings.Journal or { };
+      limit = name: limit: { inherit name limit; };
+      # The owner's weekly nix.gc may also delete versions by age.
+      age = builtins.match ".*--delete-older-than ([0-9]+)d.*" (toString config.nix.gc.options);
+      versions =
+        "the newest 5 stay, to go back to"
+        + lib.optionalString (
+          config.nix.gc.automatic && age != null
+        ) ", for up to ${builtins.elemAt age 0} days";
+    in
+    [
+      (limit "The system's log" (
+        lib.concatStringsSep ", and " (
+          lib.optional (journal ? MaxRetentionSec) "after ${human journal.MaxRetentionSec}"
+          ++ [
+            (
+              if journal ? SystemMaxUse then
+                "the oldest above ${human journal.SystemMaxUse}"
+              else
+                "the oldest above a tenth of the disk, 4 GB at most"
+            )
+          ]
+        )
+      ))
+    ]
+    ++ lib.optional (cfg.reverseProxy == "caddy") (
+      limit "Access logs of the web server" "after 30 days, and the oldest above 120 MB for each site"
+    )
+    ++ lib.optional (cfg.reverseProxy == "nginx") (
+      limit "Access logs of the web server" "after 26 weeks, or 26 files of 100 MB"
+    )
+    ++ [
+      (limit "Logs of Nix builds" "after 30 days")
+      (limit "Temporary files, and what interrupted builds left" "after 7 to 30 days")
+      (limit "Memory images of crashed programs" "after 14 days")
+    ]
+    ++ lib.optionals (cfg.selfUpdate.enable or false) [
+      (limit "Earlier versions of this server" versions)
+      (limit "What updates downloaded" "above 2 GB")
+    ];
+
   # Mirrors internal/config/config.go (Config). Keep field names in sync.
   generated = {
     data_dir = cfg.dataDir;
@@ -292,6 +361,7 @@ let
     agents = lib.mapAttrs (_: lib.getExe) cfg.agents;
     galactus_bin = lib.getExe cfg.cliPackage;
     install_unit = installsMachines;
+    system_limits = systemLimits;
     cluster_agents = cfg.clusterAgents;
     sandbox = {
       disabled = !cfg.sandbox.enable;
@@ -1207,6 +1277,25 @@ in
       };
     }
 
+    # What grows in the system and has no limit of its own, or a generous one
+    # (decision D208). The server's own configuration wins. Only options are
+    # set that its nixpkgs has: an update that cannot be built never arrives.
+    {
+      # One log for each build, kept for ever. Nix has no limit for them, and
+      # the garbage collector leaves them.
+      systemd.tmpfiles.rules = [ "e /nix/var/log/nix/drvs - - - mM:30d" ];
+    }
+    (lib.optionalAttrs (options.services.journald ? settings) {
+      services.journald.settings.Journal = {
+        SystemMaxUse = mkDefault "500M";
+        MaxRetentionSec = mkDefault "1month";
+      };
+    })
+    (lib.optionalAttrs (options.systemd.coredump ? settings) {
+      # systemd deletes them after two weeks; until then up to a tenth of the disk.
+      systemd.coredump.settings.Coredump.MaxUse = mkDefault "500M";
+    })
+
     (mkIf cfg.storage.useAllDisks {
       systemd.tmpfiles.rules = [ "d ${disksDir} 0755 root root -" ];
       systemd.services.galactus-disks = {
@@ -1342,11 +1431,14 @@ in
           # The UI. /internal/ is galactusd's loopback-only API (the TLS ask
           # endpoint); every proxied request also arrives from loopback, so
           # it is cut off here and never reaches galactusd from outside.
-          ${cfg.domain}.extraConfig = ''
-            @internal path /internal /internal/*
-            respond @internal 404
-            ${caddyProxy}
-          '';
+          ${cfg.domain} = {
+            logFormat = mkDefault (caddyLog cfg.domain);
+            extraConfig = ''
+              @internal path /internal /internal/*
+              respond @internal 404
+              ${caddyProxy}
+            '';
+          };
         }
         // lib.optionalAttrs previewsEnabled {
           # The previews: a separate site, so the UI host never matches it
@@ -1357,7 +1449,7 @@ in
           # belongs to the previewed app and is not filtered.
           ${previewSite} = {
             # One log for all previews instead of a file named "access-*...".
-            logFormat = "output file ${config.services.caddy.logDir}/access-previews.log";
+            logFormat = caddyLog "previews";
             extraConfig = ''
               tls {
                 on_demand
@@ -1371,6 +1463,8 @@ in
 
     (mkIf (cfg.reverseProxy == "nginx") {
       security.acme.defaults.email = mkIf (cfg.acmeEmail != null) (mkDefault cfg.acmeEmail);
+      # By age alone (26 weeks) a busy site could fill the disk.
+      services.logrotate.settings.nginx.maxsize = mkDefault "100M";
       services.nginx = {
         enable = true;
         recommendedTlsSettings = mkDefault true;

@@ -73,14 +73,23 @@ func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) 
 	})
 	api("GET /trouble", func(*http.Request) (any, error) { return s.trouble(), nil })
 	api("GET /disk/usage", func(*http.Request) (any, error) {
-		return core.DiskUsage{MeasuredAt: time.Now().Add(-4 * time.Minute).UTC(), Disks: s.diskShares(), Work: s.diskWorks(), Kinds: []core.DiskKindUsage{
-			{Kind: core.DiskSessions, Bytes: 310 << 20},
-			{Kind: core.DiskCaches, Bytes: s.diskCaches},
-			{Kind: core.DiskProjects, Bytes: 2300 << 20},
-			{Kind: core.DiskDatabase, Bytes: 420 << 20},
-			{Kind: core.DiskLogs, Bytes: 180 << 20},
-			{Kind: core.DiskSystem, Bytes: 9 << 30},
-		}}, nil
+		return core.DiskUsage{MeasuredAt: time.Now().Add(-4 * time.Minute).UTC(), Disks: s.diskShares(), Work: s.diskWorks(),
+			Limits: []core.CleanLimit{
+				{Name: "Files of closed sessions, and caches their project shares", Limit: "7 days after the session is closed. Conversations and work that is nowhere else stay"},
+				{Name: "Output of jobs", Limit: "after 30 days, and the oldest above 256 MB"},
+				{Name: "The system's log", Limit: "after 1 month, and the oldest above 500 MB"},
+				{Name: "Logs of Nix builds", Limit: "after 30 days"},
+				{Name: "Earlier versions of this server", Limit: "the newest 5 stay, to go back to"},
+			},
+			Store: &core.StoreCleanup{At: time.Now().Add(-3 * time.Hour).UTC(), FreedBytes: 4400 << 20, Stage: 1, BelowBytes: 12 << 30},
+			Kinds: []core.DiskKindUsage{
+				{Kind: core.DiskSessions, Bytes: 310 << 20},
+				{Kind: core.DiskCaches, Bytes: s.diskCaches},
+				{Kind: core.DiskProjects, Bytes: 2300 << 20},
+				{Kind: core.DiskDatabase, Bytes: 420 << 20},
+				{Kind: core.DiskLogs, Bytes: 180 << 20},
+				{Kind: core.DiskSystem, Bytes: 9 << 30},
+			}}, nil
 	})
 	api("GET /disk/work", func(*http.Request) (any, error) { return s.diskWorks(), nil })
 	api("POST /disk/move", func(r *http.Request) (any, error) {

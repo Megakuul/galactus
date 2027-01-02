@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 // Who had a part in what a session works on, for the lock in front of
-// deliveries (internal/approval, D208). Unlike the record that bounds what a
+// deliveries (internal/approval, D209). Unlike the record that bounds what a
 // session may use (gitident.go), which begins anew with each message, this one
 // only grows: what somebody wrote stays in the conversation.
 //
@@ -62,10 +63,20 @@ func (m *Manager) AskedBy(ctx context.Context, projectID, checkoutID string) ([]
 		return nil, err
 	}
 	sessions = slices.DeleteFunc(sessions, func(s core.Session) bool { return s.Checkout() != checkoutID })
-	if len(sessions) == 0 {
-		return []core.Asked{{How: core.AskedStart}}, nil // not known
+	gone, err := m.goneSessions(ctx, projectID)
+	if err != nil {
+		return nil, err
 	}
 	var out []core.Asked
+	known := len(sessions) > 0
+	for _, g := range gone {
+		if g.CheckoutID == checkoutID {
+			known, out = true, append(out, g.Asked...)
+		}
+	}
+	if !known {
+		return []core.Asked{{How: core.AskedStart}}, nil // nobody can tell
+	}
 	here := map[string]bool{}
 	for _, s := range sessions {
 		here[s.ID] = true
@@ -79,15 +90,124 @@ func (m *Manager) AskedBy(ctx context.Context, projectID, checkoutID string) ([]
 	if err != nil {
 		return nil, err
 	}
+	out = append(out, answersTo(questions, here)...)
+	slices.SortStableFunc(out, func(a, b core.Asked) int { return a.At.Compare(b.At) })
+	return out, nil
+}
+
+// AskedOnBranch is AskedBy for every working tree that had a branch. Nobody can
+// tell whose a branch is that no session is known for.
+func (m *Manager) AskedOnBranch(ctx context.Context, projectID, branch string) ([]core.Asked, error) {
+	sessions, err := m.deps.Store.ListSessions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	gone, err := m.goneSessions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var trees []string
+	add := func(on, tree string) {
+		if on == branch && !slices.Contains(trees, tree) {
+			trees = append(trees, tree)
+		}
+	}
+	for _, s := range sessions {
+		add(s.Branch, s.Checkout())
+	}
+	for _, g := range gone {
+		add(g.Branch, g.CheckoutID)
+	}
+	if len(trees) == 0 {
+		return []core.Asked{{How: core.AskedStart, Text: "Commits of the branch " + branch + ", whose session is not known any more."}}, nil
+	}
+	var out []core.Asked
+	for _, t := range trees {
+		more, err := m.AskedBy(ctx, projectID, t)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
+}
+
+// goneSession is what stays of a deleted session: its commits may still be on
+// their way through another one.
+type goneSession struct {
+	ProjectID  string       `json:"project_id"`
+	CheckoutID string       `json:"checkout_id"`
+	Branch     string       `json:"branch"`
+	Asked      []core.Asked `json:"asked"`
+}
+
+const goneNamespace = "session.gone"
+
+func (m *Manager) goneSessions(ctx context.Context, projectID string) ([]goneSession, error) {
+	all, err := m.deps.Store.KVList(ctx, goneNamespace)
+	if err != nil {
+		return nil, err
+	}
+	var out []goneSession
+	for id, b := range all {
+		var g goneSession
+		if err := json.Unmarshal(b, &g); err != nil {
+			return nil, fmt.Errorf("deleted session %s: %w", id, err)
+		}
+		if g.ProjectID == projectID {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+// rememberAsked keeps who had a part in a session that is about to be deleted.
+func (m *Manager) rememberAsked(ctx context.Context, s core.Session) error {
+	asked, err := m.askedOf(ctx, s)
+	if err != nil {
+		return err
+	}
+	questions, err := m.deps.Store.ListQuestions(ctx, s.ProjectID, false)
+	if err != nil {
+		return err
+	}
+	asked = append(asked, answersTo(questions, map[string]bool{s.ID: true})...)
+	g := goneSession{ProjectID: s.ProjectID, CheckoutID: s.Checkout(), Branch: s.Branch}
+	for _, a := range asked {
+		a.Text = clip(a.Text, 500)
+		if !slices.ContainsFunc(g.Asked, func(o core.Asked) bool { return o.UserID == a.UserID && o.How == a.How }) {
+			g.Asked = append(g.Asked, a)
+		}
+	}
+	b, err := json.Marshal(g)
+	if err != nil {
+		return err
+	}
+	return m.deps.Store.KVPut(ctx, goneNamespace, s.ID, b)
+}
+
+// forgetGone is for a project that is deleted.
+func (m *Manager) forgetGone(ctx context.Context, projectID string) error {
+	all, err := m.deps.Store.KVList(ctx, goneNamespace)
+	for id, b := range all {
+		var g goneSession
+		if json.Unmarshal(b, &g) == nil && g.ProjectID == projectID {
+			err = errors.Join(err, m.deps.Store.KVDelete(ctx, goneNamespace, id))
+		}
+	}
+	return err
+}
+
+// answersTo are the parts of those who answered questions of sessions.
+func answersTo(questions []core.Question, sessions map[string]bool) (out []core.Asked) {
 	for _, q := range questions {
-		if !here[q.SessionID] || !q.Answered || q.AnsweredBy == "" && strings.HasPrefix(q.Answer, withdrawnMark) {
+		if !sessions[q.SessionID] || !q.Answered || q.AnsweredBy == "" && strings.HasPrefix(q.Answer, withdrawnMark) {
 			continue
 		}
 		out = append(out, core.Asked{UserID: q.AnsweredBy, How: core.AskedAnswer, At: q.AnsweredAt,
 			Text: "Question: " + clip(q.Text, 600) + "\nAnswer: " + clip(q.Answer, 2000)})
 	}
-	slices.SortStableFunc(out, func(a, b core.Asked) int { return a.At.Compare(b.At) })
-	return out, nil
+	return out
 }
 
 // askedOf is AskedBy for one session, without its questions: what was recorded,

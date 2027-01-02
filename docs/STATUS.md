@@ -26,6 +26,8 @@ and why something is as it is to `DECISIONS.md`.
   and stand-ins (`VERIFIED.md`). Seen on the real server on 2026-12-29: the
   update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, job logs and deployment sources
   move when galactusd starts (D196, not seen on the real server); the database, deployment logs and the Nix store stay on the main disk. A session with a background task that never ends is waited for up to 6 hours.
+- **The server cleans its own Nix store, and all that grows on it has a limit** (D208): before anybody is warned,
+  without a change of its configuration. Tried in a virtual machine (`checks.vm-upkeep`), not seen on the real server.
 - **The database and the saved states of sessions stay small** (D192, D193): events older than a day are in
   files on any disk, and saved states hold only what the project's repository lacks. Both begin five minutes
   after an update by themselves. Open: reading on the real server how large the database is then (Fleet > This
@@ -36,7 +38,7 @@ and why something is as it is to `DECISIONS.md`.
 - **Pranks in projects of others wait for the owner** (D205, R11.13): also those of other administrators, and nobody is
   blocked. Measured with the real models on 160 requests the wording was not tuned to: no false alarm, no miss
   (`VERIFIED.md`). Not seen: two real people.
-- **What others than the owner asked for waits for the owner's approval before it is delivered or deployed** (D208, R11.14): a
+- **What others than the owner asked for waits for the owner's approval before it is delivered or deployed** (D209, R11.14): a
   rule in code (`internal/approval`), for every project more than one person can work in, this one included. Tested with
   stand-ins and the demo server (`VERIFIED.md`). Not seen: two real people, a real phone, real Discord. Galactus cannot stop
   somebody who pushes to GitHub with their own login there.

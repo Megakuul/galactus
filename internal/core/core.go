@@ -1066,6 +1066,9 @@ type Idea struct {
 	// UserID is the user who wrote the idea down or edited it last, "" for the
 	// installation (Discord). A session that starts by itself works for this user.
 	UserID string `json:"user_id"`
+	// Earlier are those who wrote it before UserID changed it, with their
+	// words: they had a part in it too (D209).
+	Earlier []Asked `json:"earlier,omitempty"`
 	// Hold keeps the idea for later: it never starts by itself.
 	Hold bool `json:"hold"`
 	// Auto is set when the session was started by AutoIdeas.

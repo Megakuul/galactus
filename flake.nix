@@ -274,6 +274,11 @@
             inherit pkgs modules;
             inherit (p) galactusd galactus;
           };
+          # Garbage in the server's Nix store goes before space gets short.
+          vm-upkeep = import ./nix/tests/upkeep.nix {
+            inherit pkgs modules;
+            inherit (p) galactusd galactus;
+          };
           # Jobs in containers with standard and strong isolation, and the
           # podman that comes with the helper.
           vm-isolation = import ./nix/tests/isolation.nix {

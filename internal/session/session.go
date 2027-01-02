@@ -101,6 +101,9 @@ type Deps struct {
 	// Deploying, when set, reports whether a deployment one of the sessions
 	// started is under way.
 	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
+	// Approvals, when set, returns the working trees (Session.Checkout) whose
+	// work waits for the owner of its project (internal/approval).
+	Approvals func(ctx context.Context) (map[string]bool, error)
 }
 
 // AgentPolicy is what a project decides about its sessions' CLIs.
@@ -794,6 +797,15 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	inner := from != nil && len(core.Askers(ctx)) == 0
 	if from == nil {
 		meta.addAsked(core.AskedStart, askers(ctx)...)
+		if in.IdeaID != "" {
+			// Also when it starts with other words than the idea has.
+			idea, err := m.deps.Inbox.GetIdea(ctx, in.IdeaID)
+			if err != nil {
+				return core.Session{}, fmt.Errorf("the idea of the session: %w", err)
+			}
+			meta.Asked = append(meta.Asked, idea.Earlier...)
+			meta.Asked = append(meta.Asked, core.Asked{UserID: idea.UserID, How: core.AskedMessage, Text: idea.Text, At: idea.CreatedAt})
+		}
 	}
 	if from != nil {
 		if delegate {

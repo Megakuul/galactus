@@ -178,6 +178,22 @@ func TestWithOtherSessions(t *testing.T) {
 	if got := with(); len(got) != 0 {
 		t.Errorf("its own work: %v", got)
 	}
+	// Theirs goes on, and another tree of the owner takes only its first commit.
+	part, _, err := e.svc.Checkout(ctx, p.ID, "s3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, theirs, "More of theirs", map[string]string{"t2.txt": "t\n"})
+	gitT(t, repo, "fetch", "-q", theirs, "+HEAD:refs/heads/"+branch)
+	gitT(t, part, "fetch", "-q", repo, bad)
+	gitT(t, part, "merge", "-q", "--ff-only", bad)
+	w, _, err := e.svc.LeavingWork(ctx, p.ID, "s3", bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.With(ctx); err != nil || len(got) != 1 || got[0] != branch {
+		t.Errorf("the first of two commits: %v %v, want %s", got, err, branch)
+	}
 	gitT(t, dir, "fetch", "-q", repo, bad)
 	gitT(t, dir, "merge", "-q", "--no-edit", bad)
 	if got := with(); len(got) != 1 || got[0] != branch {

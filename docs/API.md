@@ -63,7 +63,7 @@ in needs no token.
 | GET | `/trouble` | what is wrong in the background, the oldest first: `[{"id", "kind", "severe"?, "quiet"?, "title", "text", "url", "since"}]` (`core.Trouble`), kinds `service`, `backup`, `update`, `disk`; `quiet`: told within the last day already, so no message is sent. Needs `instance.manage` |
 | GET | `/disk` | free space of the data directory: `{"settings": {"warn_gb", "stop_gb"}, "level", "free_bytes", "total_bytes", "checked_at", "further"?}` (`core.DiskStatus`); `further` has `name`, `level`, `free_bytes`, `total_bytes` of the other disks in use; `doing` says, while a disk is short, what Galactus does about it. `no_reserve`: the space kept back for the cleanup is missing. `holds`: sessions that write to it wait until there is room (their `waits_for_disk` and `waits_for_room` are set). `level` is `ok`, `low` (below `warn_gb`), `full` (below `stop_gb`: starting a session, a delegate or a handoff is 507) or `unknown` |
 | PUT | `/disk` | any of the settings, in GiB (0: never); the others stay -> as GET. Needs `instance.manage` |
-| GET | `/disk/usage?refresh=1` | what uses the disks, all of them together: `{"kinds": [{"kind", "bytes"}], "disks", "work", "measured_at", "measuring"}` (`core.DiskUsage`); `disks` is the same for each (`core.DiskShare`: `id`, free space, `projects` with their `sessions`, `others`, `cache_bytes`, `finished_bytes`), largest first, `work` as `/disk/work`; kinds `sessions`, `caches`, `projects`, `logs`, `system` (everything else). Answers at once with the last measurement (`kinds` is null before the first) and starts a new one in the background when that is older than 10 minutes, or with `refresh`; ask again while `measuring`. Needs `instance.manage` |
+| GET | `/disk/usage?refresh=1` | what uses the disks, all of them together: `{"kinds": [{"kind", "bytes"}], "disks", "work", "measured_at", "measuring"}` (`core.DiskUsage`); `disks` is the same for each (`core.DiskShare`: `id`, free space, `projects` with their `sessions`, `others`, `cache_bytes`, `finished_bytes`), largest first, `work` as `/disk/work`, `limits` what is cleaned by itself (`[{"name", "limit"}]`), `store` the last collection of garbage in the server's Nix store (`core.StoreCleanup`: `at`, `freed_bytes`, `error`, `running`, `below_bytes`: with less free it is collected); kinds `sessions`, `caches`, `projects`, `logs`, `system` (everything else). Answers at once with the last measurement (`kinds` is null before the first) and starts a new one in the background when that is older than 10 minutes, or with `refresh`; ask again while `measuring`. Needs `instance.manage` |
 | GET | `/disk/work` | what is being done to give disks room and what was lately, newest first: `[core.DiskWork]` with `kind` (`move`, `free`, `remove`), `state` (`waiting`, `running`, `done`, `failed`), `auto`, `bytes`, `done_bytes`, `freed_bytes`, `detail`. Needs `instance.manage`, as the next four |
 | POST | `/disk/move` | `{"project_id", "session_id", "to"}`: begins to move a session, or without one the whole project, to the disk with the ID `to` -> as GET `/disk/work`. 507 if it has too little room, 409 if it is there or on its way. Goes on after a restart |
 | POST | `/disk/free` | `{"disk"}`: begins to delete the caches there and the files of closed sessions without work of their own -> as GET `/disk/work` |
@@ -1409,7 +1409,7 @@ agent something answer 403 for everyone but administrators.
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
 | PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` of a project only for its owner, with re-authentication and never `""`; of accounts and nodes only for administrators |
 
-### The owner's approval (D208)
+### The owner's approval (D209)
 
 | Method | Path | |
 |---|---|---|
@@ -1427,7 +1427,9 @@ agent something answer 403 for everyone but administrators.
 
 A delivery or deployment that waits answers **409** and one that was refused **403**; the `galactus` command exits with 3 and 126. Actions of
 a person who is not the owner and not trusted that would change what the project delivers (going back, another repository, deleting the
-project) answer **403**.
+project, its `name`, `audience`, `delivery` and `ai_traces`, the direction of "Go on your own") answer **403**, and so do `PUT /settings/rules`
+and `/settings/checks` for everybody but the longest-serving administrator and whoever may do this in every project. An `Idea` has `earlier`:
+`[Asked]`, who wrote it before it was edited.
 
 ### The guard
 

@@ -95,6 +95,15 @@ type Config struct {
 	// UpdateStatusFile is where the self-update of the server, a root service
 	// (nix/self-update.nix), says how it is going. Empty: there is none.
 	UpdateStatusFile string `json:"update_status_file"`
+
+	// SystemLimits says what of the operating system is cleaned by itself and
+	// when, as the server is really set up; only to show it.
+	SystemLimits []SystemLimit `json:"system_limits"`
+}
+
+type SystemLimit struct {
+	Name  string `json:"name"`
+	Limit string `json:"limit"`
 }
 
 // StateBackup is what the NixOS module tells about the backup of DataDir.

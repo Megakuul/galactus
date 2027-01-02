@@ -110,6 +110,10 @@ func (w work) SameAs(_ context.Context, c string) (bool, error) {
 }
 func (w work) With(context.Context) ([]string, error) { return w.with, nil }
 
+func (f *fakeSessions) AskedOnBranch(ctx context.Context, project, branch string) ([]core.Asked, error) {
+	return f.AskedBy(ctx, project, strings.TrimPrefix(branch, "work/"))
+}
+
 type env struct {
 	*Service
 	kv          *memKV
@@ -197,6 +201,10 @@ func TestWhoseWorkWaits(t *testing.T) {
 	e.sessions.asked["s2"] = part(e.mate.ID, core.AskedStart)
 	if err := e.leave(ctx, "s1", work{commits: []string{"c1"}, with: []string{"work/s2"}}); !errors.Is(err, core.ErrApproval) {
 		t.Errorf("another's commits inside the owner's session: %v", err)
+	}
+	e.sessions.asked["s9"] = part("", core.AskedStart)
+	if err := e.leave(ctx, "s1", work{commits: []string{"c1"}, with: []string{"work/s9"}}); !errors.Is(err, core.ErrApproval) {
+		t.Errorf("commits of a branch nobody knows: %v", err)
 	}
 	if err := e.acc.SetTrusted(ctx, "p", e.mate.ID, []string{e.mate.ID}); !errors.Is(err, core.ErrForbidden) {
 		t.Errorf("somebody trusts themselves: %v", err)

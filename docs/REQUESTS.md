@@ -1121,6 +1121,14 @@ as an idea right away." "Plain questions still create no idea." "Files, transcri
 Tried with the real Claude Code and a real model (`docs/VERIFIED.md`). [ ] Not seen: the console of this installation, Codex and
 Antigravity with the new wording.
 
+### Written down as an idea, started 2027-01-02 (the server cleans itself)
+"can you ensure that logs and system, etc on the galactus node can be automatically retentioned / that they are over time automatically
+cleaned or does it already do this?"
+
+**Audit:** Most of it had limits already. [b] The server's own Nix store, which filled the main disk that day, is cleaned before
+anybody is warned; limits for logs of Nix builds, web access logs, crash dumps, the download cache of updates and folders of work
+that was cut off; the console lists all of them (D208). Tried in a virtual machine (`docs/VERIFIED.md`). [ ] Not seen: the real server.
+
 ### Written down as an idea, started 2027-01-02 (the owner's approval)
 "A hard lock in front of the default branch: in a project, work that anybody other than its owner asked for or decided is not
 delivered or deployed until the owner has approved it. This is a fixed rule in Galactus's code, not the judgement of a model."
@@ -1128,7 +1136,7 @@ delivered or deployed until the owner has approved it. This is a fixed rule in G
 never delivered." "Becoming the owner of a project that has one needs that owner's agreement, also for administrators."
 "The owner can trust single people [...] Nobody is trusted at first." "What the owner asks for themselves is delivered as today".
 
-**Audit:** [b] The lock, for every way of delivering and deploying (D208, R11.14). [b] One request on Home, by push and on Discord, with words, commits,
+**Audit:** [b] The lock, for every way of delivering and deploying (D209, R11.14). [b] One request on Home, by push and on Discord, with words, commits,
 files and pictures. [b] Only the owner approves, trusts and hands the project on; a locked-out owner is helped on the server. [b] The proof
 with three cases runs as a test. [b] The branch of a waiting session is not pushed to GitHub either. [ ] Not seen: two real people, a real
 phone, real Discord, a real cluster. Out of reach: a push to GitHub with a login of one's own there.

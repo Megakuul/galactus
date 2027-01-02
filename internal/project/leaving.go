@@ -209,23 +209,17 @@ func (w *leavingWork) SameAs(ctx context.Context, approved string) (bool, error)
 	return true, nil
 }
 
-// With implements core.LeavingWork. A branch counts when commits were made on
-// it that this work took over, not when it took over some of this work.
+// With implements core.LeavingWork. A branch counts when commits of this work
+// were made on it. When two branches have a commit as their own, one of them
+// began at the other, and Git cannot tell which: then both count.
 func (w *leavingWork) With(ctx context.Context) ([]string, error) {
 	all, err := w.lines(ctx, "rev-list", w.base+".."+w.sha)
 	if err != nil || len(all) == 0 {
 		return nil, err
 	}
-	first, err := w.lines(ctx, "rev-list", "--first-parent", w.base+".."+w.sha)
-	if err != nil {
-		return nil, err
-	}
-	in, own := map[string]bool{}, map[string]bool{}
+	in := map[string]bool{}
 	for _, c := range all {
 		in[c] = true
-	}
-	for _, c := range first {
-		own[c] = true
 	}
 	refs, err := w.lines(ctx, "for-each-ref", "--no-merged="+w.base, "--format=%(objectname) %(refname)", "refs/heads/", "refs/remotes/origin/", "refs/galactus/pushed/")
 	if err != nil {
@@ -245,7 +239,7 @@ func (w *leavingWork) With(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(made, func(c string) bool { return in[c] && (!own[c] || in[tip]) }) {
+		if slices.ContainsFunc(made, func(c string) bool { return in[c] }) {
 			out = append(out, branch)
 		}
 	}

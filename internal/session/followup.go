@@ -689,6 +689,10 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	case st.past.stopped:
 		st.halted = true
 		return off("its last turn was stopped")
+	case v.approvals[s.Checkout()] && s.State != core.SessionFailed && st.past.failure == "":
+		// It is told what the owner decides. Until then nothing is left to ask.
+		st.State, st.Reason = core.FollowUpAsked, "its work waits for the approval of the project's owner"
+		return st, nil
 	case !set.Enabled:
 		st.unasked = true
 		return off("checking sessions is switched off")

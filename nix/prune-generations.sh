@@ -12,5 +12,6 @@ prune_generations() {
     echo "could not write the boot menu; not collecting garbage" >&2
     return 0
   fi
-  nix-collect-garbage || echo "could not collect garbage" >&2
+  # What it says at the end, for the console.
+  nix-collect-garbage 2>&1 | tee "${garbage_log:-/dev/null}" || echo "could not collect garbage" >&2
 }

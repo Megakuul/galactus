@@ -93,7 +93,7 @@ func (s *Server) putOnwardDirection(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 	}
 	s.changeOnward(w, r, &in, func(o Onward) error {
-		if err := s.ownWords(r, o); err != nil {
+		if err := s.ownWords(r); err != nil {
 			return err
 		}
 		// Agents read it.
@@ -119,7 +119,7 @@ func (s *Server) refuseOwnIdea(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if in.Why != "" {
-			if err := s.ownWords(r, o); err != nil {
+			if err := s.ownWords(r); err != nil {
 				return err
 			}
 		}
@@ -134,7 +134,7 @@ func (s *Server) undoOwnIdea(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if in.Why != "" {
-			if err := s.ownWords(r, o); err != nil {
+			if err := s.ownWords(r); err != nil {
 				return err
 			}
 		}
@@ -147,13 +147,9 @@ func (s *Server) undoOwnIdea(w http.ResponseWriter, r *http.Request) {
 }
 
 // ownWords refuses what somebody wants to write into the work Galactus does of
-// itself for somebody else: it is delivered without asking, as the work of
-// whoever switched it on.
-func (s *Server) ownWords(r *http.Request, o Onward) error {
-	st, err := o.Status(r.Context(), r.PathValue("id"))
-	if err != nil || st.Enabled && st.UserID == currentUser(r).ID {
-		return err
-	}
+// itself unless the owner of the project or somebody they trust writes it: it
+// stays in force for later rounds, also when somebody else switches it on.
+func (s *Server) ownWords(r *http.Request) error {
 	return s.approvals.ByHand(r.Context(), r.PathValue("id"))
 }
 
@@ -166,7 +162,7 @@ func (s *Server) screenWhy(r *http.Request, why string) error {
 
 func (s *Server) allowOwnIdea(w http.ResponseWriter, r *http.Request) {
 	s.changeOnward(w, r, nil, func(o Onward) error {
-		if err := s.ownWords(r, o); err != nil {
+		if err := s.ownWords(r); err != nil {
 			return err
 		}
 		return o.Allow(r.Context(), r.PathValue("id"), r.PathValue("idea"))
