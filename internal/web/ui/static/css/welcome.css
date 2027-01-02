@@ -1,0 +1,134 @@
+/* The landing page (ui/welcome.html) and the list of the photographers
+   (ui/credits.html). They are documents of their own and share nothing with the
+   console but the photographs: a field guide, dark earth and sand, set in a serif.
+   See "The landing page" in internal/web/DESIGN.md. */
+
+@font-face { font-family: 'Newsreader Variable'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(../vendor/fonts/newsreader-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Newsreader Variable'; font-style: italic; font-display: swap; font-weight: 200 800; src: url(../vendor/fonts/newsreader-latin-wght-italic.woff2) format('woff2'); }
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(../vendor/fonts/inter-latin-wght-normal.woff2) format('woff2'); }
+
+:root {
+  color-scheme: dark;
+  --ground: #0c0a08; --raised: #16120e; --line: #2c251d;
+  --text: #f3ece1; --text-2: #c3b8a7; --text-3: #998d7c; --sand: #e5b877;
+  --serif: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
+  --sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --side: clamp(20px, 6vw, 104px);
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { background: var(--ground); color: var(--text); font: 400 1.0625rem/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 4px; border-radius: 4px; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 420; letter-spacing: -.022em; line-height: 1.04; text-wrap: balance; }
+h2 { font-size: clamp(2.25rem, 5vw, 4rem); }
+h3 { font-size: 1.5rem; letter-spacing: -.01em; line-height: 1.2; }
+i { font-family: var(--serif); font-size: 1.06em; }
+section { padding: clamp(80px, 12vw, 168px) var(--side) 0; }
+section p { max-width: 54ch; color: var(--text-2); text-wrap: pretty; }
+.lead { font-size: clamp(1.0625rem, 1.5vw, 1.25rem); line-height: 1.55; }
+figcaption, .caption { color: var(--text-3); font-size: .8125rem; line-height: 1.5; }
+figcaption { margin-top: 12px; }
+
+/* ---- the top */
+.top { position: absolute; z-index: 2; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: max(18px, env(safe-area-inset-top)) var(--side) 18px; }
+.top nav { display: flex; align-items: center; gap: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font: 480 1.375rem/1 var(--serif); letter-spacing: -.01em; text-decoration: none; }
+.brand img { width: 36px; height: 36px; }
+.button { display: inline-flex; align-items: center; min-height: 52px; padding: 0 26px; border-radius: 8px; background: var(--sand); color: #1d1408; font-weight: 600; text-decoration: none; transition: background .15s; }
+.button:hover { background: #f0cb94; }
+.button.small { min-height: 44px; padding: 0 18px; font-size: .9375rem; }
+.quiet { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.quiet:hover { text-decoration-color: currentColor; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 36px; }
+
+.hero { position: relative; display: grid; align-items: center; min-height: min(100svh, 1000px); padding-top: 96px; padding-bottom: 72px; overflow: hidden; }
+.hero-photo { position: absolute; z-index: -1; inset: 0 0 0 auto; width: 92%; height: 100%; object-fit: cover; object-position: 50% 36%; mask: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .2) 22%, #000 56%), linear-gradient(0deg, transparent, #000 26%); mask-composite: intersect; }
+.hero h1 { max-width: 7.2ch; font-size: clamp(3.5rem, 8.6vw, 8rem); line-height: .94; letter-spacing: -.035em; }
+.hero .lead { max-width: 37ch; margin-top: 28px; color: var(--text); }
+.caption { position: absolute; right: var(--side); bottom: 28px; max-width: none; }
+.hero .caption { color: var(--text-2); }
+
+/* ---- one, and then many */
+.one { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: clamp(32px, 7vw, 112px); }
+.one p { margin-top: 22px; }
+.one img { width: 100%; border-radius: 6px; }
+
+.many-text { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: end; gap: 20px clamp(32px, 7vw, 112px); }
+.many { padding-inline: 0; }
+.many-text, .three { padding-inline: var(--side); }
+.wall { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; margin: clamp(36px, 5vw, 64px) 0; padding: 0; list-style: none; }
+.wall img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(28px, 4vw, 64px); }
+.three b { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
+
+/* ---- the day */
+.day ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px clamp(20px, 2.4vw, 36px); margin-top: clamp(36px, 5vw, 64px); padding: 0; list-style: none; }
+.day li img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; }
+.day li:nth-child(1) img { object-position: 74% 50%; }
+.day li:nth-child(2) img { object-position: 44% 50%; }
+.day li:nth-child(3) img { object-position: 62% 50%; }
+.day h3 { margin: 22px 0 8px; }
+
+/* ---- the console */
+.console > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: end; gap: 20px clamp(32px, 7vw, 112px); }
+.console figure { margin-top: clamp(36px, 5vw, 64px); }
+.console img { width: 100%; border: 1px solid var(--line); border-radius: 12px; }
+
+/* ---- what stays yours */
+.notes { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px clamp(32px, 7vw, 112px); }
+.notes dl > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 4px 28px; padding: 22px 0; border-top: 1px solid var(--line); }
+.notes dl > div:last-child { border-bottom: 1px solid var(--line); }
+.notes dt { font: 440 1.25rem/1.35 var(--serif); }
+.notes dd { color: var(--text-2); }
+
+/* ---- the end */
+.end { position: relative; display: grid; place-items: end center; min-height: min(92svh, 860px); margin-top: clamp(80px, 12vw, 168px); padding-bottom: clamp(48px, 8vw, 96px); overflow: hidden; text-align: center; }
+.end > img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; mask: linear-gradient(0deg, transparent 4%, rgba(0, 0, 0, .25) 32%, #000 62%, #000 74%, transparent); }
+.end .actions { justify-content: center; max-width: none; margin-top: 28px; }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 48px; padding: 32px var(--side) max(40px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); color: var(--text-3); font-size: .875rem; }
+footer p { max-width: 64ch; }
+footer a { color: var(--text-2); }
+
+/* ---- the photographers */
+.credits { padding: 140px var(--side) 96px; }
+.credits h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); }
+.credits .lead { max-width: 60ch; margin-top: 20px; color: var(--text-2); }
+.credits ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 40px 24px; margin-top: 56px; padding: 0; list-style: none; }
+.credits li img { width: 100%; border-radius: 6px; }
+.credits li p { margin-top: 12px; color: var(--text-2); font-size: .875rem; line-height: 1.6; }
+.credits em { color: var(--text); font: italic 440 1.125rem/1.4 var(--serif); }
+
+/* They come out one after the other, where the browser can tie that to scrolling. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .wall li { animation: emerge linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
+    .wall li:nth-child(5n + 2) { animation-range: entry 20% cover 24%; }
+    .wall li:nth-child(5n + 4) { animation-range: entry 40% cover 32%; }
+    .wall li:nth-child(7n + 3) { animation-range: entry 60% cover 38%; }
+    @keyframes emerge { from { opacity: 0; } }
+  }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+@media (max-width: 900px) {
+  .one, .many-text, .console > div, .notes { grid-template-columns: minmax(0, 1fr); }
+  .wall { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .top nav .quiet { display: none; }
+  /* The words begin where the photograph has faded into the ground. */
+  .hero { display: block; min-height: 0; padding: clamp(240px, 42svh, 420px) var(--side) 32px; }
+  .hero-photo { inset: 0 0 auto; width: 100%; height: clamp(240px, 42svh, 420px); object-position: 60% 30%; mask: linear-gradient(0deg, transparent, #000 40%); }
+  .hero h1 { font-size: clamp(3.25rem, 16vw, 5rem); }
+  .hero .lead { margin-top: 18px; }
+  .hero .actions { margin-top: 26px; }
+  .caption { position: static; margin-top: 28px; }
+  .wall { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+  .three, .day ol { grid-template-columns: minmax(0, 1fr); }
+  .day li img { aspect-ratio: 3 / 2; }
+  .console figure { overflow: hidden; }
+  .notes dl > div { grid-template-columns: minmax(0, 1fr); }
+}

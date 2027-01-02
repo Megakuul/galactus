@@ -12,10 +12,11 @@ import { buildOverview, digestSummary, missesSecret } from '../lib/overview.js';
 import { clusterPath, lostText } from '../lib/cluster.js';
 import { ideaDest } from '../lib/auto-ideas.js';
 import { canWork, freeLine } from '../lib/usage.js';
-import { agentLabel, agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
+import { agentLabel, agentShort, STATE_LABEL, stateTone, plural, atWork, fmtCountdown, shortCommit } from '../lib/format.js';
 import { markdown } from '../ui/content.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
-import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
+import { sessionMark, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
+import { sessionFace } from '../ui/photos.js';
 import { priorityFlag } from '../ui/priority.js';
 import { passButton, passNote, passSig } from '../ui/pass.js';
 import { othersText } from '../lib/concerns.js';
@@ -109,14 +110,14 @@ export function openIdeaCapture(init = {}) {
 // ----------------------------------------------------------- need cards
 
 function sessionLine(s) {
-  return h('div', { class: 'need-meta' }, avatar(s.agent, { small: true, label: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', data.sessionTitle(s)));
+  return h('div', { class: 'need-meta' }, sessionMark(s, { small: true, label: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', data.sessionTitle(s)));
 }
 
 const fixPrompt = (d) => `The deployment of ${shortCommit(d.commit) || 'the last commit'} to the cluster "${data.clusterName(d.cluster_id)}" failed${d.error ? `: ${d.error}` : '.'}\n\nFind the cause, fix it and ship it, until the deployment is live.`;
 
 /** What a session that stopped needs, in one or two sentences. */
 const stopText = (n) => (n.kind === 'stuck' ? `It cannot go on: ${n.reason}. Set that right, hand it off to another account, or close it if you no longer need it.` : n.kind === 'limited' ? `${n.reason ? `It waits for you: ${n.reason}.` : 'It waits for you.'} Go on now, or hand it off to another account.`
-  : `${n.reason ? `Galactus cannot go on by itself: ${n.reason}.` : 'Galactus cannot go on by itself.'} Set that right and try again, or hand it off to another account.`);
+  : `${n.reason ? `Raincall cannot go on by itself: ${n.reason}.` : 'Raincall cannot go on by itself.'} Set that right and try again, or hand it off to another account.`);
 
 function needCard(n, ctx) {
   const s = n.session;
@@ -200,7 +201,7 @@ function needCard(n, ctx) {
     h('div', { class: 'need-top' }, h('span', { class: 'label' }, what), h('span', { class: 'grow' }),
       n.kind === 'limited' && fmtCountdown(s.limited_until) ? h('span', { class: 'xs' }, 'lifts in ', countdown(s.limited_until, { done: 'a moment' })) : h('span', { class: 'xs faint' }, timeEl(s.updated_at))),
     h('a', { class: 'need-title', href: `/sessions/${s.id}` }, data.sessionTitle(s)),
-    h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
+    h('div', { class: 'need-meta' }, sessionMark(s, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
     h('p', { class: 'small muted' }, stopText(n), other ? [' ', freeLine(other)] : null),
     actions);
 }
@@ -234,6 +235,9 @@ function paintNeed(el, n, ctx) {
   if (n.kind === 'question') for (const part of ['.need-top', '.need-whose', '.need-foot']) el.querySelector(part).replaceWith(now.querySelector(part));
   else el.replaceChildren(...now.childNodes);
 }
+
+/** The frogs of the sessions at work, side by side. */
+const herd = (list) => (list.length ? h('div', { class: 'herd', 'aria-hidden': 'true' }, list.slice(0, 7).map((x) => sessionFace(x.id)), list.length > 7 ? h('small', null, `+${list.length - 7}`) : null) : null);
 
 // --------------------------------------------------------------- digest
 
@@ -362,7 +366,7 @@ export function mount(root, params, ctx) {
     const nextLift = o.limits[0];
     const tile = (href, name, value, small, extra) => h('a', { class: 'stat', href }, h('span', { class: 'label' }, name), h('div', { class: 'stat-value' }, value, small ? h('small', null, small) : null), extra || null);
     render(stats,
-      tile('/sessions', 'Working', String(o.stats.running), o.stats.running === 1 ? 'agent' : 'agents'),
+      tile('/sessions', 'Working', String(o.stats.running), o.stats.running === 1 ? 'agent' : 'agents', herd(data.sessions.value.filter(atWork))),
       tile('#needs', 'Need you', String(n), asked ? plural(asked, 'question') : ''),
       tile('/nodes', 'Fleet', `${o.stats.nodesOnline}`, `of ${o.stats.nodesTotal} online · ${plural(o.stats.jobs, 'job')}`),
       tile('/accounts', 'Accounts free', String(usable), `of ${data.accounts.value.filter((a) => !a.disabled).length}`, nextLift ? h('div', { class: 'xs muted stat-extra' }, 'next lifts in ', countdown(nextLift.until)) : null));
@@ -375,7 +379,7 @@ export function mount(root, params, ctx) {
     if (!n && needsHost.querySelector(':scope > .need')) {
       reconcile(needsHost, [], String, null, null, closing);
     } else if (!n) {
-      render(needsHost, empty('circle-check', 'Nothing needs you', 'No question is open, and nothing has failed that Galactus cannot get going again by itself.', null, { compact: false }));
+      render(needsHost, empty('circle-check', 'Nothing needs you', 'No question is open, and nothing has failed that Raincall cannot get going again by itself.', null, { compact: false }));
     } else {
       if (needsHost.querySelector(':scope > .empty, :scope > [role=status]')) needsHost.replaceChildren();
       reconcile(needsHost, needs, (x) => x.key + ':' + x.kind, (x) => { const el = needCard(x, ctx); el.dataset.sig = needSig(x); return el; }, (el, x) => paintNeed(el, x, ctx), closing);
@@ -419,7 +423,7 @@ export function mount(root, params, ctx) {
         try { data.ideas.upsert(await api.ideas.move(idea.id, proj.value)); toast(`Moved to ${data.projectName(proj.value)}.`, { tone: 'ok' }); } catch (err) { proj.value = ''; toastError(err); }
       });
       return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
-        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Galactus’s own · ' : null, timeEl(idea.created_at))),
+        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Raincall’s own · ' : null, timeEl(idea.created_at))),
         h('div', { class: 'idea-row-actions' }, ideaButtons(idea), proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ projectID: '', prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));

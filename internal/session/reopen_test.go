@@ -134,7 +134,7 @@ func TestWriteToSessionWithoutFiles(t *testing.T) {
 	h.wantNoFiles(h.base(s.ID))
 	h.send(s.ID, "say:again")
 	h.waitEvent(s.ID, 0, core.EventAssistant, "again")
-	h.waitEvent(s.ID, 0, core.EventState, "in a new one with Galactus's record")
+	h.waitEvent(s.ID, 0, core.EventState, "in a new one with Raincall's record")
 	if got := h.waitState(s.ID, core.SessionIdle); got.AgentRef == before.AgentRef {
 		t.Error("the deleted conversation was to be opened")
 	}

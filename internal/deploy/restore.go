@@ -186,7 +186,7 @@ func (s *Service) runRestore(id string, r core.ServiceRestore) {
 		}
 	}
 	if s.ctx.Err() != nil {
-		done("interrupted by a restart of Galactus, which goes on with it")
+		done("interrupted by a restart of Raincall, which goes on with it")
 		return // the record stays open: resumeRestores
 	}
 	r.EndedAt = s.now()
@@ -234,7 +234,7 @@ func (s *Service) resumeRestores() error {
 		// It waits for the backup settings, which are not there yet.
 		if err := s.beginRestore(s.ctx, v, r, s.backupsSet); err != nil {
 			r.EndedAt = s.now()
-			r.Error = strings.TrimSpace(fmt.Sprintf("Galactus restarted meanwhile and could not go on: %v. The data may be a mixture of old and restored files: restore again", err))
+			r.Error = strings.TrimSpace(fmt.Sprintf("Raincall restarted meanwhile and could not go on: %v. The data may be a mixture of old and restored files: restore again", err))
 			s.setRestore(id, r)
 		}
 	}

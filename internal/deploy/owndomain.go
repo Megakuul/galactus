@@ -83,9 +83,9 @@ func (s *Service) reservedDomain(d string) error {
 	}
 	switch {
 	case preview != "" && (d == preview || strings.HasSuffix(d, "."+preview)):
-		return invalidf("%s is under the preview domain, which leads to Galactus: choose the project's address for that", d)
+		return invalidf("%s is under the preview domain, which leads to Raincall: choose the project's address for that", d)
 	case console != "" && d == console:
-		return invalidf("%s is the address of Galactus itself", d)
+		return invalidf("%s is the address of Raincall itself", d)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

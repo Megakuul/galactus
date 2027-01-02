@@ -609,7 +609,7 @@ func (n *Node) endCopies() {
 		s, _, ok := n.service(id)
 		switch {
 		case !ok || s.Epoch != t.epoch || s.Owner != n.cfg.Me:
-			t.end(errors.New("Galactus has changed something meanwhile"))
+			t.end(errors.New("Raincall has changed something meanwhile"))
 		case n.clock()-n.seen[s.Standby] > n.tm.Lease:
 			t.end(errors.New("the other server stopped answering"))
 		}

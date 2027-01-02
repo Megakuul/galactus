@@ -36,12 +36,12 @@ func TestReadTray(t *testing.T) {
 		}
 	}
 	put(agent.Status{Connected: true})
-	check(yes, trayIdle, "Galactus: connected, no jobs", "Node: bench")
-	check(no, trayOff, "Galactus: not running", "Node: bench")
+	check(yes, trayIdle, "Raincall: connected, no jobs", "Node: bench")
+	check(no, trayOff, "Raincall: not running", "Node: bench")
 	put(agent.Status{Connected: true, Jobs: 2})
-	check(yes, trayBusy, "Galactus: 2 job(s) running", "Node: bench")
+	check(yes, trayBusy, "Raincall: 2 job(s) running", "Node: bench")
 	put(agent.Status{Connected: true, Limits: proto.Limits{Paused: true}})
-	check(yes, trayIdle, "Galactus: connected, paused", "Node: bench")
+	check(yes, trayIdle, "Raincall: connected, paused", "Node: bench")
 	put(agent.Status{LastError: "dial tcp:\nno route " + strings.Repeat("é", 200)})
 	v := readTray(dir, yes)
 	if v.State != trayOff || len(v.Lines) != 3 || len([]rune(v.Lines[1])) != trayMaxLine || strings.Contains(v.Lines[1], "\n") {
@@ -52,21 +52,19 @@ func TestReadTray(t *testing.T) {
 func TestTrayIcons(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range []trayState{trayOff, trayIdle, trayBusy} {
-		for _, template := range []bool{false, true} {
-			b := iconPNG(44, s, template)
-			img, err := png.Decode(bytes.NewReader(b))
-			if err != nil || img.Bounds().Dx() != 44 {
-				t.Fatalf("%s: %v", s, err)
-			}
-			if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
-				t.Errorf("%s: the corner is not transparent", s)
-			}
-			if seen[string(b)] {
-				t.Errorf("%s (template %v) looks like another icon", s, template)
-			}
-			seen[string(b)] = true
+		b := iconPNG(44, s)
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil || img.Bounds().Dx() != 44 {
+			t.Fatalf("%s: %v", s, err)
 		}
-		b := iconICO(32, s)
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%s: the corner is not transparent", s)
+		}
+		if seen[string(b)] {
+			t.Errorf("%s looks like another icon", s)
+		}
+		seen[string(b)] = true
+		b = iconICO(32, s)
 		if size, off := le.LittleEndian.Uint32(b[14:]), le.LittleEndian.Uint32(b[18:]); int(size+off) != len(b) || off != 22 {
 			t.Errorf("%s: the icon directory says %d bytes at %d, the file has %d", s, size, off, len(b))
 		}

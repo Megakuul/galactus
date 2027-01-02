@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2027-01-01. Keep this file short: what was tried
+What is true now; last updated 2027-01-02. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -26,6 +26,8 @@ and why something is as it is to `DECISIONS.md`.
   and stand-ins (`VERIFIED.md`). Seen on the real server on 2026-12-29: the
   update brought its main disk from 7.1 to 12.5 GB free in under four minutes, with a session open. Attachments, job logs and deployment sources
   move when galactusd starts (D196, not seen on the real server); the database, deployment logs and the Nix store stay on the main disk. A session with a background task that never ends is waited for up to 6 hours.
+- **The server cleans its own Nix store, and all that grows on it has a limit** (D208): before anybody is warned,
+  without a change of its configuration. Tried in a virtual machine (`checks.vm-upkeep`), not seen on the real server.
 - **The database and the saved states of sessions stay small** (D192, D193): events older than a day are in
   files on any disk, and saved states hold only what the project's repository lacks. Both begin five minutes
   after an update by themselves. Open: reading on the real server how large the database is then (Fleet > This
@@ -38,10 +40,11 @@ and why something is as it is to `DECISIONS.md`.
   (`VERIFIED.md`). Not seen: two real people.
 - **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
   for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
-- **The console has its serious look, and that is the wanted one** (D206, R9.11). On 2027-01-01 it was named
-  after Barack Obama twice, as a prank; nobody who decides here wanted that, and both versions are
-  taken back. The guard (D205) now holds such a request for the owner; checked with the real judge and these documents
-  (`VERIFIED.md`). An app that was installed meanwhile may keep the wrong icon until it is added again.
+- **The product is called Raincall and shows photographs of rain frogs** (D209, D210, R9.11), with a landing page at
+  `/welcome`. Commands, services and files stay `galactus`. It waits for the owners' judgement; `tools/former-look.sh` takes
+  look and name back in one commit. Seen only with demo data. Open: new colours if wanted, a trademark and domain search, a
+  domain for the landing page. An installed app may keep the old icon until it is added again. The guards against attacks
+  and pranks know the product only as Galactus; they were not measured again with the new name.
 
 - **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
   build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two

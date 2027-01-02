@@ -133,7 +133,7 @@ func (s *Service) ProjectRepository() (core.BackupRepository, error) {
 }
 
 func errSame(other core.BackupKind) error {
-	name := "Galactus itself"
+	name := "Raincall itself"
 	if other == core.BackupOfProjects {
 		name = "project data"
 	}
@@ -447,7 +447,7 @@ func (s *Service) TryRestore(ctx context.Context, password string) error {
 		return err
 	}
 	if b.Source == core.BackupFromNowhere || s.cfg.StateBackup.Dir == "" {
-		return fmt.Errorf("%w: %s", core.ErrConflict, cmp.Or(b.Unavailable, "the backup of Galactus itself is not set up"))
+		return fmt.Errorf("%w: %s", core.ErrConflict, cmp.Or(b.Unavailable, "the backup of Raincall itself is not set up"))
 	}
 	if err := checkPassword(password); err != nil {
 		return err

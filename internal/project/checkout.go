@@ -493,7 +493,7 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 			return "", err
 		}
 		if !anc {
-			return "", fmt.Errorf("%w: %s on GitHub has commits Galactus did not push; refusing to overwrite them (merge or rebase onto origin/%s first)", core.ErrConflict, branch, branch)
+			return "", fmt.Errorf("%w: %s on GitHub has commits Raincall did not push; refusing to overwrite them (merge or rebase onto origin/%s first)", core.ErrConflict, branch, branch)
 		}
 		args = append(args, "--force-with-lease="+ref+":"+remoteSHA)
 	}

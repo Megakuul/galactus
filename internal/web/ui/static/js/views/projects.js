@@ -47,13 +47,13 @@ export function openCreateProject(ctx) {
     let isolation = '';
     const isolationEl = isolationField({ value: isolation, onchange: (v) => { isolation = v; } });
     const form = h('form', null,
-      h('div', { class: 'hstack gap-1 small muted form-box' }, 'Is it in another Galactus?', button('Import it', { size: 'sm', kind: 'ghost', icon: 'upload', onclick: () => { close(); openImport(ctx); } })),
+      h('div', { class: 'hstack gap-1 small muted form-box' }, 'Is it in another Raincall?', button('Import it', { size: 'sm', kind: 'ghost', icon: 'upload', onclick: () => { close(); openImport(ctx); } })),
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
       seesAll() ? field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; an empty one gets the project\'s first files. How finished work gets there is chosen below.')
         : h('p', { class: 'field-hint' }, 'For a repository that is on GitHub already, ask an administrator or maintainer to create the project and share it with you to work in.'),
       memoryRow,
-      h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Galactus is linked to.', remote)),
+      h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Raincall is linked to.', remote)),
       ownerField,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
       isolationEl,
@@ -184,7 +184,7 @@ export function mount(root, params, ctx) {
         render(host, empty('projects', 'Nothing is shared with you yet', 'Projects appear here as soon as their owner or an administrator shares them with you.'));
         return;
       }
-      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it. One that is in another Galactus can be imported, below.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
+      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it. One that is in another Raincall can be imported, below.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
       return;
     }
     if (!grid.isConnected) render(host, grid);

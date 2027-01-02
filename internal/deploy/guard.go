@@ -803,9 +803,9 @@ func (s *Service) ifLost(v clusterService, ms []clusterMachine, svcs []clusterSe
 	stays := func(why string) *core.IfLost {
 		return &core.IfLost{Does: core.LostWaits, Why: why, Text: "It would be down until the server is back or you decide: " + why + "."}
 	}
-	needs := " This works without Galactus too."
+	needs := " This works without Raincall too."
 	if !alone {
-		needs = " With only two servers there, this needs Galactus to be up."
+		needs = " With only two servers there, this needs Raincall to be up."
 	}
 	switch {
 	case len(ms) < 2:
@@ -839,7 +839,7 @@ func (s *Service) ifLost(v clusterService, ms []clusterMachine, svcs []clusterSe
 			return stays(strings.TrimPrefix(err.Error(), core.ErrInvalid.Error()+": "))
 		}
 		return &core.IfLost{Does: core.LostBackup, MachineID: to.ID, AfterMinutes: v.FailoverMinutes, NeedsGalactus: true,
-			Text: fmt.Sprintf("After %s Galactus would start it on another server from its latest backup. Everything written since that backup would be lost.", minutes(v.FailoverMinutes))}
+			Text: fmt.Sprintf("After %s Raincall would start it on another server from its latest backup. Everything written since that backup would be lost.", minutes(v.FailoverMinutes))}
 	case v.Spec.Persistent:
 		return stays("it has data and is set to wait for you")
 	case on:
@@ -851,7 +851,7 @@ func (s *Service) ifLost(v clusterService, ms []clusterMachine, svcs []clusterSe
 		return stays(strings.TrimPrefix(err.Error(), core.ErrInvalid.Error()+": "))
 	}
 	return &core.IfLost{Does: core.LostMoves, MachineID: to.ID, AfterMinutes: after, NeedsGalactus: true, Why: why,
-		Text: fmt.Sprintf("After about %s Galactus would build and start it on another server.", minutes(after))}
+		Text: fmt.Sprintf("After about %s Raincall would build and start it on another server.", minutes(after))}
 }
 
 func minutes(n int) string {

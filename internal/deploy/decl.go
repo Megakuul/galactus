@@ -316,7 +316,7 @@ func (e *declError) service(where, name string, raw json.RawMessage) core.Cluste
 			case !envKeyRE.MatchString(k):
 				e.add(join(where, "env"), "%q is not the name of an environment variable", k)
 			case setByGalactus(k):
-				e.add(join(where, "env"), "%s is set by Galactus", k)
+				e.add(join(where, "env"), "%s is set by Raincall", k)
 			case strings.ContainsAny(s.Env[k], "\n\r\x00"):
 				e.add(join(where, "env"), "the value of %s must be one line", k)
 			}
@@ -332,7 +332,7 @@ func (e *declError) service(where, name string, raw json.RawMessage) core.Cluste
 			case !envKeyRE.MatchString(k) || len(k) > 128:
 				e.add(join(where, "secrets"), "lists names of environment variables, like \"STRIPE_KEY\", and never values; one of its entries is not such a name")
 			case setByGalactus(k):
-				e.add(join(where, "secrets"), "%s is set by Galactus", k)
+				e.add(join(where, "secrets"), "%s is set by Raincall", k)
 			case plain:
 				e.add(join(where, "secrets"), "%s is in \"env\" as well; leave it out there", k)
 			default:

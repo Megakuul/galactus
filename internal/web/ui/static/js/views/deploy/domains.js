@@ -83,7 +83,7 @@ export function openDomainCheck(service, domain) {
         c && !isZeroTime(c.next_try_at) ? [h('dt', null, 'Tried again'), h('dd', null, countdown(c.next_try_at, { prefix: 'in ', done: 'now' }))] : null,
       ].filter(Boolean);
       mount(cert, facts.length ? [h('h3', { class: 'dm-title' }, 'Certificate'), h('dl', { class: 'kv' }, facts),
-        h('p', { class: 'faint small dm-foot' }, c && !kept ? `Galactus orders it by itself as soon as the domain leads to the cluster.${served ? ' Until then visitors get the one above.' : ''}` : c ? 'Galactus renews it by itself when a third of its life is left.' : 'The server renews it by itself.')] : null);
+        h('p', { class: 'faint small dm-foot' }, c && !kept ? `Raincall orders it by itself as soon as the domain leads to the cluster.${served ? ' Until then visitors get the one above.' : ''}` : c ? 'Raincall renews it by itself when a third of its life is left.' : 'The server renews it by itself.')] : null);
       reissue.hidden = !c;
       reissue.disabled = c?.state === 'ordering';
       reissue.lastChild.textContent = c?.state === 'ordering' ? 'Ordering…' : kept ? 'Reissue certificate' : 'Order certificate now';

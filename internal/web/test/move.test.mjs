@@ -24,7 +24,7 @@ test('another file is refused before it is sent', async () => {
   for (const f of [new Blob([]), new Blob(['hello']), tarOf('photo.png', 'x'), tarOf('project.json', '{'), tarOf('project.json', 'null'), tarOf('project.json', '{}'), tarOf('project.json', manifest(), { size: 1 << 20 })]) {
     await assert.rejects(readExport(f), /no exported project/);
   }
-  await assert.rejects(readExport(tarOf('project.json', manifest({ format: 2, galactus: '9.0' }))), /newer Galactus \(9\.0\)/);
+  await assert.rejects(readExport(tarOf('project.json', manifest({ format: 2, galactus: '9.0' }))), /newer Raincall \(9\.0\)/);
 });
 
 test('what stays behind is said', () => {

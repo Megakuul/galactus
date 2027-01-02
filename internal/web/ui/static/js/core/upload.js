@@ -24,7 +24,7 @@ function put(path, body, { signal, onsent }) {
     let timer = 0;
     const done = (fn, v) => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', cancel); fn(v); };
     const cancel = () => { x.abort(); done(reject, new DOMException('Aborted', 'AbortError')); };
-    const gone = () => done(reject, new ApiError('The connection to Galactus was lost.', 0));
+    const gone = () => done(reject, new ApiError('The connection to Raincall was lost.', 0));
     const alive = () => { clearTimeout(timer); timer = setTimeout(() => { x.abort(); gone(); }, STALL); };
     if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
     if (signal) signal.addEventListener('abort', cancel, { once: true });

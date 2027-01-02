@@ -566,7 +566,7 @@ func (b *Bot) cmdPR(i *dg.Interaction, o cmdOpts) {
 	// The project decides what delivering means: a push onto the default
 	// branch, or a pull request. A Projects without Deliver (tests) only
 	// knows pull requests.
-	const body = "Opened from Discord via Galactus."
+	const body = "Opened from Discord via Raincall."
 	var d core.Delivery
 	if dl, ok := b.deps.Projects.(deliverer); ok {
 		d, err = dl.Deliver(ctx, s.ProjectID, s.Checkout(), s.ID, title, body)

@@ -24,7 +24,7 @@ export function openExport(project) {
         const look = await api.projects.exportLook(project.id);
         const unsaved = (look.unsaved || []).length > 0;
         render(body,
-          h('p', { class: 'muted' }, 'The project as one file, to import it in another Galactus. Nothing changes here.'),
+          h('p', { class: 'muted' }, 'The project as one file, to import it in another Raincall. Nothing changes here.'),
           h('div', null, h('h3', { class: 'section-title' }, 'In the file'),
             points(['The code with its whole history and all branches', 'The settings', `${plural(look.ideas, 'idea')} and ${plural(look.questions, 'open question')}, with what is attached`])),
           h('div', null, h('h3', { class: 'section-title' }, 'Not in it'), points(staysBehind(look))),
@@ -51,7 +51,7 @@ export function openImport(ctx) {
     const foot = h('div', { class: 'go-back-foot' });
 
     function start(problem) {
-      render(body, h('p', { class: 'muted' }, 'Choose the file another Galactus saved: open the project there, then its menu, then “Export…”. It becomes a new project, nothing that is here changes.'),
+      render(body, h('p', { class: 'muted' }, 'Choose the file another Raincall saved: open the project there, then its menu, then “Export…”. It becomes a new project, nothing that is here changes.'),
         h('div', null, choose('Choose the file', 'primary')), problem ? errorBox(problem) : null, input);
       render(foot);
     }
@@ -76,7 +76,7 @@ export function openImport(ctx) {
         finished(done);
       }, err));
       const rows = [
-        m.repo && seesAll() ? setting(`Link it to ${m.repo}`, 'The GitHub repository it had. Only after the old Galactus has stopped working on it.', toggle(false, (on) => { link = on; }, `Link it to ${m.repo}`)) : null,
+        m.repo && seesAll() ? setting(`Link it to ${m.repo}`, 'The GitHub repository it had. Only after the old Raincall has stopped working on it.', toggle(false, (on) => { link = on; }, `Link it to ${m.repo}`)) : null,
         m.waiting ? setting('Let ideas start by themselves', `${plural(m.waiting, 'idea')} could start on ${m.waiting === 1 ? 'its' : 'their'} own over there. If you leave this off, they are kept for later here.`, toggle(false, (on) => { begin = on; }, 'Let ideas start by themselves')) : null,
       ].filter(Boolean);
       render(err);

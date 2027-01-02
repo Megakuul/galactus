@@ -79,8 +79,8 @@ function diskRow(d) {
     if (next === sig) return;
     sig = next;
     fill(tags, tag(diskPurpose(x), { tone: unused ? 'warning' : undefined }), x.mount && x.device ? tag(x.mount) : null);
-    fill(more, unused ? h('p', { class: 'small muted' }, x.note, x.erase ? ' To give it to Galactus, run this as root on the server. It deletes everything on that disk; Galactus takes it within five minutes.' : null) : x.note ? h('p', { class: 'small muted' }, x.note) : null,
-      x.grown ? h('p', { class: 'small muted' }, `The disk grew: Galactus took the new space from ${fmtBytes(x.grown.from_bytes)} to ${fmtBytes(x.grown.to_bytes)} by itself, `, timeEl(x.grown.at), '.') : null,
+    fill(more, unused ? h('p', { class: 'small muted' }, x.note, x.erase ? ' To give it to Raincall, run this as root on the server. It deletes everything on that disk; Raincall takes it within five minutes.' : null) : x.note ? h('p', { class: 'small muted' }, x.note) : null,
+      x.grown ? h('p', { class: 'small muted' }, `The disk grew: Raincall took the new space from ${fmtBytes(x.grown.from_bytes)} to ${fmtBytes(x.grown.to_bytes)} by itself, `, timeEl(x.grown.at), '.') : null,
       x.erase ? copyField(x.erase, { wrap: true, label: 'Copy the command' }) : null);
   };
   row.update(d);
@@ -93,7 +93,7 @@ function updatePart() {
   const line = h('p', { class: 'grow' });
   const facts = h('dl', { class: 'node-meta' });
   const more = h('div', { class: 'server-update-more' });
-  const el = section('Updates of Galactus', { id: 'updates' });
+  const el = section('Updates of Raincall', { id: 'updates' });
   el.append(h('div', { class: 'card server-update' }, h('div', { class: 'server-update-head' }, line, state), facts, more));
   const commit = (v) => {
     const url = commitURL(v);
@@ -156,7 +156,7 @@ export function serverDetail(s, host, spark, focus) {
     workSig = sig;
     const t = loadTexts(l);
     fill(workText, h('p', null, h('b', null, t.carries), `, ${l.working} do${l.waiting ? `, ${l.waiting} wait` : ''}.`),
-      h('p', { class: 'small muted' }, `Galactus works this out from the free memory: ${t.need}. Further sessions wait and start by themselves, those you write to first.${t.most ? ` At most ${t.most} worked at once in the last ${l.days} days.` : ''}`),
+      h('p', { class: 'small muted' }, `Raincall works this out from the free memory: ${t.need}. Further sessions wait and start by themselves, those you write to first.${t.most ? ` At most ${t.most} worked at once in the last ${l.days} days.` : ''}`),
       h('p', { class: 'small muted' }, t.heavy),
       t.programs.length ? h('div', { class: 'node-tags' }, t.programs.map((x) => tag(x))) : null);
   };
@@ -165,7 +165,7 @@ export function serverDetail(s, host, spark, focus) {
 
   const disks = section('Disks', { id: 'disks' });
   const list = h('div', { class: 'card', hidden: true });
-  disks.append(h('p', { class: 'small muted fleet-lead' }, 'What is new goes to the disk with the most room. When a disk gets short, Galactus moves files to another one by itself while the sessions go on. The system, the database and the logs stay where they are.'), diskRoom(s), list);
+  disks.append(h('p', { class: 'small muted fleet-lead' }, 'What is new goes to the disk with the most room. When a disk gets short, Raincall moves files to another one by itself while the sessions go on. The system and the database stay where they are; what is old in them is deleted by itself.'), diskRoom(s), list);
 
   const usage = section('All disks together');
   usage.append(diskUsage(s), h('p', { class: 'small muted server-usage-note' }, 'Finished sessions are closed and their files deleted by themselves, and you are warned below a limit: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
@@ -200,7 +200,7 @@ export function serverDetail(s, host, spark, focus) {
     const facts = [
       ['Host name', st.hostname], ['System', [st.os_version, st.arch].filter(Boolean).join(' · ')], ['Kernel', st.kernel],
       ['Processor', [st.cpu_model, `${st.threads} threads`].filter(Boolean).join(', ')],
-      ['Up for', since(st.booted_at)], ['Galactus', [st.version, `running for ${since(st.started_at)}`].filter(Boolean).join(', ')], ['Sessions', sessionsText(st)],
+      ['Up for', since(st.booted_at)], ['Raincall', [st.version, `running for ${since(st.started_at)}`].filter(Boolean).join(', ')], ['Sessions', sessionsText(st)],
     ].filter(([, v]) => v);
     if (metaSig !== JSON.stringify(facts)) {
       metaSig = JSON.stringify(facts);

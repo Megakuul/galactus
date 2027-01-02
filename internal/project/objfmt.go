@@ -109,7 +109,7 @@ func checkCloneFormat(root *os.Root, want objectFormat) error {
 		return fmt.Errorf("session checkout: read .git/config: %w", err)
 	}
 	if got := configObjectFormat(cfg); got != string(want) {
-		return fmt.Errorf("%w: the session checkout is a %s repository, but the project is %s; Galactus does not work with a checkout converted to another object format (start a new session)",
+		return fmt.Errorf("%w: the session checkout is a %s repository, but the project is %s; Raincall does not work with a checkout converted to another object format (start a new session)",
 			core.ErrConflict, got, want)
 	}
 	return nil

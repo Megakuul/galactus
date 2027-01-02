@@ -64,7 +64,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `inbox` | `core.Inbox`: agents' questions and the user's ideas, which can be edited and removed until a session is started (D173) and can wait for one another (D188). |
 | `autoidea` | `core.AutoIdeas`: starts sessions for ideas in the background while accounts have allowance to spare, in the order the ideas ask for. |
 | `onward` | "Go on your own" (D197): per project the understanding, the rounds and what became of Galactus's own ideas; says when a round is due. `autoidea` starts rounds and ideas, `session` has their prompts. |
-| `ownpreset` | What makes the presets of "Go on your own" different (D208): limits, the skills of their rounds and idea sessions (`build/`, `polish/`), and what the check before delivery goes by. `onward` keeps the list of what is needed and refuses what does not fit, `session` writes the skills, limits size and questions, and has small work checked too. |
+| `ownpreset` | What makes the presets of "Go on your own" different (D213): limits, the skills of their rounds and idea sessions (`build/`, `polish/`), and what the check before delivery goes by. `onward` keeps the list of what is needed and refuses what does not fit, `session` writes the skills, limits size and questions, and has small work checked too. |
 | `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
 | `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |

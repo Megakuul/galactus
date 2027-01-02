@@ -193,7 +193,7 @@ func (r *run) resumeElsewhere(t *turn, msg message, prompt string) agent.TurnEnd
 		r.m.log.Error("session: writing the record of the conversation for another account", "session", r.id, "err", err)
 		return r.attempt(t, msg, prompt)
 	}
-	r.note("the conversation could not be opened any more; the agent continues in a new one with Galactus's record of it", nil)
+	r.note("the conversation could not be opened any more; the agent continues in a new one with Raincall's record of it", nil)
 	return r.attempt(t, msg, fmt.Sprintf(handoffStartPrompt, path)+loginFreshPrompt+msg.Text+r.briefNote(msg))
 }
 

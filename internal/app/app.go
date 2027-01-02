@@ -91,6 +91,7 @@ type App struct {
 	Host        *hoststat.Monitor
 	Disk        *disk.Guard
 	DiskRoom    *diskroom.Service
+	nixGarbage  *disk.NixStore // nil where there is none
 	Trouble     *trouble.Watch
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
@@ -197,6 +198,7 @@ func (a *App) build() error {
 	a.Projects.KeepFree(a.Disk.Keep)
 	disks := storage.New(cfg.DataDir, cfg.DisksDir)
 	disks.KeepFree(a.Disk.Keep)
+	a.clearLeftovers(disks)
 	a.placeShared(cfg, disks)
 	a.Store.ArchiveTo(filepath.Join(cfg.DataDir, "events"), disks)
 	// What the owner sets in the console (Settings > Integrations) wins
@@ -381,9 +383,11 @@ func (a *App) build() error {
 			all, err := a.Backups.List(ctx)
 			return err == nil && slices.ContainsFunc(all, func(b core.BackupSetting) bool { return b.Kind == core.BackupOfState && b.Running })
 		},
+		Upkeep:  a.upkeep,
 		DataDir: cfg.DataDir,
 		Logs:    []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs"), filepath.Join(cfg.DataDir, "deploy", "cluster")},
 	})
+	a.nixGarbage = a.nixStore()
 	a.Disk.Places = a.DiskRoom.Places
 	a.Disk.Doing, a.Disk.Copied = a.DiskRoom.Doing, a.DiskRoom.Copied
 
@@ -789,6 +793,13 @@ func (a *App) Run(ctx context.Context) error {
 		defer a.bg.Done()
 		a.DiskRoom.Run(runCtx)
 	}()
+	if a.nixGarbage != nil {
+		a.bg.Add(1)
+		go func() {
+			defer a.bg.Done()
+			a.nixGarbage.Run(runCtx)
+		}()
+	}
 	a.bg.Add(1)
 	go func() {
 		defer a.bg.Done()

@@ -17,7 +17,7 @@ export async function readExport(file) {
   let m;
   try { m = JSON.parse(await file.slice(HEAD, HEAD + size).text()); } catch { throw wrong('it cannot be read'); }
   if (!m || !m.project || !(m.format >= 1)) throw wrong();
-  if (m.format > FORMAT) throw new Error(`A newer Galactus (${m.galactus || 'unknown version'}) wrote this file. Update this one first.`);
+  if (m.format > FORMAT) throw new Error(`A newer Raincall (${m.galactus || 'unknown version'}) wrote this file. Update this one first.`);
   const ideas = m.ideas || [];
   return {
     name: m.project.name || '', repo: m.project.github_repo || '', isolated: !!m.project.isolated, at: m.exported_at || '',

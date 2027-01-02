@@ -36,9 +36,9 @@ export const presetTitle = (v) => PRESETS.find((p) => p.value === v)?.title || '
 
 /** What switching it on means, by preset. */
 export function presetMeans(v) {
-  if (v === 'build') return 'Galactus makes a list of what a finished version has to do, builds it piece by piece without asking for each, and is done when everything on it works. You can change the list at any time.';
-  if (v === 'polish') return 'Galactus uses the project closely and makes small things better that you notice, each compared before and after. Nothing is rebuilt and nothing big is added.';
-  return 'Galactus uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.';
+  if (v === 'build') return 'Raincall makes a list of what a finished version has to do, builds it piece by piece without asking for each, and is done when everything on it works. You can change the list at any time.';
+  if (v === 'polish') return 'Raincall uses the project closely and makes small things better that you notice, each compared before and after. Nothing is rebuilt and nothing big is added.';
+  return 'Raincall uses the project, finds what holds it back, thinks of improvements and new features and builds them without asking for each. It asks you only about what is controversial.';
 }
 
 /** An entry of the list of what is needed: [label, tone]. */

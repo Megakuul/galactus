@@ -317,8 +317,8 @@ in
       text = ''
         [Desktop Entry]
         Type=Application
-        Name=Galactus node
-        Comment=Shows whether this machine is connected to Galactus
+        Name=Raincall node
+        Comment=Shows whether this machine is connected to Raincall
         Exec=${lib.getExe cfg.package} tray --autostart
         NoDisplay=true
       '';

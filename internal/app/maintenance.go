@@ -52,6 +52,10 @@ func (a *App) startMaintenance(ctx context.Context) {
 		every: attachmentsPruneInterval,
 		run:   a.pruneAttachments,
 	}, {
+		name:  "nix cache",
+		every: nixCacheInterval,
+		run:   a.trimNixCache,
+	}, {
 		name:  "project deletions",
 		every: deletionInterval,
 		run:   a.resumeDeletions,

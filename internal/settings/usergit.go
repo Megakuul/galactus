@@ -94,7 +94,7 @@ func (s *Store) SetUserGit(id, name, email string, sign bool) error {
 	// of another user.
 	for other, o := range s.users {
 		if other != id && email != "" && strings.EqualFold(o.Email, email) {
-			return fmt.Errorf("%w: another user of this Galactus commits with this address", core.ErrConflict)
+			return fmt.Errorf("%w: another user of this Raincall commits with this address", core.ErrConflict)
 		}
 	}
 	u.Name, u.Email, u.Sign = name, email, sign

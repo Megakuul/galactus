@@ -243,6 +243,10 @@ The warning about a full disk, and the level below which nothing new starts
 (Settings > Cleanup), go by the disk with `/var/lib/galactus`: the database is
 there. A further disk with less than 4 GB free gets no new sessions.
 
+The server's own Nix store is cleaned by galactusd through the Nix daemon, so its user must be in
+`nix.settings.allowed-users` (the default `*` is fine). Limits for the journal, crash dumps and
+access logs are defaults of the module: what your configuration sets wins (D208).
+
 A blank disk you attach for something else is taken too, so list it in
 `ignoreDisks` first. Before you detach a disk for good or set
 `useAllDisks = false`, move what is on it to another one: **Fleet > This server**

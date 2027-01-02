@@ -206,7 +206,7 @@ func (m *Manager) recoverHandoffs(ctx context.Context, sessions []core.Session) 
 			continue
 		}
 		if meta.Arriving {
-			if err := m.close(ctx, s.ID, "closed: Galactus was restarted before it had taken over; another session does", false); err != nil {
+			if err := m.close(ctx, s.ID, "closed: Raincall was restarted before it had taken over; another session does", false); err != nil {
 				return nil, err
 			}
 			continue
@@ -395,7 +395,7 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 		detail += fmt.Sprintf("%d queued message(s) came along and follow after the first turn. ", len(queue))
 	}
 	if to.Check != "" {
-		detail += "Something was left to do, and " + usageprobe.StandInWhy(prev.Agent) + ". Whom Galactus asks instead is set under “Work that starts by itself” in the project's settings. "
+		detail += "Something was left to do, and " + usageprobe.StandInWhy(prev.Agent) + ". Whom Raincall asks instead is set under “Work that starts by itself” in the project's settings. "
 	}
 	nr.note(detail+note, map[string]any{"handoff_from": prev.ID})
 	prompt := fmt.Sprintf(handoffStartPrompt, path)
@@ -583,13 +583,13 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	_ = os.RemoveAll(file)
 	if limited {
 		old.note("handoff to the "+targetName+": this account is at its usage limit, so the memory update is skipped. "+
-			"The new session starts from the memory files as they are and from Galactus's record of this conversation.", nil)
+			"The new session starts from the memory files as they are and from Raincall's record of this conversation.", nil)
 		return "The previous session's account was at its usage limit, so it could not write a handover or bring the memory files up to date. " +
 			"They may be behind the code; trust the repository and the git log where they disagree."
 	}
 	if loggedOut {
 		old.note("handoff to the "+targetName+": this account has lost its login, so the memory update is skipped. "+
-			"The new session starts from the memory files as they are and from Galactus's record of this conversation.", nil)
+			"The new session starts from the memory files as they are and from Raincall's record of this conversation.", nil)
 		return "The previous session's account had lost its login, so it could not write a handover or bring the memory files up to date. " +
 			"They may be behind the code; trust the repository and the git log where they disagree."
 	}

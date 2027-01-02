@@ -27,26 +27,29 @@ integrity against the npm registry, and replacing the files.
 
 ## Fonts
 
-Three variable fonts, Latin subset only, as packaged by Fontsource (which
+Four variable fonts, Latin subset only, as packaged by Fontsource (which
 repackages the upstream releases unmodified, split by Unicode range). They
 are part of the visual identity (see DESIGN.md) and make the UI look the
 same on a phone, a NixOS desktop and in screenshots; `system-ui` differs too
-much between them. Together 111 KiB, cached with the app shell.
+much between them. The three of the console are 111 KiB together and cached with
+the app shell; Newsreader is loaded only by the landing page and the credits.
 
 | Font | Package | Integrity (npm `dist.integrity`, verified on download) | File (sha256) |
 |---|---|---|---|
 | Inter | `@fontsource-variable/inter` 5.3.2 | `sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==` | `inter-latin-wght-normal.woff2` (`7607354f…9caa90`) |
 | Space Grotesk | `@fontsource-variable/space-grotesk` 5.3.1 | `sha512-GhwnT6YFaclGwj/9pICM7l1TIXxlV1SH4m2hc0dFkkrmonervA/Hl88sMblYVYMFxfDVLaUQ7Hr4xw8lqM4+Dg==` | `space-grotesk-latin-wght-normal.woff2` (`06408904…ab1ce9d`) |
 | JetBrains Mono | `@fontsource-variable/jetbrains-mono` 5.3.1 | `sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==` | `jetbrains-mono-latin-wght-normal.woff2` (`18be4527…51f6a7e`) |
+| Newsreader | `@fontsource-variable/newsreader` 6.0.3 | `sha512-Fnlorab32O2xWW3mfOSOHkgKdWSNQiXZmtFu6gSnStET/n8AdLNe0VV7SJOj84xpqExI7WJj33VZlrgkv3IO9A==` | `newsreader-latin-wght-normal.woff2` (`d04b5b6a…cb8f29`), `newsreader-latin-wght-italic.woff2` (`54195c9a…396f80`) |
 
 - Source: `https://registry.npmjs.org/@fontsource-variable/<name>/-/<name>-<version>.tgz`,
   file `package/files/<name>-latin-wght-normal.woff2` ->
   `ui/static/vendor/fonts/`. Upstream projects: rsms/inter,
-  floriankarsten/space-grotesk, JetBrains/JetBrainsMono.
-- Licence: SIL Open Font License 1.1 for all three; the texts are
+  floriankarsten/space-grotesk, JetBrains/JetBrainsMono,
+  productiontype/Newsreader.
+- Licence: SIL Open Font License 1.1 for all four; the texts are
   `ui/static/vendor/fonts/LICENSE-*.txt` (copied from each package).
 - The `@font-face` rules with the subset's `unicode-range` are in
-  `ui/static/css/tokens.css`. Characters outside Latin fall back to system
+  `ui/static/css/tokens.css` (Newsreader: `css/welcome.css`). Characters outside Latin fall back to system
   fonts.
 
 ## What is deliberately not vendored
@@ -54,10 +57,21 @@ much between them. Together 111 KiB, cached with the app shell.
 Markdown, syntax highlighting, diffing and ANSI colour parsing are small
 modules of our own under `ui/static/js/lib/` (with tests), not libraries.
 The icon set (`ui/static/icons/sprite.svg`) was drawn for this project.
-So were the app mark (`icons/icon.svg` and the PNGs rendered from it), its small
-form for browser tabs (`icons/tab.svg`, `tab.ico`) and the paintings of the
-backdrop (`icons/presence-wide.webp`, `icons/presence-tall.webp`), which were
-made with an image model.
+
+## Photographs
+
+`ui/static/photos/*.webp`, the app icons (`icons/icon-*.png`, `maskable-512.png`,
+`badge-96.png`, `tab.ico`), the tray icon and the icon of the screen viewer come
+from photographs of rain frogs on [iNaturalist](https://www.inaturalist.org).
+
+- Each is under **CC0 1.0** or **CC BY 4.0**. Both allow commercial use and changes;
+  CC BY asks for the author's name, the licence and a note of the changes.
+  `/credits` (`ui/credits.html`) gives all of that and links every observation.
+- The list with photo number, observation, author, licence and crop is the table
+  `PHOTOS` in `tools/photos.py`. Nothing else may come in, above all nothing under
+  an NC, ND or SA licence or "all rights reserved".
+- Changes: cropped, scaled and converted to WebP. `badge-96.png` is the outline.
+- `photos/console.webp` is a screenshot of the console with demo data.
 
 ## Provider marks
 

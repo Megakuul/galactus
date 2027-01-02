@@ -155,7 +155,7 @@ export function openHandoff(session, ctx) {
     return {
       body: [
         h('ol', { class: 'steps' },
-          h('li', null, h('b', null, 'The agent stops and writes its context to disk.'), ' A running turn is interrupted. The agent writes a handover and updates the project memory; at a usage limit Galactus\'s own record of the conversation takes its place.'),
+          h('li', null, h('b', null, 'The agent stops and writes its context to disk.'), ' A running turn is interrupted. The agent writes a handover and updates the project memory; at a usage limit Raincall\'s own record of the conversation takes its place.'),
           h('li', null, h('b', null, 'A new session takes over,'), ' on the same branch and working tree, with ', queued ? h('b', null, queued === 1 ? 'the queued message' : `all ${queued} queued messages`) : 'everything still queued', ' and the attached files. This one is closed and stays readable.'),
           h('li', null, h('b', null, 'It continues where this one stopped,'), ' then works through the queue. This can take a few minutes; it goes on if you close this window.')),
         h('div', { class: 'label pick-label' }, 'Continue on'),

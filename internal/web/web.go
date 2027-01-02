@@ -7,6 +7,7 @@
 //	/static/<version>/...   immutable assets; <version> is a hash of all files
 //	/sw.js                  service worker (scope "/"), never cached
 //	/manifest.webmanifest   PWA manifest
+//	/welcome, /credits      documents of their own (welcome.html, credits.html)
 //	anything else           index.html (client-side routing)
 //
 // index.html, sw.js and the manifest refer to assets through the placeholder
@@ -131,9 +132,10 @@ func build(fsys fs.FS) (*site, error) {
 	for _, n := range names {
 		if rel, ok := strings.CutPrefix(n, "static/"); ok {
 			s.static[rel] = newAsset(rel, raw[n], cacheImmutable)
-			// The terminal emulator is large and only needed on one screen;
-			// it is cached when first used instead of at install.
-			if !strings.HasPrefix(rel, "vendor/xterm/") && !strings.HasSuffix(rel, ".txt") && !strings.HasSuffix(rel, ".md") {
+			// The terminal emulator is large and only needed on one screen, there
+			// are many photographs, and the landing page is not part of the app;
+			// all that is cached when first used instead of at install.
+			if !strings.HasPrefix(rel, "vendor/xterm/") && !strings.HasPrefix(rel, "photos/") && !strings.Contains(rel, "newsreader") && rel != "css/welcome.css" && !strings.HasSuffix(rel, ".txt") && !strings.HasSuffix(rel, ".md") {
 				shell = append(shell, base+"/"+rel)
 			}
 		}
@@ -153,7 +155,7 @@ func build(fsys fs.FS) (*site, error) {
 			s.index = a
 			continue
 		}
-		s.root["/"+n] = a
+		s.root["/"+strings.TrimSuffix(n, ".html")] = a
 	}
 	// Browsers, bookmarks and link previews ask for this path unprompted.
 	if ico, ok := raw["static/icons/tab.ico"]; ok {

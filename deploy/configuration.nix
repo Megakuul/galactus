@@ -166,7 +166,8 @@ in
         "nix-command"
         "flakes"
       ];
-      # Hard floor: start collecting garbage during builds below 2 GiB free.
+      # Galactus has garbage collected by itself before space gets short. This
+      # is for a single build that fills the disk faster: below 2 GiB free.
       min-free = 2 * 1024 * 1024 * 1024;
       max-free = 8 * 1024 * 1024 * 1024;
       auto-optimise-store = true;
@@ -178,7 +179,8 @@ in
     gc = {
       automatic = true;
       dates = "weekly";
-      options = "--delete-older-than 14d";
+      # No --delete-older-than: the self-update keeps the newest five versions
+      # of the system, and a quiet fortnight must not take them.
       randomizedDelaySec = "1h";
     };
     # No channels on a flake-managed machine.

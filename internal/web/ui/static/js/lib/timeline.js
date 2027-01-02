@@ -40,9 +40,10 @@ export function splitAttachments(text) {
   return { text: text.slice(0, m.index).trimEnd(), files };
 }
 
-/** A message nobody typed, as its first sentence and the rest, which is folded. */
+/** A message nobody typed, as its first sentence and the rest, which is folded.
+ *  Agents know the program by its technical name; people see the shown one. */
 export function noteParts(text) {
-  const t = str(text).trim();
+  const t = str(text).trim().replace(/\bGalactus\b/g, 'Raincall');
   const end = /[.:?!](?=\s)|\n/.exec(t);
   if (!end) return { title: t.replace(/:$/, ''), body: '' };
   return { title: t.slice(0, end.index + 1).replace(/[:.\n]$/, ''), body: t.slice(end.index + 1).trim() };

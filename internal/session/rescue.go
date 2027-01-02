@@ -303,7 +303,7 @@ func (m *Manager) packFiles(ctx context.Context, id string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("Galactus was restarted before the session was packed")
+			return errors.New("Raincall was restarted before the session was packed")
 		case <-time.After(200 * time.Millisecond):
 		}
 	}

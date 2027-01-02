@@ -656,10 +656,13 @@ project.
   sessions that write to it are held and continue by themselves (D190). The warning leads to
   these actions and says what Galactus is doing. The database holds only recent session
   events; older ones are in files on any disk and shown as before (D192). Saved states
-  of sessions take no space for what the project's repository has (D193).
+  of sessions take no space for what the project's repository has (D193). "Logs and system, etc on
+  the galactus node [are] over time automatically cleaned": garbage in the server's Nix store goes
+  before anybody is warned, every log, cache and leftover has a limit, and the console says which (D208).
 - **Proof:** Fill the main disk while a session works: everything goes to the second one, the
   session finishes its turn and answers the message that waited. Fill the second disk: a
-  warning names it, its caches are deleted, and new work goes to the other one.
+  warning names it, its caches are deleted, and new work goes to the other one. With garbage in the
+  Nix store of a nearly full disk, room comes back by itself before new work is refused.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
   files moved to it by themselves on 2026-12-29 when the main one got short.
 
@@ -908,20 +911,22 @@ one (D178). A Windows machine is a node of its own (R7.5).
   list.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
-### R9.11 Its own look
+### R9.11 Its own look and name
 
-- **Wants:** The serious look: calm, professional, with a hidden Galactus. On 2027-01-01
-  the console was named after Barack Obama twice (D200, D204). That was a prank and
-  unwanted, and has been taken back (D206): "Bring back the serious look of the Galactus
-  web console, as it was before the Barack Obama look".
-- **Behaves:** Navigation, tabs and titles say what they are, and the app is called
-  Galactus. The painting is the backdrop; the ring is the app icon, the tab icon, the push
-  badge and the tray icon. Real vendor marks, muted buttons, quiet sounds, soft movement;
-  text always readable. No running gag in place of names, titles or pictures.
-- **Proof:** Open every screen, the login and the installed app: each says what it is, and
-  nothing of the prank is left.
-- **Built:** yes. **Stand-ins:** with demo data. **For real:** partly: the icons were
-  confirmed by the owner before the prank.
+- **Wants:** "let's do rain frogs", "we want professional and calm", "this is not a prank. it's a rebrand to
+  make us stand out": a name that is no tongue twister beside Galaxus, photographs placed with as much care and
+  variety as in the version of 2027-01-01 that had a politician, no "silly vector images", no "generic purple ai gradient
+  style", and a landing page like "Let the Toads roam": "a simple session is a harmless rain frog, but together very
+  powerful". "don't make party of ui unusable". "keep backup of the current design, just in case we dont like it".
+- **Behaves:** The name people see is Raincall; commands, services, files, addresses and the co-author of commits stay
+  galactus. Each page opens with a photograph, neighbours never with the same one; each session has a frog
+  of its own beside the mark of its agent. Text never lies on a picture, and inside a conversation, a terminal or a
+  dialog there is none; failures and deletions stay plain. `/welcome` is the landing page, `/credits` names the
+  photographers. Profile > Photographs makes them paler or takes the large ones away. `tools/former-look.sh` brings the
+  look and the name from before back (D209 to D211).
+- **Proof:** Open every screen, the login and the installed app, in both themes, on a phone and a desktop: one brand,
+  every title readable. Run `tools/former-look.sh` in a copy: the old look is there, and newer work too.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the owners have not judged the direction yet.
 
 ### R9.12 The server itself
 
@@ -976,7 +981,7 @@ one (D178). A Windows machine is a node of its own (R7.5).
   nothing happens until you press **Look again**, correct its text or the project changes. The tab shows how it understands the project,
   which you can correct, what it plans, did and found; **Not wanted** and **Undo** are
   remembered and not proposed again. Switched off, nothing new begins (D197).
-  How it goes on is chosen with one tap, one sentence each, and can be changed for the next round (D208):
+  How it goes on is chosen with one tap, one sentence each, and can be changed for the next round (D213):
   **Build it** ("build me this infer what I wanted, ask if unclear and just build") turns a few words into a
   list of what a finished version has to do, with what it assumed marked and correctable, and is finished only when a
   round saw all of it work. **Polish it** ("this is already very good please microoptimize or add little

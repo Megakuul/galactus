@@ -144,7 +144,7 @@ export function windowPlan(account, now = Date.now(), support = { state: 'yes' }
   const a = account || {};
   const u = a.usage || {};
   if (u.no_window) return { offer: false, text: 'This plan has no 5-hour limit, so there are no windows to plan.', status: null };
-  if (support.state === 'no') return { offer: false, text: `Galactus does not start 5-hour windows here. ${gapText(support)}`, status: null };
+  if (support.state === 'no') return { offer: false, text: `Raincall does not start 5-hour windows here. ${gapText(support)}`, status: null };
   const cost = WINDOW_COST[a.provider];
   if (!cost) return { offer: false, text: '', status: null };
   const text = `Starts the next window when the last one ends, so the reset comes sooner when you need it. With several accounts the resets are spread. Costs one tiny request up to five times a day (${cost}), which counts towards the plan.${a.provider === 'codex' ? ' OpenAI’s terms do not mention starting a window early; they forbid circumventing rate limits.' : ''}`;

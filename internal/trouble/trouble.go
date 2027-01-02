@@ -325,7 +325,7 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 				out = append(out, finding{Trouble: core.Trouble{ID: id, Kind: core.TroubleBackup, Title: title, Text: text, URL: "/settings#backups"}})
 			}
 			if b.Kind == core.BackupOfState {
-				tell("backup/state", "Backup of Galactus", cmp.Or(b.Problem, b.LastError), b.LastSuccess, b.Overdue)
+				tell("backup/state", "Backup of Raincall", cmp.Or(b.Problem, b.LastError), b.LastSuccess, b.Overdue)
 				continue
 			}
 			if b.Problem != "" {
@@ -346,11 +346,11 @@ func (w *Watch) find(ctx context.Context) ([]finding, func(id string) bool) {
 		if u := w.src.Update(); u != nil && u.Failed != nil {
 			f := u.Failed
 			commit := f.Commit[:min(10, len(f.Commit))]
-			text := "Galactus runs the version from before; " + commit + " is not tried again."
+			text := "Raincall runs the version from before; " + commit + " is not tried again."
 			if f.Stuck {
 				text = "The version before " + commit + " did not come up again either."
 			}
-			out = append(out, finding{Trouble: core.Trouble{ID: "update/galactus", Kind: core.TroubleUpdate, Severe: f.Stuck, Title: "Update of Galactus failed", Text: text, URL: "/nodes/@server"}})
+			out = append(out, finding{Trouble: core.Trouble{ID: "update/galactus", Kind: core.TroubleUpdate, Severe: f.Stuck, Title: "Update of Raincall failed", Text: text, URL: "/nodes/@server"}})
 		}
 	}
 	if w.src.Disk != nil {

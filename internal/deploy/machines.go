@@ -26,9 +26,11 @@ import (
 
 var _ core.Machines = (*Service)(nil)
 
+// KeepMachines is how many ended installations stay, with their logs.
+const KeepMachines = 50
+
 const (
 	nsMachines      = "deploy.machines"
-	keepMachines    = 50
 	machineLookTime = 45 * time.Second
 	// An evaluation, a build of the helper on the machine, two boots.
 	machineInstallTime = 2 * time.Hour
@@ -401,7 +403,7 @@ func (s *Service) runInstall(j *machineJob, m core.MachineInstall) {
 	defer j.log.Close()
 	var msg string
 	if j.resumed {
-		j.log.Printf("Galactus is back and follows the installation again")
+		j.log.Printf("Raincall is back and follows the installation again")
 	} else {
 		_ = s.putMachine(j, m)
 		s.publishInstalls()
@@ -520,9 +522,9 @@ func lostBecause(boot string) string {
 	why := "the installer was stopped or killed"
 	switch now := bootID(); {
 	case boot == "":
-		why = "Galactus restarted during the installation"
+		why = "Raincall restarted during the installation"
 	case now != "" && boot != now:
-		why = "the server that runs Galactus restarted or crashed during the installation"
+		why = "the server that runs Raincall restarted or crashed during the installation"
 	}
 	return why + ". The machine may be half installed"
 }
@@ -602,6 +604,14 @@ func (s *Service) connected(m core.MachineInstall) error {
 		}
 	}
 	return errors.New("the node has not connected")
+}
+
+// Installing reports whether a machine is being installed, which uses what Nix
+// built here for it without anything in the store saying so.
+func (s *Service) Installing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.installs, func(j *machineJob) bool { return j.m.State == core.MachineInstalling })
 }
 
 // AwaitInstalls blocks while installations run that would end with galactusd,
@@ -690,7 +700,7 @@ func (s *Service) saveMachine(j *machineJob, m core.MachineInstall) {
 	if err != nil {
 		return
 	}
-	for _, old := range all[min(keepMachines, len(all)):] {
+	for _, old := range all[min(KeepMachines, len(all)):] {
 		if machineEnded(old) {
 			_ = s.store.KVDelete(ctx, nsMachines, old.ID)
 			_ = os.Remove(s.logPath(old.ID))

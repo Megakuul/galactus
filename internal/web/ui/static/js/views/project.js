@@ -12,7 +12,7 @@ import * as seen from '../core/seen.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, atWork, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
-import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
+import { avatar, sessionMark, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, sessionPill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
 import { openGoBack } from './go-back.js';
 import { openExport } from './move-project.js';
 import { openChat } from '../ui/chat.js';
@@ -133,9 +133,9 @@ function sessionsPanel(panel, project, s, ctx) {
     const sig = `${x.state}|${data.waitsForName(x)}|${!!x.waits_for_room}${!!x.waits_for_disk}|${x.title}|${x.updated_at}`;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
-    render(el.querySelector('.sess-row-mark'), avatar(x.agent, { live: atWork(x) }));
+    render(el.querySelector('.sess-row-mark'), sessionMark(x, { live: atWork(x) }));
     el.querySelector('.row-title').textContent = data.sessionTitle(x);
-    render(el.querySelector('.row-sub'), agentShort(x.agent), x.own ? ' · Galactus’s own' : '', x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
+    render(el.querySelector('.row-sub'), agentShort(x.agent), x.own ? ' · Raincall’s own' : '', x.model ? ` · ${x.model}` : '', x.branch ? h('span', { class: 'mono' }, ` · ${x.branch}`) : '');
     render(el.querySelector('.row-meta'), timeEl(x.updated_at));
     render(el.querySelector('.row-pill'), sessionPill(x, data.waitsForName(x)));
   };
@@ -207,7 +207,7 @@ function ideasPanel(panel, project, s, ctx) {
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), idea.reason ? h('div', { class: 'small muted' }, 'Because: ', idea.reason) : null, attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), waitsLine(idea),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Galactus’s own · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : idea.source === 'galactus' ? 'Raincall’s own · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {

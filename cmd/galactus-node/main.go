@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/megakuul/galactus/internal/nixgc"
 	"github.com/megakuul/galactus/internal/node/agent"
 	"github.com/megakuul/galactus/internal/node/identity"
 	"github.com/megakuul/galactus/internal/node/probe"
@@ -383,14 +384,14 @@ func cmdGC(args []string) error {
 		return errors.New("--nix: there is no nix on this machine")
 	}
 	if *dry {
-		n, err := runner.NixGarbage(context.Background(), bin)
+		n, err := nixgc.Garbage(context.Background(), bin)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("Nix store: would delete %d path(s)\n", n)
 		return nil
 	}
-	summary, err := runner.CollectNix(context.Background(), bin, 0)
+	summary, err := nixgc.Collect(context.Background(), bin, 0)
 	if err != nil {
 		return err
 	}

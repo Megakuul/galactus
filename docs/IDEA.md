@@ -29,10 +29,15 @@ it happens to run on.
 
 ## The look
 
-Galactus is a serious tool and looks like one: calm, professional, its own name, and
-titles and tabs that say what they are. Making the console a joke, such as
-naming everything after a politician or filling it with pictures of one, was done as a prank on
-2027-01-01, was not wanted, and has been taken back.
+The product is called **Raincall** (commands, services and files stay `galactus`), and its look is
+photographs of rain frogs, wanted since 2027-01-02. One session is one small, harmless frog that
+digs by itself; when it rains they all come out, and together they are powerful. It is a brand
+to sell the product with, not a joke: professional, calm, memorable. Real photographs only,
+with their authors named; menus, tabs and titles say what they are; no screen becomes harder
+to use.
+
+Jokes are still unwanted, such as naming everything after a politician or filling
+the console with pictures of one. That was done as a prank on 2027-01-01 and has been taken back.
 
 ## Priorities
 

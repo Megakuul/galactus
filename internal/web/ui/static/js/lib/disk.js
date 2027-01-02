@@ -54,6 +54,19 @@ export function cleanedText(r) {
   return `${freed} ${r.at_work === 1 ? 'One session is' : `${r.at_work} sessions are`} at work and kept theirs.`;
 }
 
+/** What is cleaned by itself, from core.DiskUsage: [{title, text}]. Empty on a server that does not say it. */
+export const limitRows = (u) => ((u && u.limits) || []).map((l) => ({ title: l.name, text: l.limit.charAt(0).toUpperCase() + l.limit.slice(1) }));
+
+/** The server's own Nix store (core.StoreCleanup): {rule, last, at, failed}, null where there is none. */
+export function storeText(st) {
+  if (!st) return null;
+  const rule = st.below_bytes ? `Programs and builds nothing uses are deleted when less than ${fmtBytes(st.below_bytes)} is free` : 'Programs and builds nothing uses are deleted when space gets short';
+  if (st.running) return { rule, last: 'Being cleaned now', at: null, failed: false };
+  if (!st.at) return { rule, last: 'Not needed yet', at: null, failed: false };
+  if (st.error) return { rule, last: `The last try failed: ${st.error}`, at: st.at, failed: true };
+  return { rule, last: st.freed_bytes > 0 ? `Last time it freed ${fmtBytes(st.freed_bytes)}` : 'Last time there was nothing to delete', at: st.at, failed: false };
+}
+
 /** What a disk is called: the server names the first one "Main disk". */
 export const diskTitle = (d) => (d.id === 'main' ? 'Main disk' : d.name || 'Disk');
 
@@ -69,7 +82,7 @@ export function projectParts(p) {
 }
 
 /** What belongs to no project, like usageRows. */
-export const othersRows = (d) => usageRows({ kinds: d.others }).map((r, i) => (d.others[i].kind === 'system' && d.id !== 'main' ? { ...r, hint: 'Not made by Galactus' } : r));
+export const othersRows = (d) => usageRows({ kinds: d.others }).map((r, i) => (d.others[i].kind === 'system' && d.id !== 'main' ? { ...r, hint: 'Not made by Raincall' } : r));
 
 /** How much a move of a session or project to another disk brings there. */
 function elsewhere(disks, what, to) {
@@ -103,7 +116,7 @@ export function moveText(what, to) {
 export function freeText(d) {
   const all = d.cache_bytes + d.finished_bytes;
   return {
-    message: all ? `Frees up to ${fmtBytes(all)}: ${fmtBytes(d.cache_bytes)} of caches and ${fmtBytes(d.finished_bytes)} of files of closed sessions.` : 'Nothing is known on it that could be deleted without a loss. Galactus measures again and deletes what it finds.',
+    message: all ? `Frees up to ${fmtBytes(all)}: ${fmtBytes(d.cache_bytes)} of caches and ${fmtBytes(d.finished_bytes)} of files of closed sessions.` : 'Nothing is known on it that could be deleted without a loss. Raincall measures again and deletes what it finds.',
     detail: 'Caches are made again when they are needed, so the next builds take longer. Sessions at work go on and give their old caches back after their turn. Closed sessions keep their conversation, branch and artifacts, and those with work that is nowhere else keep their files too.',
   };
 }

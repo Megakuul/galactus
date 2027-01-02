@@ -10,7 +10,7 @@ import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, sessionLabel, sessionTone, atWork, fmtCountdown } from '../lib/format.js';
 import { needing } from '../lib/overview.js';
 import { filterSessions, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
-import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
+import { sessionMark, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
 import { mountSession } from './session/screen.js';
 import { mountDraft } from './session/new.js';
@@ -36,10 +36,10 @@ function paintRow(el, s, activeID) {
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.classList.toggle('is-closed', s.state === 'closed');
-  render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: atWork(s) }));
+  render(el.querySelector('.sess-row-mark'), sessionMark(s, { live: atWork(s) }));
   el.querySelector('.row-title').textContent = data.sessionTitle(s);
   const limited = s.state === 'limited' && fmtCountdown(s.limited_until) ? ` · lifts in ${fmtCountdown(s.limited_until)}` : '';
-  render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), s.own ? ' · Galactus’s own' : '', limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
+  render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), s.own ? ' · Raincall’s own' : '', limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
   render(el.querySelector('.row-meta'), timeEl(s.updated_at));
   render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
     s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(sessionLabel(s, who), sessionTone(s, who)));
@@ -128,7 +128,7 @@ export function mount(root, params, ctx) {
     } else {
       ctx.setTitle('Agents');
       const running = data.sessions.value.filter(atWork).length;
-      render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. All of it is watched.` : 'Pick a session',
+      render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working` : 'Pick a session',
         data.mayStart() ? 'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.' : 'Select a session to read its conversation.',
         !data.mayStart() ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));
     }

@@ -1,6 +1,6 @@
 {
-  "name": "Galactus",
-  "short_name": "Galactus",
+  "name": "Raincall",
+  "short_name": "Raincall",
   "description": "Control plane for your coding agents: answer their questions, drop ideas, watch their work.",
   "id": "/",
   "start_url": "/",
@@ -11,7 +11,6 @@
   "theme_color": "#08090d",
   "categories": ["developer", "productivity"],
   "icons": [
-    { "src": "__STATIC__/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "__STATIC__/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "__STATIC__/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "__STATIC__/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }

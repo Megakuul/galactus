@@ -54,7 +54,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	db.State, db.Waiting, db.LastBackup = core.ServiceDown, true, ago(7*time.Hour)
 	s.machines["install-node-4"] = &core.MachineInstall{ID: "install-node-4", Host: "198.51.100.14", Name: "node-4", Disk: "/dev/sda", KeyID: "key-hetzner", Role: core.MachineCluster, ClusterID: hetzer,
 		State: core.MachineInterrupted, StartedAt: ago(3 * time.Hour), EndedAt: ago(170 * time.Minute),
-		Error: "the server that runs Galactus restarted or crashed during the installation. The machine may be half installed"}
+		Error: "the server that runs Raincall restarted or crashed during the installation. The machine may be half installed"}
 	s.logs["machine:install-node-4"] = &logBuf{done: true}
 	s.clusters[hetzer] = &core.ClusterView{
 		Cluster: core.Cluster{ID: hetzer, Name: "hetzer", CreatedAt: ago(20 * day)},
@@ -190,14 +190,14 @@ func fakeIfLost(c *core.ClusterView, v core.ClusterService) *core.IfLost {
 		return waits("no other server has room for it")
 	case v.FailoverLossMinutes > 0:
 		return &core.IfLost{Does: core.LostCopy, MachineID: to, AfterMinutes: 3, LossMinutes: v.FailoverLossMinutes,
-			Text: fmt.Sprintf("After about 4 minutes it would go on on %s with a copy of its data. What was written in the last %d min could be lost. This works without Galactus too.", to, v.FailoverLossMinutes)}
+			Text: fmt.Sprintf("After about 4 minutes it would go on on %s with a copy of its data. What was written in the last %d min could be lost. This works without Raincall too.", to, v.FailoverLossMinutes)}
 	case v.FailoverMinutes > 0:
 		return &core.IfLost{Does: core.LostBackup, MachineID: to, AfterMinutes: v.FailoverMinutes, NeedsGalactus: true,
-			Text: fmt.Sprintf("After %d minutes Galactus would start it on another server from its latest backup. Everything written since that backup would be lost.", v.FailoverMinutes)}
+			Text: fmt.Sprintf("After %d minutes Raincall would start it on another server from its latest backup. Everything written since that backup would be lost.", v.FailoverMinutes)}
 	case v.Spec.Persistent:
 		return waits("it has data and is set to wait for you")
 	}
-	return &core.IfLost{Does: core.LostMoves, MachineID: to, AfterMinutes: 3, Text: "After about 4 minutes it would run on " + to + ". This works without Galactus too."}
+	return &core.IfLost{Does: core.LostMoves, MachineID: to, AfterMinutes: 3, Text: "After about 4 minutes it would run on " + to + ". This works without Raincall too."}
 }
 
 // clusterNamed finds a cluster by ID or name: locked.
@@ -820,7 +820,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			return empty{}, nil
 		}
 		if v.Certificate == nil {
-			return nil, invalid("no address under a domain of the cluster leads to %s, so Galactus orders no certificate for it", v.Name)
+			return nil, invalid("no address under a domain of the cluster leads to %s, so Raincall orders no certificate for it", v.Name)
 		}
 		if v.Certificate.State == core.CertificateOrdering {
 			return nil, conflict("the certificate for %s is being ordered already", v.Certificate.Domain)
