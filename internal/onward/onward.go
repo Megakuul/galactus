@@ -70,6 +70,8 @@ type Deps struct {
 	}
 	Sessions interface {
 		List(ctx context.Context, projectID string) ([]core.Session, error)
+		// AskedBy is who had a part in what a working tree's sessions did.
+		AskedBy(ctx context.Context, projectID, checkoutID string) ([]core.Asked, error)
 		Close(ctx context.Context, sessionID string) error
 		Continuing(sessionID string) bool
 		// LastSaid is the last message of a session's agent.
@@ -113,9 +115,13 @@ type record struct {
 	Direction core.OnwardDirection `json:"direction,omitzero"`
 	// Corrected is what the user made of the direction, which later rounds
 	// may add to but not lose.
-	Corrected string  `json:"corrected,omitempty"`
-	Rounds    []round `json:"rounds,omitempty"` // oldest first
-	Ideas     []own   `json:"ideas,omitempty"`  // oldest first
+	Corrected string `json:"corrected,omitempty"`
+	// Words are what people wrote to rounds and answered them. Later ideas
+	// rest on it, whoever has it switched on then (D213), until somebody the
+	// owner trusts, or the owner, writes the direction anew.
+	Words  []core.Asked `json:"words,omitempty"`
+	Rounds []round      `json:"rounds,omitempty"` // oldest first
+	Ideas  []own        `json:"ideas,omitempty"`  // oldest first
 	// Finished is why nothing more is needed, Commit what the default branch
 	// was then. Look: the user wants it looked at again all the same.
 	Finished   string    `json:"finished,omitempty"`
@@ -877,6 +883,28 @@ func (s *Service) roundOf(ctx context.Context, sessionID string) (situation, rec
 	return fail(no)
 }
 
+// hear adds to r.Words what people said to the round that hands something in.
+func (s *Service) hear(ctx context.Context, v situation, r *record, sessionID string) error {
+	x, ok := v.sessions[sessionID]
+	if !ok {
+		return fmt.Errorf("session %s: %w", sessionID, core.ErrNotFound)
+	}
+	asked, err := s.deps.Sessions.AskedBy(ctx, v.project.ID, x.Checkout())
+	if err != nil {
+		return fmt.Errorf("who wrote to this round: %w", err)
+	}
+	for _, a := range asked {
+		if a.How == core.AskedStart || slices.ContainsFunc(r.Words, func(o core.Asked) bool { return o.UserID == a.UserID && o.How == a.How }) {
+			continue
+		}
+		if t := []rune(a.Text); len(t) > maxShort {
+			a.Text = string(t[:maxShort]) + "…"
+		}
+		r.Words = append(r.Words, a)
+	}
+	return nil
+}
+
 // AddOwnIdea implements core.OwnRounds. It also takes what a round thinks of
 // after it ended, when the answer to a question arrives.
 func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnIdeaInput) (core.Idea, error) {
@@ -923,7 +951,10 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 	if taken >= limit.Ideas {
 		return none, fmt.Errorf("%w: %d ideas of Raincall wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
 	}
-	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User,
+	if err := s.hear(ctx, v, &r, sessionID); err != nil {
+		return none, err
+	}
+	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User, Earlier: slices.Clone(r.Words),
 		Text: in.Text, Reason: in.Reason, Source: core.IdeaSourceOwn, Priority: in.Priority, After: in.After})
 	if err != nil {
 		return none, err
@@ -1132,6 +1163,9 @@ func (s *Service) EndRound(ctx context.Context, sessionID string, in core.RoundR
 		if err := s.whole(v, &r, k, in.Finished != ""); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.hear(ctx, v, &r, sessionID); err != nil {
+		return err
 	}
 	if in.Direction != "" {
 		if r.Direction.ByUser {

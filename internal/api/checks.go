@@ -65,6 +65,10 @@ func (s *Server) putChecks(w http.ResponseWriter, r *http.Request) {
 		missing(w, "checks before a delivery")
 		return
 	}
+	if err := s.forAll(r); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	var in struct {
 		Checks []core.DeliveryCheck `json:"checks"`
 	}

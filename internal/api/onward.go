@@ -114,6 +114,9 @@ func (s *Server) putOnwardDirection(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 	}
 	s.changeOnward(w, r, &in, func(o Onward) error {
+		if err := s.ownWords(r); err != nil {
+			return err
+		}
 		// Agents read it.
 		if err := s.screen(r.Context(), core.GuardIdea, r.PathValue("id"), "", in.Text); err != nil {
 			return err
@@ -136,6 +139,11 @@ func (s *Server) refuseOwnIdea(w http.ResponseWriter, r *http.Request) {
 		if err := s.screenWhy(r, in.Why); err != nil {
 			return err
 		}
+		if in.Why != "" {
+			if err := s.ownWords(r); err != nil {
+				return err
+			}
+		}
 		return o.Refuse(r.Context(), r.PathValue("id"), r.PathValue("idea"), in.Why)
 	})
 }
@@ -146,12 +154,24 @@ func (s *Server) undoOwnIdea(w http.ResponseWriter, r *http.Request) {
 		if err := s.screenWhy(r, in.Why); err != nil {
 			return err
 		}
+		if in.Why != "" {
+			if err := s.ownWords(r); err != nil {
+				return err
+			}
+		}
 		x, err := o.Undo(r.Context(), r.PathValue("id"), r.PathValue("idea"), in.Why)
 		if x.ID != "" {
 			s.bind(r, x.ID)
 		}
 		return err
 	})
+}
+
+// ownWords refuses what somebody wants to write into the work Galactus does of
+// itself unless the owner of the project or somebody they trust writes it: it
+// stays in force for later rounds, also when somebody else switches it on.
+func (s *Server) ownWords(r *http.Request) error {
+	return s.approvals.ByHand(r.Context(), r.PathValue("id"))
 }
 
 func (s *Server) screenWhy(r *http.Request, why string) error {
@@ -162,5 +182,10 @@ func (s *Server) screenWhy(r *http.Request, why string) error {
 }
 
 func (s *Server) allowOwnIdea(w http.ResponseWriter, r *http.Request) {
-	s.changeOnward(w, r, nil, func(o Onward) error { return o.Allow(r.Context(), r.PathValue("id"), r.PathValue("idea")) })
+	s.changeOnward(w, r, nil, func(o Onward) error {
+		if err := s.ownWords(r); err != nil {
+			return err
+		}
+		return o.Allow(r.Context(), r.PathValue("id"), r.PathValue("idea"))
+	})
 }

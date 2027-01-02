@@ -227,7 +227,10 @@ type Invite struct {
 	Role Role   `json:"role"`
 	By   string `json:"invited_by"`
 	// User is the existing user it lets back in, "" for a new one.
-	User    string    `json:"user_id,omitempty"`
+	User string `json:"user_id,omitempty"`
+	// Server: made on the server itself (galactusd -passkey-link), which is the
+	// only way for somebody who owns a project or is trusted in one.
+	Server  bool      `json:"server,omitempty"`
 	Created time.Time `json:"created_at"`
 	Expires time.Time `json:"expires_at"`
 }
@@ -253,6 +256,7 @@ const (
 	nsShares   = "shares"
 	nsSessions = "session-users"
 	nsWriters  = "session-writers"
+	nsTrusted  = "project-trusted"
 
 	// InviteTTL is how long an invitation can be redeemed.
 	InviteTTL = 7 * 24 * time.Hour
@@ -276,6 +280,7 @@ type Service struct {
 	shares   map[string]Share    // "kind/id"
 	sessions map[string]string   // session ID -> user ID
 	writers  map[string][]string // session ID -> user IDs, see SessionWriters
+	trusted  map[string][]string // project ID -> user IDs, see Trusted
 	onShares []func()
 	onPeople []func()
 
@@ -337,7 +342,7 @@ func (s *Service) load(ctx context.Context) error {
 	if s.loaded {
 		return nil
 	}
-	users, shares, sessions, writers := map[string]User{}, map[string]Share{}, map[string]string{}, map[string][]string{}
+	users, shares, sessions, writers, trusted := map[string]User{}, map[string]Share{}, map[string]string{}, map[string][]string{}, map[string][]string{}
 	raw, err := s.kv.KVList(ctx, nsUsers)
 	if err != nil {
 		return err
@@ -375,7 +380,17 @@ func (s *Service) load(ctx context.Context) error {
 		}
 		writers[k] = ids
 	}
-	s.users, s.shares, s.sessions, s.writers, s.loaded = users, shares, sessions, writers, true
+	if raw, err = s.kv.KVList(ctx, nsTrusted); err != nil {
+		return err
+	}
+	for k, v := range raw {
+		var ids []string
+		if err := json.Unmarshal(v, &ids); err != nil {
+			return fmt.Errorf("access: who is trusted in project %s: %w", k, err)
+		}
+		trusted[k] = ids
+	}
+	s.users, s.shares, s.sessions, s.writers, s.trusted, s.loaded = users, shares, sessions, writers, trusted, true
 	return nil
 }
 
@@ -568,8 +583,9 @@ func (s *Service) admins(except string) int {
 	return n
 }
 
-// RemoveUser deletes a user. What they owned goes to heir (an
-// administrator), and what was shared with them is withdrawn. The sessions
+// RemoveUser deletes a user. Their accounts and nodes go to heir (an
+// administrator), and what was shared with them is withdrawn. One who owns a
+// project cannot be removed: nobody becomes its owner that way. The sessions
 // they started keep working for them, which means not at all, until somebody
 // adopts them: none may go on by itself on another user's accounts.
 func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
@@ -587,6 +603,12 @@ func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
 	}
 	if u.Admin() && s.admins(id) == 0 {
 		return fmt.Errorf("%w: this is the last administrator", core.ErrConflict)
+	}
+	if n := len(s.owns(id)); n > 0 {
+		return ownsProjects(u.Name, n)
+	}
+	if err := s.distrust(ctx, id); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	type change struct {
@@ -656,7 +678,30 @@ func (s *Service) InvitePasskey(ctx context.Context, by, userID string) (Invite,
 	if !u.Active() {
 		return Invite{}, "", fmt.Errorf("%w: %s is disabled or blocked and could not log in with it", core.ErrConflict, u.Name)
 	}
+	if s.decidesSomewhere(u.ID) {
+		// Whoever holds the link becomes them, and with that the owner.
+		return Invite{}, "", fmt.Errorf("%w: %s owns a project or is trusted in one, so nobody else may make a way to log in as them here. On the server itself `galactusd -passkey-link %q` makes the link", core.ErrForbidden, u.Name, u.Name)
+	}
 	return s.invite(ctx, Invite{Name: u.Name, Role: u.Role, By: by, User: u.ID})
+}
+
+// ServerPasskey is InvitePasskey for whoever has the server itself.
+func (s *Service) ServerPasskey(ctx context.Context, userID string) (Invite, string, error) {
+	u, err := s.User(ctx, userID)
+	if err != nil {
+		return Invite{}, "", err
+	}
+	if u.Blocked() {
+		return Invite{}, "", fmt.Errorf("%w: %s is blocked; an administrator has to unblock them first", core.ErrConflict, u.Name)
+	}
+	if u.Disabled {
+		// Another administrator may have done that to keep them out.
+		on := false
+		if u, err = s.UpdateUser(ctx, userID, UserChange{Disabled: &on}); err != nil {
+			return Invite{}, "", err
+		}
+	}
+	return s.invite(ctx, Invite{Name: u.Name, Role: u.Role, User: u.ID, Server: true})
 }
 
 func (s *Service) invite(ctx context.Context, inv Invite) (Invite, string, error) {
@@ -722,7 +767,7 @@ func (s *Service) LookInvite(ctx context.Context, token string) (Invite, error) 
 	}
 	if inv.User != "" {
 		u, err := s.User(ctx, inv.User)
-		if err != nil || !u.Active() {
+		if err != nil || !u.Active() || !inv.Server && s.decidesSomewhere(u.ID) {
 			return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
 		}
 		inv.Name, inv.Role = u.Name, u.Role // as they are now
@@ -832,6 +877,12 @@ func (s *Service) SetShare(ctx context.Context, k Kind, id string, owner *string
 		return err
 	}
 	if owner != nil {
+		if k == Project && sh.Owner != *owner {
+			// Whom the one before trusted is not the next one's choice.
+			if err := s.putTrusted(ctx, id, nil); err != nil {
+				return err
+			}
+		}
 		sh.Owner = *owner
 		delete(sh.Grants, *owner)
 	}
@@ -866,6 +917,11 @@ func (s *Service) Forget(ctx context.Context, k Kind, id string) error {
 	}
 	if err := s.kv.KVDelete(ctx, nsShares, shareKey(k, id)); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return err
+	}
+	if k == Project {
+		if err := s.putTrusted(ctx, id, nil); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	delete(s.shares, shareKey(k, id))

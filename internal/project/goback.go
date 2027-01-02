@@ -160,6 +160,11 @@ func (s *Service) GoBack(ctx context.Context, projectID, commit, tip string) (co
 	if err != nil {
 		return core.Delivery{}, err
 	}
+	if s.Gate != nil {
+		if err := s.Gate.ByHand(ctx, p.ID); err != nil {
+			return core.Delivery{}, err
+		}
+	}
 	// Once begun it does not depend on the page that asked.
 	ctx = context.WithoutCancel(ctx)
 	unlock := s.lock(p.ID)

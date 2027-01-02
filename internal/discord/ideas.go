@@ -81,7 +81,7 @@ func messageText(m *dg.Message) string {
 // captureIdea stores an idea and offers the next step: start a session
 // (project known) or pick a project (unsorted).
 func (b *Bot) captureIdea(ctx context.Context, m *dg.Message, text, projectID string) bool {
-	idea, err := b.deps.Inbox.AddIdea(ctx, core.Idea{ProjectID: projectID, Text: text, Source: "discord"})
+	idea, err := b.deps.Inbox.AddIdea(ctx, core.Idea{ProjectID: projectID, Text: text, Source: "discord", UserID: b.operator(ctx)})
 	if b.later(err) {
 		return false
 	}
@@ -215,6 +215,9 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	refs = stillNamed(refs, idea.Text)
 	_, canAdd := b.deps.Sessions.(fileAdder)
 	// Whoever wrote it answers for it, not who starts it.
+	if idea.UserID == "" && idea.Source == "discord" {
+		idea.UserID = b.operator(ctx) // from before that was recorded
+	}
 	ctx = core.WithAuthor(ctx, idea.UserID)
 	prompt := idea.Text
 	if len(refs) > 0 && canAdd {

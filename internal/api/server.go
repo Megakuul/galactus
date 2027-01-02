@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/approval"
 	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -190,6 +191,9 @@ type Deps struct {
 	Access *access.Service
 	// Guard keeps the reports about attacks and unblocks. Nil: one over Store.
 	Guard *guard.Service
+	// Approvals is the lock in front of what projects deliver. Nil: one over
+	// Store.
+	Approvals *approval.Service
 
 	// Version is reported by GET /meta. Empty: the VCS revision the binary
 	// was built from, or "dev".
@@ -237,6 +241,8 @@ type Server struct {
 	// access answers who may do what (access.go).
 	access *access.Service
 	guard  *guard.Service
+	// approvals is the lock in front of deliveries (approvals.go).
+	approvals *approval.Service
 	// roles makes comparing a user's role before and after a change one step.
 	roles sync.Mutex
 	// reads are the GET requests being answered (withdraw.go).
@@ -323,6 +329,9 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 	}
 	if s.guard = deps.Guard; s.guard == nil {
 		s.guard = guard.New(deps.Store, s.access, deps.Bus, log)
+	}
+	if s.approvals = deps.Approvals; s.approvals == nil {
+		s.approvals = approval.New(deps.Store, s.access, deps.Bus, log)
 	}
 	if s.auth, err = newAuth(s); err != nil {
 		cancel()
@@ -753,7 +762,7 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, core.ErrInvalid):
 		status = http.StatusBadRequest
-	case errors.Is(err, core.ErrForbidden), errors.Is(err, core.ErrRefused):
+	case errors.Is(err, core.ErrForbidden), errors.Is(err, core.ErrRefused), errors.Is(err, core.ErrApproval):
 		status = http.StatusForbidden
 	case errors.Is(err, core.ErrNoAccount):
 		// The UI shows when an account frees up; null when nobody knows.

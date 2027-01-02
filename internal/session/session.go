@@ -104,6 +104,12 @@ type Deps struct {
 	// Deploying, when set, reports whether a deployment one of the sessions
 	// started is under way.
 	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
+	// Approvals, when set, returns the working trees (Session.Checkout) whose
+	// work waits for the owner of its project (internal/approval).
+	Approvals func(ctx context.Context) (map[string]bool, error)
+	// Foreign, when set, reports whether what a user asks for in a project
+	// needs its owner's approval; "" is somebody nobody can name.
+	Foreign func(ctx context.Context, projectID, userID string) (bool, error)
 }
 
 // AgentPolicy is what a project decides about its sessions' CLIs.
@@ -792,7 +798,22 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		s.Title = titleFrom(in.Prompt)
 	}
 	preset, wish := m.presetWork(ctx, in)
-	meta := sessionMeta{Preset: preset, Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
+	meta := sessionMeta{Preset: preset, Prompter: actor, Pictures: in.Pictures, Resync: as.resync, Memory: as.memory, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto, AskedKnown: true}
+	// An agent, or Galactus for it, wrote what a delegate or a successor starts
+	// with. What people said to the session it comes from counts for it.
+	inner := from != nil && len(core.Askers(ctx)) == 0
+	if from == nil {
+		meta.addAsked(core.AskedStart, askers(ctx)...)
+		if in.IdeaID != "" {
+			// Also when it starts with other words than the idea has.
+			idea, err := m.deps.Inbox.GetIdea(ctx, in.IdeaID)
+			if err != nil {
+				return core.Session{}, fmt.Errorf("the idea of the session: %w", err)
+			}
+			meta.Asked = append(meta.Asked, idea.Earlier...)
+			meta.Asked = append(meta.Asked, core.Asked{UserID: idea.UserID, How: core.AskedMessage, Text: idea.Text, At: idea.CreatedAt})
+		}
+	}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -817,6 +838,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		meta.AnswersRead = slices.Clone(from.meta.AnswersRead)
 		// It carries on what somebody asked for, whoever moved it.
 		meta.Prompter, meta.Others = from.meta.Prompter, slices.Clone(from.meta.Others)
+		meta.Asked, meta.AskedKnown = slices.Clone(from.meta.Asked), from.meta.AskedKnown
 		from.mu.Unlock()
 	}
 	dir, branch, err := m.deps.Projects.Checkout(ctx, project.ID, s.Checkout())
@@ -861,7 +883,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		in.Prompt, in.Files = in.Prompt+note, append(slices.Clone(in.Files), file...)
 	}
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
-	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours}
+	first := message{Text: in.Prompt, By: meta.Prompter, Others: meta.Others, Author: author, Title: in.Title, Checked: ours || as.cleared, own: ours, Inner: inner}
+	if !inner {
+		first.From = askers(ctx)
+	}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, first)
@@ -925,7 +950,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), From: askers(ctx)}
 	return m.send(ctx, sessionID, func(r *run) error {
 		_, err := r.enqueue(msg, false)
 		return err
@@ -1230,6 +1255,10 @@ type sessionMeta struct {
 	// Others are further users whose words it is working on: who wrote the
 	// idea somebody else started, or answered a question meanwhile.
 	Others []string `json:"others,omitempty"`
+	// Asked is who had a part in what the session works on, from its first
+	// moment on, and AskedKnown that it is complete (askedby.go).
+	Asked      []core.Asked `json:"asked_by,omitempty"`
+	AskedKnown bool         `json:"asked_known,omitempty"`
 	// Owner is the user the session worked for when Prompter was recorded.
 	Owner string `json:"owner,omitempty"`
 	// GitDir is the repository directory a linked worktree points to, or

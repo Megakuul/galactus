@@ -370,6 +370,14 @@ func TestOnShares(t *testing.T) {
 	step("handed over for a share", Read, s.SetShare(ctx, Project, "p1", &ada.ID, map[string]Level{bob.ID: Read}))
 	step("forgotten", None, s.Forget(ctx, Project, "p1"))
 	step("owner", Manage, s.SetOwner(ctx, Project, "p1", bob.ID))
+	if err := s.RemoveUser(ctx, bob.ID, ada.ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("removal of the owner of a project: %v", err)
+	}
+	step("handed over", None, s.SetOwner(ctx, Project, "p1", ada.ID))
+	if err := s.SetOwner(ctx, Account, "a1", bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	calls = 0
 	if err := s.RemoveUser(ctx, bob.ID, ada.ID); err != nil || calls != 1 {
 		t.Errorf("removal of a user: %d calls, %v", calls, err)
 	}

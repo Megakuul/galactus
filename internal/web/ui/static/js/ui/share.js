@@ -65,13 +65,15 @@ export function openShare(kind, id, name) {
           list.map((u) => row(u.id, u.name, u.blocked ? 'Blocked' : u.disabled ? 'Disabled' : roleLabel(u.role))));
       };
       const changed = () => { save.disabled = false; };
-      const ownerSel = isAdmin() ? select([{ value: '', label: 'The administrators' }, ...users.filter((u) => !u.disabled || u.id === owner).map((u) => ({ value: u.id, label: u.name }))], owner) : null;
+      // A project is given away by its owner and nobody else: who owns it decides what it delivers.
+      const project = kind === 'project';
+      const ownerSel = (project ? owner === me.value.id : isAdmin()) ? select([...(project ? [] : [{ value: '', label: 'The administrators' }]), ...users.filter((u) => !u.disabled || u.id === owner).map((u) => ({ value: u.id, label: u.name }))], owner) : null;
       if (ownerSel) ownerSel.addEventListener('change', () => { owner = ownerSel.value; delete grants[owner]; paintPeople(); changed(); });
       paintPeople();
       fill(host,
         h('p', { class: 'small muted' }, TEXT[kind].lead), people,
         users.filter((u) => !reachesAll(u.role)).length ? null : h('p', { class: 'small muted' }, 'Nobody has a login here yet who does not have access anyway. ', can('users.manage') ? [h('a', { href: '/settings#users' }, 'Invite someone'), ' first.'] : null),
-        ownerSel ? h('div', { class: 'list boxed' }, setting('Owner', 'May change and share it, like the administrators.', ownerSel)) : h('p', { class: 'small muted' }, 'You, the administrators and the maintainers always have full access.'),
+        ownerSel ? h('div', { class: 'list boxed' }, setting('Owner', project ? 'Approves what others want delivered. Once you hand it over, only the new owner can give it back.' : 'May change and share it, like the administrators.', ownerSel)) : h('p', { class: 'small muted' }, project && owner !== me.value.id ? `The administrators and the maintainers always have full access. Only ${users.find((u) => u.id === owner)?.name || 'the owner'} can hand it over to somebody else.` : 'You, the administrators and the maintainers always have full access.'),
         note(TEXT[kind].warn, { tone: 'warning', icon: 'shield' }));
       save.onclick = () => busy(save, async () => {
         const body = { grants };

@@ -401,6 +401,9 @@ func (b *Inbox) EditIdea(ctx context.Context, ideaID, userID, text string, files
 	if idea.Own() && idea.Text != text {
 		idea.Source, idea.Reason = "web", "" // the user's words from now on
 	}
+	if idea.UserID != userID {
+		idea.Earlier = append(slices.Clone(idea.Earlier), core.Asked{UserID: idea.UserID, How: core.AskedMessage, Text: idea.Text, At: idea.CreatedAt})
+	}
 	idea.Text, idea.Files, idea.UserID = text, files, userID
 	if err := b.store.PutIdea(ctx, idea); err != nil {
 		return core.Idea{}, fmt.Errorf("store idea: %w", err)

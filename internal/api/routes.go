@@ -69,6 +69,12 @@ func (s *Server) routes() {
 	h("GET /guard/reports", ruleOpen, s.listGuardReports)
 	once("POST /guard/reports/{id}/close", ruleOpen, s.closeGuardReport)
 	once("POST /guard/reports/{id}/deliver", ruleOpen, s.deliverGuardReport)
+	h("GET /approvals", ruleOpen, s.listApprovals)
+	once("POST /approvals/{id}/approve", ruleOpen, s.approve)
+	once("POST /approvals/{id}/refuse", ruleOpen, s.refuseApproval)
+	h("GET /approvals/{id}/images/{name}", ruleOpen, s.approvalImage)
+	h("GET /projects/{id}/trusted", ruleOn(access.Project, access.Read), s.getTrusted)
+	h("PUT /projects/{id}/trusted", ruleOn(access.Project, access.Read), s.putTrusted)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -459,6 +465,11 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFresh(w, r) {
 		return
 	}
+	// Deleted and made again from its repository it would have another owner.
+	if err := s.ownerOnly(r, p.ID, "delete it"); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	s.noteDeleting(r)
 	out, err := s.deps.DeleteProject(r.Context(), p.ID)
 	if err != nil {
@@ -475,6 +486,10 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	var in core.UpdateProject
 	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if err := s.forAgents(r, in); err != nil {
+		s.writeErr(w, r, err)
 		return
 	}
 	// The projects service validates every field (core.ErrInvalid is 400)
@@ -514,6 +529,20 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
+}
+
+// forAgents refuses a change of what shapes the work of every session, the
+// owner's too, unless the owner or somebody they trust makes it.
+func (s *Server) forAgents(r *http.Request, in core.UpdateProject) error {
+	p, err := s.deps.Projects.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	differs := func(to *string, is string) bool { return to != nil && strings.TrimSpace(*to) != is }
+	if differs(in.Name, p.Name) || differs(in.Audience, p.Audience) || differs(in.Delivery, p.Delivery) || differs(in.AITraces, p.AITraces) {
+		return s.approvals.ByHand(r.Context(), p.ID)
+	}
+	return nil
 }
 
 // setRepository links the project to another GitHub repository.

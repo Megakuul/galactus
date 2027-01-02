@@ -926,7 +926,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
   look and the name from before back (D209 to D211).
 - **Proof:** Open every screen, the login and the installed app, in both themes, on a phone and a desktop: one brand,
   every title readable. Run `tools/former-look.sh` in a copy: the old look is there, and newer work too.
-- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the owners have not judged the direction yet.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the direction is confirmed from screenshots:
+  "Keep it" (2027-01-02).
 
 ### R9.12 The server itself
 
@@ -981,7 +982,7 @@ one (D178). A Windows machine is a node of its own (R7.5).
   nothing happens until you press **Look again**, correct its text or the project changes. The tab shows how it understands the project,
   which you can correct, what it plans, did and found; **Not wanted** and **Undo** are
   remembered and not proposed again. Switched off, nothing new begins (D197).
-  How it goes on is chosen with one tap, one sentence each, and can be changed for the next round (D213):
+  How it goes on is chosen with one tap, one sentence each, and can be changed for the next round (D214):
   **Build it** ("build me this infer what I wanted, ask if unclear and just build") turns a few words into a
   list of what a finished version has to do, with what it assumed marked and correctable, and is finished only when a
   round saw all of it work. **Polish it** ("this is already very good please microoptimize or add little
@@ -1293,8 +1294,9 @@ Code in `internal/access`.
 - **Behaves:** An administrator gives an existing user a new way to log in.
 - **Proof:** Bob gets a link, registers the new phone and has all his projects.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
-- **Note:** A lone administrator still needs a command on the server, which
-  logs everybody out (user guide, section 1). Open.
+- **Note:** A lone administrator needs a command on the server
+  that logs nobody else out: `galactus-owner passkey-link NAME` (user guide, section 1). Somebody who owns
+  a project others work in gets a link only from themselves or from there (D213).
 
 ### R11.13 Nobody makes a joke of your project
 
@@ -1312,7 +1314,30 @@ Code in `internal/access`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the check with the real models yes; two real people no.
 - **Note:** A file, a changed idea and a new project name have to be sent again once they were let through. Side
   questions are not held, since their agent can only read. A session's terminal cannot be checked, so in
-  projects of others administrators cannot open it.
+  projects of others administrators cannot open it. This check judges wording and was talked round on
+  2027-01-02; what keeps work away from the default branch is R11.14.
+
+### R11.14 Nothing of others is delivered without the owner
+
+- **Wants:** "A hard lock in front of the default branch": what "anybody other than its owner asked for or decided is not
+  delivered or deployed until the owner has approved it. This is a fixed rule in Galactus's code, not the judgement of a
+  model." "I have no trust anymore in this guard."
+- **Behaves:** In a project more than one person can work in, a session that anybody but the owner started, wrote to,
+  answered, gave its idea, added a file to or opened the terminal of cannot put anything onto the default branch, into a pull
+  request, onto GitHub or into a cluster. The owner gets one request on Home, on the phone and on Discord: who asked, in their
+  own words, the commits, the files, pictures where the look changes, **Approve** and **Refuse**. Approval covers exactly
+  these commits; refused ones never go. Only the owner decides, hands the project on, and says, with their passkey, whose work
+  goes through without asking: nobody's at first. What the owner asks for, and "Go on your own" that they switched on, goes as
+  before. What others asked for is no requirement for a resync or for "Go on your own", so it does not come back that way. When it
+  cannot be told who asked, it waits. Work that was open when this arrived is covered (D213).
+- **Proof:** Another administrator starts a session, answers a question of one of yours and writes an idea that starts by
+  itself. Nothing of the three reaches the default branch until you approve, whatever the texts say, and they can neither
+  approve it nor make themselves the owner. Your own work ships as before (`TestOwnerApprovesTheWorkOfOthers`).
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** Galactus cannot stop who pushes to GitHub with a login of their own there, or who is root on the server. What is on
+  the default branch can be deployed and rolled back by hand by those who may deploy. The rules for all projects, which every agent
+  follows, are written by the administrator who has been here longest; they hold in the projects of others too. A session stays marked for as long as it
+  lives; start a new one for work that is yours alone.
 
 ## Not planned
 

@@ -50,6 +50,8 @@ type Deps struct {
 	// People says whom something concerns. Optional: without it everything is
 	// the bot's one user's.
 	People People
+	// Approvals: what waits for the owner of a project. nil: not shown.
+	Approvals Approvals
 	// Deliveries lists what reached the default branch, newest first, to tell
 	// whose work an automatic deployment was. Optional.
 	Deliveries func(ctx context.Context, projectID string, limit int) ([]core.Delivered, error)
@@ -208,7 +210,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	// Deliberately not the delta topic: the thread gets complete messages only.
 	sub, unsubscribe := b.deps.Bus.Subscribe(core.TopicSessionEvent, core.TopicSessionState, core.TopicQuestion,
-		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard, core.TopicClusters, core.TopicTrouble)
+		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard, core.TopicApproval, core.TopicClusters, core.TopicTrouble)
 	defer unsubscribe()
 
 	backoff := time.Second
@@ -274,7 +276,7 @@ func (b *Bot) ctx(d time.Duration) (context.Context, context.CancelFunc) {
 	b.baseMu.RLock()
 	base := b.base
 	b.baseMu.RUnlock()
-	return context.WithTimeout(base, d)
+	return context.WithTimeout(b.as(base), d)
 }
 
 // ------------------------------------------------------------ authorisation

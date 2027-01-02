@@ -33,6 +33,10 @@ type message struct {
 	// Author is the user who wrote Text, "" for the installation (Discord,
 	// an agent that delegates). It is who answers for it (screen.go).
 	Author string `json:"author,omitempty"`
+	// From are all whose words it is, for the lock in front of deliveries
+	// (askedby.go); "" is somebody nobody can name. Inner: an agent wrote it.
+	From  []string `json:"from,omitempty"`
+	Inner bool     `json:"inner,omitempty"`
 	// Others are further users whose words are in it, such as answers.
 	Others []string `json:"others,omitempty"`
 	// Title is the title the author gave the session with this message.
@@ -654,6 +658,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		user["auto"] = true
 	} else if msg.Author != "" {
 		user["by"] = msg.Author
+	} else if len(msg.From) > 0 {
+		user["from"] = msg.From // the person of the Discord bot
 	}
 	if msg.FollowUp || msg.Answer {
 		user["follow_up"] = true

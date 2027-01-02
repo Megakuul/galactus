@@ -123,6 +123,9 @@ func (s *server) attachmentRoutes(api func(string, func(*http.Request) (any, err
 	raw("GET /questions/{id}/images/{name}", func(w http.ResponseWriter, r *http.Request) {
 		send(w, "question:"+r.PathValue("id")+"/"+r.PathValue("name"))
 	})
+	raw("GET /approvals/{id}/images/{name}", func(w http.ResponseWriter, r *http.Request) {
+		send(w, "question:"+r.PathValue("id")+"/"+r.PathValue("name"))
+	})
 	raw("GET /projects/{id}/chat/files/{name}", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		user := s.userL(r).ID

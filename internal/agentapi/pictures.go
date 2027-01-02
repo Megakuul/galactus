@@ -58,20 +58,20 @@ func (ss *session) handleQuestionImage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, wire.QuestionImage{ID: id, Name: f.Name, Size: f.Size})
 }
 
-// keepQuestionImages moves uploaded pictures to a new question and returns
-// its ID.
-func (ss *session) keepQuestionImages(req wire.AskRequest) (string, []core.Attachment, error) {
+// keepImages moves uploaded pictures to a new question, or a request to the
+// owner of the project, and returns its ID. With options there is one for each.
+func (ss *session) keepImages(ids []string, options int) (string, []core.Attachment, error) {
 	store := ss.srv.deps.Attachments
 	switch {
 	case store == nil:
 		return "", nil, fmt.Errorf("%w: %s", core.ErrInvalid, picturesOff)
-	case len(req.Images) > wire.MaxQuestionImages:
-		return "", nil, fmt.Errorf("%w: a question can show at most %d pictures", core.ErrInvalid, wire.MaxQuestionImages)
-	case len(req.Options) > 0 && len(req.Options) != len(req.Images):
-		return "", nil, fmt.Errorf("%w: %d options and %d pictures: give one picture for each option, in the same order", core.ErrInvalid, len(req.Options), len(req.Images))
+	case len(ids) > wire.MaxQuestionImages:
+		return "", nil, fmt.Errorf("%w: it can show at most %d pictures", core.ErrInvalid, wire.MaxQuestionImages)
+	case options > 0 && options != len(ids):
+		return "", nil, fmt.Errorf("%w: %d options and %d pictures: give one picture for each option, in the same order", core.ErrInvalid, options, len(ids))
 	}
 	var files []core.InFile
-	for _, id := range req.Images {
+	for _, id := range ids {
 		f, err := store.Staged(ss.uploader(), id)
 		if err != nil {
 			return "", nil, err
@@ -83,7 +83,7 @@ func (ss *session) keepQuestionImages(req wire.AskRequest) (string, []core.Attac
 	if err != nil {
 		return "", nil, err
 	}
-	for _, id := range req.Images {
+	for _, id := range ids {
 		_ = store.Discard(ss.uploader(), id) // else the sweep takes it
 	}
 	return qid, kept, nil

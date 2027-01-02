@@ -56,6 +56,8 @@ export const users = collection((u) => u.id, (a, b) => byRole(a, b) || byName(a,
 /** What the guard reported (core.GuardReport), newest first: for administrators, and of the category
  *  `purpose` for the owner of the project and who wrote it. */
 export const guardReports = collection((r) => r.id, newest('at'));
+/** Work that waits for the owner of its project, or was decided (core.Approval), newest first. */
+export const approvals = collection((a) => a.id, newest('at'));
 
 // ---------------------------------------------------------------- loading
 
@@ -106,6 +108,7 @@ resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
 resource('users', () => api.users.list(), (v) => users.replace(v));
 resource('guardReports', () => api.guard.reports(), (v) => guardReports.replace(v));
+resource('approvals', () => api.approvals.list(), (v) => approvals.replace(v));
 resource('shares', () => api.shares.get(), (v) => { if (v) shares.set({ project: v.project || {}, account: v.account || {}, node: v.node || {} }); });
 
 /** Loads the named collections (once). Rejects if any fails for the first time. */
@@ -142,8 +145,8 @@ const accountFor = (id) => ownerFor(shareInfo('account', id)?.owner, users.value
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, guardReports, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, g, looked) => (
-  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl, reports: g,
+const allNeeds = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, guardReports, approvals, seen.marks, shares, me, users], (q, a, s, d, c, t, f, fst, dl, g, ap, looked) => (
+  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl, reports: g, approvals: ap,
     followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked, ownerOf: accountFor, starterOf: (id) => ownerFor(id, users.value) })
     .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
 const ofMine = (n) => isFor(n.for, me.value);
@@ -157,7 +160,7 @@ export const waitsForName = (s) => forName(waitsFor(s, questions.value, me.value
 /** Whether there is anybody a question could be passed on to. */
 export const hasOthers = () => !!me.value && users.value.some((u) => u.id !== me.value.id && !u.disabled && !u.blocked);
 /** Loads what `needs` is made of. */
-export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries', 'users', 'shares', 'guardReports').catch(() => {})]);
+export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries', 'users', 'shares', 'guardReports', 'approvals').catch(() => {})]);
 
 // Whether a session that stopped goes on by itself is the server's to say. It
 // is asked again when that may have changed.
@@ -207,7 +210,7 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   answers.clear();
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, trouble, deployments, installs, keys, previews, users, guardReports]) c.replace([]);
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, trouble, deployments, installs, keys, previews, users, guardReports, approvals]) c.replace([]);
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -473,7 +476,7 @@ export function onNotify(fn) {
 }
 
 // The matter of a notification by the first part of its ID, or of its push tag.
-const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine', server: 'server', trouble: 'trouble' };
+const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', approval: 'approval', machine: 'machine', server: 'server', trouble: 'trouble' };
 
 /**
  * How the matter of a notification stands: 'open' (still worth telling),
@@ -494,6 +497,7 @@ export function matter(what, id) {
     case 'session': return state(sessions, 'sessions', (s) => s.state === 'failed' || s.state === 'limited');
     case 'login': return state(accounts, 'accounts', (a) => a.needs_login);
     case 'guard': return state(guardReports, 'guardReports', (r) => isZeroTime(r.closed_at));
+    case 'approval': return state(approvals, 'approvals', (a) => !a.decision);
     case 'machine': return state(installs, 'installs', (m) => notInstalled(m));
     case 'trouble': return state(trouble, 'trouble', () => true);
     case 'server': {
@@ -512,8 +516,8 @@ export function matter(what, id) {
 }
 
 /** Everything `matter` looks at. */
-export const matters = [questions, sessions, accounts, guardReports, installs, deployments, clusters, trouble,
-  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs', 'clusters', 'trouble'].map(stateOf)];
+export const matters = [questions, sessions, accounts, guardReports, approvals, installs, deployments, clusters, trouble,
+  ...['questions', 'sessions', 'accounts', 'guardReports', 'approvals', 'installs', 'clusters', 'trouble'].map(stateOf)];
 
 // A notification goes by itself as soon as its matter is settled, wherever
 // that happened. What worked (tone `ok`) is about nothing that could be.
@@ -598,6 +602,11 @@ sse.on('guard', (r) => {
     return;
   }
   if (fresh) notify({ id: `guard:${r.id}`, kind: 'guard', title: r.blocked ? `${r.user_name || 'Somebody'} was blocked` : 'The guard has a report', body: r.reason, url: '/settings#guard', tone: 'danger' });
+});
+sse.on('approval', (a) => {
+  const fresh = !a.decision && !approvals.has(a.id);
+  approvals.upsert(a);
+  if (fresh && a.for && isFor(a.for, me.value)) notify({ id: `approval:${a.id}`, kind: 'approval', title: 'Work waits for your approval', body: `${projectName(a.project_id) || 'A project'}: ${a.title}`, url: '/#needs', tone: 'attention' });
 });
 sse.on('account.removed', (id) => accounts.remove(id));
 sse.on('pull_request', (p) => {

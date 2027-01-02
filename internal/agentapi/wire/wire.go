@@ -270,6 +270,11 @@ type PRRequest struct {
 	Despite string `json:"despite,omitempty"`
 	// WaitMS is how long to wait for the project's checks, 0 for the default.
 	WaitMS int64 `json:"wait_ms,omitempty"`
+	// Images are uploaded pictures of the result (PathQuestionImages) and
+	// NoImage why there are none, for the owner of the project, who may have to
+	// approve it.
+	Images  []string `json:"images,omitempty"`
+	NoImage string   `json:"no_image,omitempty"`
 	// Unprepared: see core.JobRequest.
 	Unprepared []string `json:"unprepared,omitempty"`
 }

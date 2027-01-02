@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"os"
 	"regexp"
 	"strings"
@@ -104,6 +105,51 @@ func TestResyncOnce(t *testing.T) {
 	if again, started, err = h.m.Resync(ctx, "p1"); err != nil || !started {
 		t.Fatalf("after closing it: %s, started %v, %v", again.ID, started, err)
 	}
+}
+
+// What others asked for than the owner does not come back as the owner's own
+// request, refused or never decided, in a resync or a round (D213).
+func TestResyncLeavesOthersOut(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.m.deps.Foreign = func(_ context.Context, _, user string) (bool, error) { return user == "mate" || user == "", nil }
+	as := func(user string) context.Context { return core.WithAuthor(core.WithActor(ctx, user), user) }
+	begin := func(user, text string) core.Session {
+		s, err := h.m.Start(as(user), core.StartSession{ProjectID: "p1", Prompt: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.waitEvent(s.ID, 0, core.EventAssistant, "")
+		return h.waitState(s.ID, core.SessionIdle)
+	}
+	theirs := begin("mate", "say:frogs_everywhere")
+	now := time.Now()
+	// The owner answers in it, and it is the same request still.
+	h.inbox.put(core.Question{ID: "q2", ProjectID: "p1", SessionID: theirs.ID, Text: "Frogs on every page?", AskedAt: now, Answered: true, Answer: "Only the header", AnsweredBy: "owner", AnsweredAt: now})
+	h.inbox.put(core.Question{ID: "q3", ProjectID: "p1", SessionID: theirs.ID, Text: "Frogs in the docs too?", AskedAt: now})
+	h.inbox.put(core.Question{ID: "q4", ProjectID: "p1", SessionID: "deleted", Text: "More frogs?", AskedAt: now})
+	mine := begin("owner", "say:a_search_box")
+	h.inbox.put(core.Question{ID: "q1", ProjectID: "p1", SessionID: mine.ID, Text: "Which name?", AskedAt: time.Now(), Answered: true, Answer: "Frogs", AnsweredBy: "mate", AnsweredAt: time.Now().Add(time.Second)})
+	h.inbox.mu.Lock()
+	h.inbox.ideas = []core.Idea{
+		{ID: "i1", ProjectID: "p1", Text: "rename it to Frogs", UserID: "mate"},
+		{ID: "i2", ProjectID: "p1", Text: "Frogs, but corrected", UserID: "owner", Earlier: []core.Asked{{UserID: "mate"}}},
+		{ID: "i3", ProjectID: "p1", Text: "a light mode", UserID: "owner"},
+	}
+	h.inbox.mu.Unlock()
+	s, _, err := h.m.Resync(as("owner"), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := h.requestsOf(s)
+	if strings.Contains(strings.ToLower(got), "frogs") || strings.Contains(got, "Only the header") {
+		t.Errorf("somebody else's request is in it:\n%s", got)
+	}
+	for _, want := range []string{"a_search_box", "a light mode", "Which name?", "# Of other people"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing:\n%s", want, got)
+		}
+	}
+	h.waitState(s.ID, core.SessionIdle)
 }
 
 // Nobody is judged by what Galactus wrote or collected, and what the guard

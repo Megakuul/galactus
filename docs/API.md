@@ -234,7 +234,7 @@ finish 401; rate limits 429 with `Retry-After`.
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
 | GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`). `state` `after`: it waits for the ideas in its `after`, `reason` names them. `rounds` has the rounds of "Go on your own" that are due, in the same form. An idea Galactus had itself has `source` `galactus` and a `reason`; a session has `own` (`round`, `idea` or `undo`) |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
-| GET | `/projects/{id}/onward` | "Go on your own" (D197): `{"enabled", "user_id", "state", "at"?, "reason"?, "preset", "wish", "needs": [...], "max_ideas", "direction": {"text", "at"?, "by_user"}, "ideas": [...], "rounds": [...], "auto_start", "waits"?}` (`core.Onward`), ideas and rounds newest first. `preset` (D213): `build`, `polish`, `free`, or `""` as long as nobody has chosen and it was never on; `needs` are `{"id", "text", "assumed"?, "by_user"?, "has", "seen"?, "round"?, "dropped"?: "user"\|"galactus"}`, what a finished version has to do for `wish`. `auto_start`: ideas start by themselves on this server; `waits`: what a round that is due waits for, as an entry of `/ideas/auto` |
+| GET | `/projects/{id}/onward` | "Go on your own" (D197): `{"enabled", "user_id", "state", "at"?, "reason"?, "preset", "wish", "needs": [...], "max_ideas", "direction": {"text", "at"?, "by_user"}, "ideas": [...], "rounds": [...], "auto_start", "waits"?}` (`core.Onward`), ideas and rounds newest first. `preset` (D214): `build`, `polish`, `free`, or `""` as long as nobody has chosen and it was never on; `needs` are `{"id", "text", "assumed"?, "by_user"?, "has", "seen"?, "round"?, "dropped"?: "user"\|"galactus"}`, what a finished version has to do for `wish`. `auto_start`: ideas start by themselves on this server; `waits`: what a round that is due waits for, as an entry of `/ideas/auto` |
 | PUT | `/projects/{id}/onward` | `{"enabled"?: bool, "preset"?: "build"\|"polish"\|"free", "wish"?: "..."}` -> as GET; what is missing stays. Another preset or wish holds from the next round. `build` without a wish: 400. Needs `manage` on the project |
 | POST | `/projects/{id}/onward/needs` | `{"text": "..."}` adds to what a finished version has to do -> as GET |
 | PUT | `/projects/{id}/onward/needs/{need}` | `{"text"?: "...", "dropped"?: bool}` -> as GET. Ideas that are planned only for a dropped one are refused |
@@ -344,7 +344,8 @@ the user's other devices as the SSE topic `seen`, in the same shape, and to nobo
 
 Further SSE topics: `project`, `deployment`, `clusters` (payload:
 `[ClusterView]`, every cluster, administrators and maintainers only), `machines` (payload: every
-`MachineInstall`, administrators and maintainers only), `guard` (payload:
+`MachineInstall`, administrators and maintainers only), `approval` (payload: `Approval`, new or changed, for
+everybody who sees the project), `guard` (payload:
 `GuardReport`, new or changed, for administrators; of the category `purpose` for who decides and who wrote it), `disk` (payload: `DiskStatus`, when the
 level changes and every 30 s while space is short), `trouble` (payload: `[Trouble]`, all that
 is wrong in the background, when that changes and every minute while there is any;
@@ -359,7 +360,7 @@ unknown topic in `?topics=` is 400.
 
 `{"title", "body", "url", "tag", "kind", "project_id", "session_id",
 "question_id", "deployment_id"}`. `url` is always a UI path. `kind`
-is `question`, `session`, `account`, `guard` or `deployment` (sent when a
+is `question`, `approval`, `session`, `account`, `guard` or `deployment` (sent when a
 deployment failed or was rolled back; its `url` is `/deployments/{id}`).
 
 ## Session additions
@@ -585,7 +586,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `idea.removed` (the ID), `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `clusters`, `machines`, `disk`, `trouble`, `guard`, `seen`. A stream without `?topics=` delivers exactly these.
+  `clusters`, `machines`, `disk`, `trouble`, `guard`, `approval`, `seen`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -1408,7 +1409,29 @@ agent something answer 403 for everyone but administrators.
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
 | DELETE | `/invites/{id}` | -> `{}` |
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
-| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. What is open to somebody who loses access by it (terminals, followed logs, previews) ends at once. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` of a project only for its owner, with re-authentication and never `""`; of accounts and nodes only for administrators |
+
+### The owner's approval (D213)
+
+| Method | Path | |
+|---|---|---|
+| GET | `/approvals` | -> `[Approval]` of the projects the caller sees, newest first: the open ones and the last 50 decided ones |
+| POST | `/approvals/{id}/approve`, `/approvals/{id}/refuse` | only the owner of the project -> `Approval`. 403 for everybody else, 409 when it was decided otherwise or the work has changed since |
+| GET | `/approvals/{id}/images/{name}` | a picture of the request |
+| GET | `/projects/{id}/trusted` | -> `{"owner", "trusted": [user ID], "others": bool}`. `others`: somebody else than the owner can work in it, so the lock is on |
+| PUT | `/projects/{id}/trusted` | `{"trusted": [user ID]}` -> the same. Only the owner, with re-authentication |
+
+`Approval` is `{"id", "at", "project_id", "session_id", "checkout_id", "title", "action", "target"?, "target_id"?, "commit", "base"?,
+"asked", "commits", "files", "more_commits"?, "more_files"?, "images"?, "no_images"?, "for", "decision"?, "decided_at"?, "decided_by"?, "used"?}`.
+`action` is `delivery`, `deploy` or `rollback` (`target` is then the cluster); `asked` is `[{"user_id", "name", "how", "text"?, "at"}]` with
+`how` `start`, `message`, `answer`, `terminal`, `file` or `ship`, and an empty `user_id` for somebody nobody can name; `decision` is
+`approved`, `refused` or `replaced` (the work changed or needs none any more).
+
+A delivery or deployment that waits answers **409** and one that was refused **403**; the `galactus` command exits with 3 and 126. Actions of
+a person who is not the owner and not trusted that would change what the project delivers (going back, another repository, deleting the
+project, its `name`, `audience`, `delivery` and `ai_traces`, the direction of "Go on your own") answer **403**, and so do `PUT /settings/rules`
+and `/settings/checks` for everybody but the longest-serving administrator and whoever may do this in every project. An `Idea` has `earlier`:
+`[Asked]`, who wrote it before it was edited.
 
 ### The guard
 

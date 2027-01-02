@@ -36,6 +36,18 @@ func (e *env) putShare(kind, id, body string) {
 	wantStatus(e.t, e.do("PUT", "/api/v1/shares/"+kind+"/"+id, body), 200)
 }
 
+// handOver is what the owner of a project, whoever that is, can do alone.
+func (e *env) handOver(project, owner, grants string) {
+	e.t.Helper()
+	var next map[string]access.Level
+	if err := json.Unmarshal([]byte(grants), &next); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.srv.access.SetShare(context.Background(), access.Project, project, &owner, next); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func isClosed(ch <-chan struct{}) bool {
 	select {
 	case <-ch:
@@ -165,13 +177,13 @@ func TestLessSharingEndsTerminals(t *testing.T) {
 
 	// Another owner. The one before keeps what they are given with it.
 	for _, keeps := range []bool{false, true} {
-		e.putShare("project", "p1", `{"owner":"`+bob.ID+`","grants":{}}`)
+		e.handOver("p1", bob.ID, `{}`)
 		his := open(bob, terminal)
 		grants := "{}"
 		if keeps {
 			grants = `{"` + bob.ID + `":"use"}`
 		}
-		e.putShare("project", "p1", `{"owner":"`+admin.ID+`","grants":`+grants+`}`)
+		e.handOver("p1", admin.ID, grants)
 		if keeps {
 			if isClosed(his.closed) {
 				t.Fatal("an owner who kept a share lost their terminal")
@@ -218,8 +230,8 @@ func TestLessAccessEndsPreviews(t *testing.T) {
 			func() { x.putShare("project", "p1", `{"grants":`+grants(access.Everyone, eve.ID)+`}`) },
 			func() { x.putShare("project", "p1", `{"grants":`+grants(eve.ID)+`}`) }, true},
 		{"another owner", app,
-			func() { x.putShare("project", "p1", `{"owner":"`+bob.ID+`","grants":`+grants(eve.ID)+`}`) },
-			func() { x.putShare("project", "p1", `{"owner":"`+admin.ID+`"}`) }, true},
+			func() { x.handOver("p1", bob.ID, grants(eve.ID)) },
+			func() { x.handOver("p1", admin.ID, grants(eve.ID)) }, true},
 		{"another owner of the machine", screen,
 			func() { x.putShare("node", "n1", `{"owner":"`+bob.ID+`"}`) },
 			func() { x.putShare("node", "n1", `{"owner":"`+admin.ID+`"}`) }, false},

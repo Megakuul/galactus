@@ -88,7 +88,7 @@ export async function disablePush() {
   await sub.unsubscribe();
 }
 
-const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield' };
+const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield', approval: 'check' };
 
 /** What a need says in a list, whether this browser saw it arrive or not. */
 export function waiting(n) {
@@ -98,6 +98,7 @@ export function waiting(n) {
     case 'question': return { kind: 'question', tone: 'attention', title: 'Question from an agent', body: n.question.text, url: n.question.session_id ? `/sessions/${n.question.session_id}` : `/projects/${n.question.project_id}`, time: n.question.asked_at };
     case 'login': return { kind: 'account', tone: 'danger', title: 'Account needs a login', body: n.account.label, url: loginPath(n.account.id) };
     case 'held': return { kind: 'guard', tone: 'attention', title: `${n.report.user_name || 'Somebody'} asks for something that does not seem to fit`, body: [about, n.report.text].filter(Boolean).join(': '), url: n.report.session_id ? `/sessions/${n.report.session_id}` : '/#needs', time: n.report.at };
+    case 'approval': return { kind: 'approval', tone: 'attention', title: 'Work waits for approval', body: [about, n.approval.title].filter(Boolean).join(': '), url: '/#needs', time: n.approval.at };
     case 'server': return { kind: 'deployment', tone: 'danger', title: `Server ${n.machine.name} is gone`, body: lostText(n.services, data.projectName), url: clusterPath(n.cluster.id), time: n.machine.last_seen };
     case 'trouble': return { kind: 'deployment', tone: 'danger', title: n.trouble.title, body: n.trouble.text, url: n.trouble.url, time: n.trouble.since };
     case 'deploy-failed': return { kind: 'deployment', tone: 'danger', title: 'Deployment failed', body: `${about} → ${data.clusterName(n.deployment.cluster_id)}`, url: `/deploy/deployments/${n.deployment.id}`, time: n.deployment.ended_at };
@@ -106,7 +107,7 @@ export function waiting(n) {
 }
 
 // The key of a need (lib/overview.js) by the first part of a notification's ID.
-const NEED = { q: 'q', fail: 's', limit: 's', login: 'a', dep: 'd', server: 'm', trouble: 't', guard: 'g' };
+const NEED = { q: 'q', fail: 's', limit: 's', login: 'a', dep: 'd', server: 'm', trouble: 't', guard: 'g', approval: 'p' };
 const needKey = (n) => { const [first, id] = String(n.id).split(':'); return NEED[first] ? `${NEED[first]}:${id}` : ''; };
 
 /** The notification centre: what waits for the user, then what else happened

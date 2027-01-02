@@ -88,6 +88,7 @@ func (b *Bot) catchUp(ctx context.Context) {
 			one(func(ctx context.Context) { b.postKept(ctx, key, p) })
 		}
 	}
+	one(b.reconcileApprovals)
 	if all, err := b.deps.Store.KVList(ctx, nsSessionState); err == nil {
 		for sid, st := range all {
 			one(func(ctx context.Context) { b.catchUpSession(ctx, sid, core.SessionState(st), since) })

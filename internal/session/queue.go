@@ -226,6 +226,7 @@ func (r *run) next() (message, *turn, bool) {
 		// Prompts of Galactus's own continue what somebody asked for.
 		r.meta.Prompter, r.meta.Others = msg.By, nil
 		r.alsoLocked(msg.Author)
+		r.meta.askedBy(msg)
 		r.meta.Follow = nil
 		if r.meta.DelegateOf == "" {
 			r.meta.Work.Asked = msg.ID
@@ -357,7 +358,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh, Now: true}
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), From: askers(ctx), Priority: core.PriorityHigh, Now: true}
 	var r *run
 	if err := m.send(ctx, sessionID, func(to *run) error {
 		r = to

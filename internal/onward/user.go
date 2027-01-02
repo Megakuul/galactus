@@ -226,6 +226,10 @@ func (s *Service) SetDirection(ctx context.Context, projectID, text string) erro
 	}
 	defer s.wake()
 	return s.change(ctx, projectID, func(r *record) error {
+		r.Words = nil // whoever writes it has read it, and answers for it
+		if user := core.Actor(ctx); user != "" && text != "" {
+			r.Words = []core.Asked{{UserID: user, How: core.AskedMessage, Text: text, At: s.now()}}
+		}
 		if text == r.Direction.Text {
 			return nil
 		}

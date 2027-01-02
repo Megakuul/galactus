@@ -401,11 +401,14 @@ func (s *Service) Push(ctx context.Context, projectID, sessionID string) error {
 	}
 	unlock := s.lock(p.ID)
 	defer unlock()
-	_, err = s.push(ctx, p, sessionID)
+	_, err = s.push(ctx, p, sessionID, sessionID, false)
 	return err
 }
 
-func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (string, error) {
+// push pushes the branch of the checkout sessionID. ask: it is for a pull
+// request, and the owner is asked where they have to approve it. What waits does
+// not get to GitHub at all: a workflow there could merge it.
+func (s *Service) push(ctx context.Context, p core.Project, sessionID, actingSessionID string, ask bool) (string, error) {
 	if p.GitHubRepo == "" {
 		return "", fmt.Errorf("%w: project %s is not linked to a GitHub repository", core.ErrConflict, p.Slug)
 	}
@@ -467,6 +470,9 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 		return "", err
 	}
 	if remoteSHA == sha {
+		if err := s.mayLeave(ctx, p, sessionID, actingSessionID, branch, sha, ask); err != nil {
+			return "", err
+		}
 		_, err := s.git(ctx, repo, "update-ref", pushedRef, sha)
 		return branch, err
 	}
@@ -474,6 +480,9 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 		return "", err
 	}
 	if err := s.checkLargeFiles(ctx, p, repo, sha); err != nil {
+		return "", err
+	}
+	if err := s.mayLeave(ctx, p, sessionID, actingSessionID, branch, sha, ask); err != nil {
 		return "", err
 	}
 
@@ -591,7 +600,7 @@ func (s *Service) OpenPRAs(ctx context.Context, projectID, checkoutID, actingSes
 		return core.PullRequest{}, err
 	}
 	unlock := s.lock(p.ID)
-	branch, err := s.push(ctx, p, checkoutID)
+	branch, err := s.push(ctx, p, checkoutID, actingSessionID, true)
 	unlock()
 	if err != nil {
 		return core.PullRequest{}, err

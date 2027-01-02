@@ -28,6 +28,7 @@ import (
 	"github.com/megakuul/galactus/internal/accounts"
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/api"
+	"github.com/megakuul/galactus/internal/approval"
 	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/autoidea"
 	"github.com/megakuul/galactus/internal/backup"
@@ -71,6 +72,7 @@ type App struct {
 	Store       *store.Store
 	Access      *access.Service
 	Guard       *guard.Service
+	Approval    *approval.Service
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
@@ -248,6 +250,8 @@ func (a *App) build() error {
 			log.Warn("app: the files of an idea that was refused could not be deleted", "idea", i.ID, "err", err)
 		}
 	}
+	a.Approval = approval.New(a.Store, a.Access, a.Bus, log)
+	a.Projects.Gate = a.Approval
 	a.Inbox.Barred = func(ctx context.Context, sessionID string) bool {
 		return a.Guard.Barred(ctx, a.Access.SessionActor(ctx, sessionID))
 	}
@@ -264,6 +268,7 @@ func (a *App) build() error {
 	if a.Backups, err = backup.New(cfg, log); err != nil {
 		return err
 	}
+	a.Deployments.Gate = a.Approval
 	a.Backups.UseProjects(a.Deployments)
 	a.Deployments.SetBackups(a.Backups.ProjectRepository)
 	if a.Previews, err = preview.New(cfg, a.Store, a.Nodes, a.Bus); err != nil {
@@ -354,6 +359,8 @@ func (a *App) build() error {
 		CommitHook:  a.Projects.CommitHook,
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
+		Approvals:   a.Approval.Waiting,
+		Foreign:     a.Approval.Foreign,
 		DiskFull:    a.Disk.Refuse,
 		IdeaFiles:   a.Attachments,
 		OwnIdea: func(ctx context.Context, projectID, ideaID string) (core.OwnPreset, string) {
@@ -362,6 +369,7 @@ func (a *App) build() error {
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
+	a.Approval.Sessions = a.Sessions
 	a.Disk.OnShort = a.Sessions.TellDiskFull
 	a.Disk.Hold = a.Sessions.HoldDisk
 	a.Disk.Reserve, a.Disk.ReserveBytes = filepath.Join(cfg.DataDir, ".reserve"), 1<<30
@@ -405,6 +413,7 @@ func (a *App) build() error {
 		Deployments: a.Deployments,
 		Picture:     a.Attachments.QuestionImage,
 		People:      a.Access,
+		Approvals:   a.Approval,
 		Deliveries:  a.Projects.Deliveries,
 		Logger:      log,
 	}); err != nil {
@@ -466,6 +475,7 @@ func (a *App) build() error {
 		Attachments: a.Attachments,
 		Access:      a.Access,
 		Guard:       a.Guard,
+		Approvals:   a.Approval,
 		Deployments: a.Deployments,
 		Machines:    a.Deployments,
 		Clusters:    a.Deployments,
@@ -601,6 +611,9 @@ func (a *App) build() error {
 		return fmt.Errorf("listen %s (node_listen): %w", cfg.NodeListen, err)
 	}
 	close(a.built)
+	if err := a.settleOwners(a.ctx); err != nil {
+		return fmt.Errorf("owners of projects: %w", err)
+	}
 	a.Deployments.Begin()
 	return nil
 }
@@ -809,6 +822,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Projects.Recover(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.serverRequests(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

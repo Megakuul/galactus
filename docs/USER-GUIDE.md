@@ -61,9 +61,16 @@ name, and with your only one lost you are locked out.
 - **Profile > Passkeys** also lists and removes passkeys; **Log out** is
   there too.
 
-**Locked out.** This follows from the code and was not tried: stop
-galactusd, delete the passkeys and login sessions, and start it again to
-get a new setup token.
+**Locked out.** As root on the server, while Galactus runs:
+
+```sh
+galactus-owner passkey-link NAME   # without the NixOS module: galactusd -passkey-link NAME, with its GALACTUS_CONFIG
+```
+
+It prints a link with which that user registers a new passkey, once, within 7 days. Nobody else is logged out.
+
+If that does not work either, stop galactusd, delete the passkeys and login sessions, and start it again to
+get a new setup token. This follows from the code and was not tried.
 
 ```sh
 # Logs out and locks out every user, not only you.
@@ -593,7 +600,8 @@ of the project's agent, or of another agent while that one is at its limit.
 **Resync requirements** on a project's page starts one session that goes through
 all of it: the project's documents, its ideas, and every message and answer of
 the users in its sessions, closed ones too (not those that were deleted, and not
-the chats of Ask, which are private). The session
+the chats of Ask, which are private). In a project others can work in, what they wrote is left out, and all
+that was said in a session after they had a part in it, unless the owner trusts them: what the owner approved of it is in the code and the documents already. The session
 
 - adds requests that were never written down to `docs/REQUESTS.md`,
 - checks each against the code and the running program, with several sub-agents
@@ -1523,6 +1531,32 @@ after each turn that left new commits, so that work is visible and safe there
 before it is shipped. While a pull request of the branch is open it does not:
 then only `galactus ship` moves what you are reviewing.
 
+### Work that others asked for
+
+In a project that more than one person can work in, only what its owner asked for is delivered by itself.
+As soon as anybody else starts a session, writes to it, answers one of its questions, wrote its idea, adds a
+file to it or uses its terminal, its work waits for the owner: before the default branch, before a pull request, and
+before a deployment or rollback by that session. Nothing in a text changes that, and it is the same for administrators.
+Sessions that take over, and delegates, inherit it, and the branch of such a session is not pushed to GitHub before the approval.
+
+The owner finds one request on **Home** under **Waits for your approval**, on their phone, and on Discord if the
+project is that of the bot's user. It shows who asked and in which words, the commits, the changed files, and pictures if the
+look changes. **Approve** lets exactly these commits out; the session then delivers them. If the default branch has moved meanwhile, a
+clean merge of it is covered. Any other change is asked about anew. **Refuse** is final for these commits.
+
+**Settings > Who decides what is delivered** of a project lists the people who can work in it. The owner can trust
+single ones, with their passkey; their work then goes through without asking. Nobody is trusted at first, and a new owner starts with nobody again.
+
+"Go on your own" counts as the work of whoever switched it on: if that is the owner, nothing waits. If somebody else
+answered or wrote to one of its rounds, its later ideas wait too, until the owner saves the direction anew. Only the owner and whom they trust
+change the direction, the project's name, its audience and how it delivers, because every session follows them. The rules and checks for all projects are
+changed by the administrator who has been here longest, or by somebody who owns or is trusted in every project.
+
+If an idea was edited, everybody who wrote it before counts. Work taken from the branch of a deleted session still counts as that of the people who asked for it.
+
+What is on the
+default branch already can be deployed and rolled back by hand, by everybody who may deploy.
+
 ### Going back to an earlier state
 
 In the menu of a project (the three dots beside its buttons), **Go back to an earlier
@@ -1915,6 +1949,20 @@ in: it only runs on that person's accounts and its jobs only go to machines
 that person may use. Whoever may work in a project may steer every session
 in it, including yours; a message they send runs on the session's account.
 
+**Who owns a project** decides what is delivered in it (section 11). Only the owner hands it to somebody else, under
+**Sharing** and with their passkey; an administrator cannot take it. Nobody can remove a user who still owns a project that others
+work in, or make them a passkey link: the owner hands the project on first. A project without an owner belongs to
+the administrator who has been here longest.
+
+If an owner cannot log in any more, or is gone, whoever is root on the server helps, while Galactus runs:
+
+```sh
+galactus-owner passkey-link NAME       # a link with which NAME registers a new passkey and keeps everything
+galactus-owner project PROJECT=NAME    # makes NAME the owner of PROJECT
+```
+
+Without the NixOS module these are `galactusd -passkey-link NAME` and `galactusd -project-owner PROJECT=NAME`.
+
 ### Whose name is on the commits
 
 Whoever asks an agent for something answers for the result. Under
@@ -2028,7 +2076,8 @@ wrote it, what it says and why it waits, and gets a notification. **Let it throu
 drops it; the author hears which. The owner is whoever owns the project under **Sharing**; without one who can
 log in, the administrator who has been here longest. Questions, small jokes and ordinary changes pass. A file, a changed
 idea or a new project name has to be sent again after **Let it through**. Side questions are not
-held: their agent can only read.
+held: their agent can only read. This check judges wording, so it can be talked round. What it lets through still waits for
+the owner before it is delivered (section 11, "Work that others asked for").
 
 Model providers have safety filters of their own, which often stop a model at an
 attack before it can say anything, and sometimes at harmless security work. That is
@@ -2077,7 +2126,7 @@ What to know:
 
 Disabling a user ends their logins, sessions and jobs at once; their passkeys
 stop working until you enable them again. Removing a user also deletes their
-passkeys; what they owned becomes yours, and their sessions rest until somebody
+passkeys; what they owned becomes yours (somebody who owns a project that others work in has to hand it on first), and their sessions rest until somebody
 goes on in one. **New passkey link** in a user's menu is for somebody who lost
 their phone: it works once, for 7 days, and keeps everything that is theirs. The last administrator cannot be
 demoted, disabled or removed, and nobody changes their own role.

@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -64,7 +65,9 @@ func (s *Service) AutoPush(ctx context.Context, projectID, sessionID string) (co
 		res.HeldBy = open[0].Number
 		return res, nil
 	}
-	if _, err := s.push(ctx, p, sessionID); err != nil {
+	if _, err := s.push(ctx, p, sessionID, sessionID, false); errors.Is(err, core.ErrApproval) {
+		return core.PushResult{}, nil // it goes there once the owner approved it
+	} else if err != nil {
 		return core.PushResult{}, err
 	}
 	return res, nil

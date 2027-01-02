@@ -33,6 +33,11 @@
 .need-foot .need-meta { flex: 1; }
 .need-foot .chev { width: 16px; height: 16px; color: var(--text-3); }
 .need-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: 2px; }
+.approval-said { display: flex; flex-direction: column; gap: var(--s-1); }
+.approval .guard-quote { font-family: inherit; }
+.approval-commits, .approval-files ul { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+.approval-files > summary { cursor: pointer; }
+.approval-files ul { max-height: 260px; overflow: auto; margin-top: var(--s-1); }
 
 .idea-form { display: flex; flex-direction: column; gap: var(--s-2); }
 .idea-dest { display: flex; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.4; }

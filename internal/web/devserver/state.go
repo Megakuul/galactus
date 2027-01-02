@@ -126,8 +126,11 @@ type server struct {
 	users   map[string]*user
 	invites map[string]*invite // by token
 	reports map[string]*core.GuardReport
-	shares  map[string]*share            // key: kind + "/" + ID
-	seen    map[string]map[string]string // by user
+	// approvals wait for the owner of a project, or were decided.
+	approvals map[string]*core.Approval
+	trusted   map[string][]string          // project ID -> user IDs
+	shares    map[string]*share            // key: kind + "/" + ID
+	seen      map[string]map[string]string // by user
 
 	projects   map[string]*core.Project
 	wentBack   map[string][]core.CodeState // by project, newest first
@@ -223,6 +226,8 @@ func newServer(opt options) *server {
 		onward:      map[string]*core.Onward{},
 		ideaEdits:   map[string]bool{},
 		reports:     map[string]*core.GuardReport{},
+		approvals:   map[string]*core.Approval{},
+		trusted:     map[string][]string{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		atLimit:     core.DefaultAtLimit,
 		cleanup:     core.DefaultCleanupSettings,
@@ -297,7 +302,7 @@ var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
-	core.TopicDeployment: true, core.TopicPreview: true, core.TopicClusters: true, core.TopicMachines: true, core.TopicDisk: true, core.TopicTrouble: true, core.TopicSeen: true,
+	core.TopicDeployment: true, core.TopicPreview: true, core.TopicClusters: true, core.TopicMachines: true, core.TopicDisk: true, core.TopicTrouble: true, core.TopicSeen: true, core.TopicApproval: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true, core.TopicProjectRemoved: true, core.TopicIdeaRemoved: true,
 }
 

@@ -1112,8 +1112,8 @@ Asked for the name: "Raincall".
 **Audit:** [b] Photographs on every screen, 37 frogs, each free for commercial use and credited at `/credits` (D209). [b] The
 name Raincall wherever people read it (D210). [b] The landing page at `/welcome` (D212). [b] The way back,
 `tools/former-look.sh`, tried in copies: at once, after newer work that uses the frogs, there and back again, with a
-conflict (D211). Looked at with demo data in both themes at 390 and 1440 pixels. [ ] Whether it is the right direction: the
-owners decide after seeing it. [ ] New colours, "later even". [ ] Trademark and domain of the name. [ ] Not seen: an
+conflict (D211). Looked at with demo data in both themes at 390 and 1440 pixels. [x] The right direction:
+shown with pictures on 2027-01-02, answered "Keep it". [ ] New colours, "later even". [ ] Trademark and domain of the name. [ ] Not seen: an
 installed app on a phone, the tray on a real desktop, the real server.
 
 ### Written down as an idea, started 2027-01-02 (presets for going on by itself)
@@ -1145,3 +1145,15 @@ cleaned or does it already do this?"
 **Audit:** Most of it had limits already. [b] The server's own Nix store, which filled the main disk that day, is cleaned before
 anybody is warned; limits for logs of Nix builds, web access logs, crash dumps, the download cache of updates and folders of work
 that was cut off; the console lists all of them (D208). Tried in a virtual machine (`docs/VERIFIED.md`). [ ] Not seen: the real server.
+
+### Written down as an idea, started 2027-01-02 (the owner's approval)
+"A hard lock in front of the default branch: in a project, work that anybody other than its owner asked for or decided is not
+delivered or deployed until the owner has approved it. This is a fixed rule in Galactus's code, not the judgement of a model."
+"I have no trust anymore in this guard". "Approval covers exactly the commits shown; later changes need a new one. Refused work is
+never delivered." "Becoming the owner of a project that has one needs that owner's agreement, also for administrators."
+"The owner can trust single people [...] Nobody is trusted at first." "What the owner asks for themselves is delivered as today".
+
+**Audit:** [b] The lock, for every way of delivering and deploying (D213, R11.14). [b] One request on Home, by push and on Discord, with words, commits,
+files and pictures. [b] Only the owner approves, trusts and hands the project on; a locked-out owner is helped on the server. [b] The proof
+with three cases runs as a test. [b] The branch of a waiting session is not pushed to GitHub either. [ ] Not seen: two real people, a real
+phone, real Discord, a real cluster. Out of reach: a push to GitHub with a login of one's own there.

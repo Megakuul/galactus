@@ -41,6 +41,7 @@ func (m *Manager) DropProject(ctx context.Context, projectID, dir string) error 
 	if err := m.deps.Store.KVDelete(ctx, kvNamespace, repoKey+projectID); err != nil && !errors.Is(err, core.ErrNotFound) {
 		errs = append(errs, err)
 	}
+	errs = append(errs, m.forgetGone(ctx, projectID))
 	marks := []string{filepath.Clean(dir) + "/", "chat-" + projectID + "-"}
 	for _, s := range sessions {
 		marks = append(marks, s.ID)

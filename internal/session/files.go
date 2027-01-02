@@ -29,6 +29,11 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	if err != nil {
 		return "", err
 	}
+	r.mu.Lock()
+	if r.meta.addAsked(core.AskedFile, askers(ctx)...) {
+		r.saveMetaLocked()
+	}
+	r.mu.Unlock()
 	// Something happened in the session, though nothing was said yet: the
 	// time after which it closes by itself starts again.
 	r.update(func(*core.Session) {})

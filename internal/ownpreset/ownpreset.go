@@ -1,5 +1,5 @@
 // Package ownpreset has what makes the presets of "Go on your own" different
-// (decision D213): the limits Galactus keeps itself, and the working methods of
+// (decision D214): the limits Galactus keeps itself, and the working methods of
 // the rounds, of the sessions that build their ideas and of the check before
 // delivery.
 //

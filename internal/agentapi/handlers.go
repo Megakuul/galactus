@@ -146,7 +146,7 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Images) > 0 {
 		var err error
-		if ask.ID, ask.Images, err = ss.keepQuestionImages(req); err != nil {
+		if ask.ID, ask.Images, err = ss.keepImages(req.Images, len(req.Options)); err != nil {
 			writeCoreErr(w, err)
 			return
 		}
@@ -631,6 +631,15 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	pics := core.Pictures{None: strings.TrimSpace(req.NoImage)}
+	if len(req.Images) > 0 {
+		if pics.ID, pics.Images, err = ss.keepImages(req.Images, 0); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+	}
+	// What no request to the owner names is deleted by the next sweep.
+	r = r.WithContext(core.WithPictures(r.Context(), pics))
 	var res wire.ShipResult
 	switch po := ss.srv.deps.Projects.(type) {
 	case deliverer:

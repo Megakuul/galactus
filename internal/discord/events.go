@@ -65,6 +65,10 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if g, ok := payload[core.GuardReport](m.Payload); ok && g.Closed.IsZero() {
 			b.onGuard(ctx, g)
 		}
+	case core.TopicApproval:
+		if a, ok := payload[core.Approval](m.Payload); ok {
+			b.onApproval(ctx, a)
+		}
 	case core.TopicClusters:
 		if v, ok := payload[[]core.ClusterView](m.Payload); ok {
 			b.onClusters(ctx, v)

@@ -64,6 +64,10 @@ func (b *Bot) handleComponent(i *dg.Interaction) {
 			return
 		}
 		b.assignIdeaProject(i, strings.TrimPrefix(id, cidAssign), d.Values[0])
+	case strings.HasPrefix(id, cidApprove):
+		b.decideApproval(i, strings.TrimPrefix(id, cidApprove), true)
+	case strings.HasPrefix(id, cidRefuse):
+		b.decideApproval(i, strings.TrimPrefix(id, cidRefuse), false)
 	case strings.HasPrefix(id, cidConfirm):
 		b.onConfirm(i, strings.TrimPrefix(id, cidConfirm), true)
 	case strings.HasPrefix(id, cidCancel):

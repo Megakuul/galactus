@@ -32,6 +32,15 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 	if !validRepo(repo) {
 		return core.Project{}, invalid("github_repo %q is not owner/name", repo)
 	}
+	// What is deployed follows the repository.
+	if s.Gate != nil {
+		if err := s.Gate.ByHand(ctx, id); err != nil {
+			return core.Project{}, err
+		}
+	}
+	if err := s.repoTaken(ctx, id, repo); err != nil {
+		return core.Project{}, err
+	}
 	unlock := s.lock(id)
 	defer unlock()
 	p, err := s.activeProject(ctx, id)
@@ -134,6 +143,11 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 // exists and links the project to it. repo is "owner/name"; empty, it is the
 // default owner and the project's short name.
 func (s *Service) CreateRepository(ctx context.Context, id, repo string) (core.Project, error) {
+	if s.Gate != nil {
+		if err := s.Gate.ByHand(ctx, id); err != nil {
+			return core.Project{}, err
+		}
+	}
 	p, err := s.activeProject(ctx, id)
 	if err != nil {
 		return core.Project{}, err

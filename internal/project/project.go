@@ -111,6 +111,9 @@ type Service struct {
 	// FlakeLockTimeout bounds `nix flake lock` for a new project (it needs
 	// the network); 0 creates projects without a lock file.
 	FlakeLockTimeout time.Duration
+	// Gate, when set, is asked before anything reaches a default branch, a pull
+	// request or a branch on GitHub (leaving.go). Set before use.
+	Gate core.Gate
 	// Log receives warnings (e.g. a checkout made from stale state).
 	Log *slog.Logger
 
@@ -306,6 +309,9 @@ func (s *Service) create(ctx context.Context, in core.CreateProject, fill func(*
 	}
 	if repo != "" && in.CreateRemote {
 		return core.Project{}, invalid("create_remote and github_repo are mutually exclusive")
+	}
+	if err := s.repoTaken(ctx, id, repo); err != nil {
+		return core.Project{}, err
 	}
 	owner := strings.TrimSpace(in.GitHubOwner)
 	if owner == "" {

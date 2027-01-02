@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -482,6 +483,50 @@ func TestDeleteSession(t *testing.T) {
 	}
 	if _, err := h.store.KVGet(ctx, kvNamespace, "meta/"+s.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("its record is still there: %v", err)
+	}
+	// Its commits may be in the work of another session, so who asked stays.
+	for what, get := range map[string]func() ([]core.Asked, error){
+		"the branch": func() ([]core.Asked, error) { return h.m.AskedOnBranch(ctx, s.ProjectID, s.Branch) },
+		"the tree":   func() ([]core.Asked, error) { return h.m.AskedBy(ctx, s.ProjectID, s.Checkout()) },
+	} {
+		if asked, err := get(); err != nil || !slices.ContainsFunc(asked, func(a core.Asked) bool { return !a.At.IsZero() }) {
+			t.Errorf("%s of a deleted session: %v %v", what, asked, err)
+		}
+	}
+	if asked, err := h.m.AskedOnBranch(ctx, s.ProjectID, "work/nobody"); err != nil || len(asked) != 1 || asked[0].UserID != "" {
+		t.Errorf("a branch nobody knows: %v %v", asked, err)
+	}
+}
+
+// Everybody who wrote an idea counts, also when the session starts with other
+// words; and work that waits for the owner is not followed up or closed.
+func TestEditedIdeaAndWaitingWork(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.inbox.mu.Lock()
+	h.inbox.ideas = append(h.inbox.ideas, core.Idea{ID: "i1", ProjectID: "p1", Text: "a better name", UserID: "owner",
+		Earlier: []core.Asked{{UserID: "mate", How: core.AskedMessage, Text: "a bettr name"}}})
+	h.inbox.mu.Unlock()
+	s := h.start(core.StartSession{Prompt: "say:done", IdeaID: "i1"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "done")
+	s = h.waitState(s.ID, core.SessionIdle)
+	asked, err := h.m.AskedBy(ctx, s.ProjectID, s.Checkout())
+	for _, user := range []string{"owner", "mate"} {
+		if err != nil || !slices.ContainsFunc(asked, func(a core.Asked) bool { return a.UserID == user && strings.HasSuffix(a.Text, "name") }) {
+			t.Errorf("%s is not among %v %v", user, asked, err)
+		}
+	}
+	h.m.deps.Approvals = func(context.Context) (map[string]bool, error) { return map[string]bool{s.Checkout(): true}, nil }
+	v, err := h.m.survey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := h.m.assess(ctx, v, s, core.CleanupSettings{})
+	if err != nil || a.State != core.CleanupKept || !strings.Contains(a.Reason, "approval") {
+		t.Errorf("closing it: %+v %v", a, err)
+	}
+	st, err := h.m.standing(ctx, v, s, core.FollowUpSettings{Enabled: true}, time.Time{})
+	if err != nil || st.act != followNothing || st.State != core.FollowUpAsked {
+		t.Errorf("following it up: %+v %v", st, err)
 	}
 }
 

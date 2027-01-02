@@ -322,7 +322,11 @@ func (b *Bot) questionModeOf(ctx context.Context, q core.Question) string {
 // answer files the answer. On ErrConflict (answered elsewhere first) it
 // returns the stored question and conflict=true instead of an error.
 func (b *Bot) answer(ctx context.Context, qid, text string) (q core.Question, conflict bool, err error) {
-	err = b.deps.Inbox.Answer(ctx, qid, text)
+	actx := ctx
+	if op := b.operator(ctx); op != "" {
+		actx = core.WithActor(ctx, op)
+	}
+	err = b.deps.Inbox.Answer(actx, qid, text)
 	conflict = errors.Is(err, core.ErrConflict)
 	if err != nil && !conflict {
 		return q, false, err

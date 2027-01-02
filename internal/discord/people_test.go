@@ -12,6 +12,7 @@ import (
 type people struct{}
 
 func (people) Concerns(context.Context, string, string) string { return "anna" }
+func (people) Operator(context.Context) string                 { return "linus" }
 func (people) OwnerOf(context.Context, string, string) string  { return "anna" }
 func (people) ConcernsDeployment(context.Context, core.Deployment, []core.Delivered) string {
 	return "anna"

@@ -303,6 +303,14 @@ export const users = {
   passkeyLink: (id) => again(`/users/${e(id)}/passkey-link`),
 };
 
+/** Work of others that waits for the owner of a project (core.Approval). Only the owner decides. */
+export const approvals = {
+  list: (o) => optional(list('/approvals', o), []),
+  approve: (id) => once(`/approvals/${e(id)}/approve`),
+  refuse: (id) => once(`/approvals/${e(id)}/refuse`),
+  image: (id, name, o) => blob(`/approvals/${e(id)}/images/${e(name)}`, o),
+};
+
 /** What the guard reported: attacks, for administrators, and requests that wait for the owner of a project. */
 export const guard = {
   reports: (o) => optional(list('/guard/reports', o), []),
@@ -337,6 +345,10 @@ export const projects = {
   checks: (id, o) => get(`/projects/${e(id)}/checks`, o),
   /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
   remove: (id, slug) => once(`/projects/${e(id)}/delete`, { confirm: slug }),
+  /** Whose work goes through without the owner's approval: {owner, trusted: [user IDs], others}. */
+  trusted: (id, o) => get(`/projects/${e(id)}/trusted`, o),
+  /** For the owner alone; asks for a passkey confirmation. */
+  setTrusted: (id, trusted) => put(`/projects/${e(id)}/trusted`, { trusted }),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
   // The image as a Blob, to show from a blob: URL; an <img src> is refused.
   // `version` is the project's `icon`: it only keeps the HTTP cache apart.
