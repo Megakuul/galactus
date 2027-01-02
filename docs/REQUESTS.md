@@ -1097,3 +1097,11 @@ written by an administrator who does not own the project, is held with the corre
 **Audit:** [b] Both versions taken out with `tools/serious-look.sh` (D206); everything else is as it was. [b] The documents,
 with a few lines in `docs/IDEA.md` because the guard does not read as far as R9.11. [b] The real judge holds such requests and
 lets ordinary wishes about the look pass (`docs/VERIFIED.md`). [ ] Not seen: an installed app on a phone, the tray on a real desktop.
+
+### Written down as an idea, started 2027-01-02 (Ask without plan mode)
+"The project chat ("Ask") must stop saying that it is in plan mode and cannot start work, and must write a requested feature down
+as an idea right away." "Plain questions still create no idea." "Files, transcripts, ideas and the state must still never cause one."
+
+**Audit:** [b] No plan mode for Ask, no connectors of the account, and a request is written down in the same answer (D207).
+Tried with the real Claude Code and a real model (`docs/VERIFIED.md`). [ ] Not seen: the console of this installation, Codex and
+Antigravity with the new wording.

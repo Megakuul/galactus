@@ -443,7 +443,7 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 			said = true
 		case "order":
 			tag, attrs := ideaTag.FindString(prompt), strings.Split(arg, ";")
-			if tag == "" {
+			if arg == "" || tag == "" {
 				continue
 			}
 			tag = strings.TrimSuffix(tag, ">") + ` id="` + attrs[0] + `"`

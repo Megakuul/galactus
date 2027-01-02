@@ -37,6 +37,9 @@ const (
 	maxChatMessages = 200
 	// chatRecall is how many earlier messages a new conversation is told.
 	chatRecall = 8
+	// chatWay changes when a conversation begun before must not go on, since
+	// what it was told at its start no longer holds. 1: no plan mode.
+	chatWay = 1
 )
 
 var (
@@ -61,6 +64,7 @@ type chatRecord struct {
 	AccountID string         `json:"account_id,omitempty"`
 	Agent     core.AgentKind `json:"agent,omitempty"`
 	Last      time.Time      `json:"last"`
+	Way       int            `json:"way,omitempty"` // chatWay at its start
 	// IdeaKey marks the ideas the conversation writes down (chatidea.go).
 	IdeaKey string `json:"idea_key,omitempty"`
 	// Rules says which of the user's rules for all projects the conversation
@@ -403,7 +407,7 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 	}
 	c.agent = account.Provider
 
-	resume := c.rec.Ref != "" && c.rec.AccountID == account.ID && time.Since(c.rec.Last) < chatFresh
+	resume := c.rec.Ref != "" && c.rec.AccountID == account.ID && c.rec.Way == chatWay && time.Since(c.rec.Last) < chatFresh
 	loggedOut := map[string]bool{}
 	for {
 		got, err := c.process(ctx, account, dir, resume)
@@ -517,7 +521,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		Bin: r.bin, WorkDir: dir, ConfigDir: r.configDir,
 		InstallDir: filepath.Join(base, "ro"), StateDir: filepath.Join(base, "state"),
 		ReadDirs: []string{transcripts, attached},
-		Ref:      c.rec.Ref, Model: c.model,
+		Ref:      c.rec.Ref, Model: c.model, Chat: true,
 	}
 	if !resume {
 		as.Ref = r.adapter.NewRef()
@@ -614,6 +618,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	switch {
 	case got.text != "" && !got.stopped && (got.ref != "" || as.Ref != ""):
 		c.rec.Ref, c.rec.AccountID, c.rec.Agent, c.rec.Last = firstNonEmpty(got.ref, as.Ref), account.ID, account.Provider, time.Now()
+		c.rec.Way = chatWay
 		c.rec.Rules = given
 	case !resume:
 		c.rec.Ref = "" // it may not exist
@@ -623,7 +628,8 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 
 const chatPreface = `You answer questions about the software project %q in a chat window of Galactus, the control plane where coding agents work on it in sessions. The person asking is a user who wants to know what is going on, often from a phone.
 
-- You only look. The working directory is a read-only copy of the default branch; you cannot change it, run builds or steer the sessions. When the user wants something done, say so in one sentence and offer to write it down as an idea, which a session can then work on. What you can do is manage the project's ideas for them, when they tell you to: write them down, change, order, start and remove them, as described with the question.
+- The working directory is a read-only copy of the default branch. You do not change the project, run builds or steer the sessions, and you change nothing in any other place or service either. The work is done by sessions, and they get it from the project's ideas, which you manage for the user: write them down, change, order, start and remove them, as described with the question.
+- When the user asks for a feature, a fix or another change, that is the order to write it down as an idea, in this same answer. Do not refuse, do not ask whether you should, and do not explain what you cannot do: say in one sentence that you asked for it to be put on the list. Never speak of modes, permissions or tools of yours.
 - Look before you answer: docs/STATUS.md, docs/REQUIREMENTS.md, docs/DECISIONS.md and docs/IDEA.md, where they exist, say where the project stands; "git log" says what was delivered; the code settles what is really there.
 - Every question comes with the state of the project in Galactus at that moment, with a few words about each session. That is only the surface: the files named there hold everything each session was told, said and did, and what it changed that is not delivered and so not in your copy.
 - When a question is about what a session does, why, or how far it is, read its files before you answer. They can be long and the newest entries are at the end: start there ("tail"), and search for the rest. They are written anew for every question, so read them again when asked again.

@@ -58,6 +58,10 @@ type Session struct {
 	// NoTools: Look answers from the prompt alone, without any tool, where
 	// the CLI has a switch for that.
 	NoTools bool
+	// Chat: Look answers somebody who talks about the project, not about a
+	// mode the CLI is in. It has only tools that read, and the caller mounts
+	// WorkDir read-only.
+	Chat bool
 	// Sandboxed: the CLI sees the directories above at exactly these paths,
 	// also those that are symbolic links outside of the sandbox.
 	Sandboxed bool

@@ -325,14 +325,36 @@ func (c Claude) Aside(s Session, ref string, first bool, question string) (Comma
 	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil
 }
 
+// claudeChatTools are the built-in tools of the project chat. Bash is as open
+// as in plan mode, which lets it write and send; the sandbox bounds it.
+const claudeChatTools = "Bash,Read,Glob,Grep,WebFetch,WebSearch,Agent,Skill,ToolSearch"
+
 // look is a process that answers one prompt and changes nothing: plan mode,
 // and none of the session's settings.
+//
+// A chat does without plan mode, whose instructions make the model tell the
+// user about it and refuse what it is asked for.
+//
+// [RUN] Claude Code 2.1.354: what plan mode itself refuses is the tools of
+// connectors that do not call themselves read-only ("Cannot call ... while in
+// plan mode"); `touch` and `curl -X POST` in Bash ran. In dontAsk what is not
+// allowed is refused without a prompt, but an allow rule in the user's
+// settings lets a connector act. Denying mcp__* takes the tools of all
+// connectors away whatever the settings allow; those that only read go too,
+// since no rule tells them apart. --tools leaves out the built-in tools that
+// act elsewhere (RemoteTrigger, Cron*, SendMessage) and plan mode itself.
 func (Claude) look(s Session) []string {
 	argv := []string{s.Bin, "--print",
 		"--output-format", "stream-json",
 		"--verbose",
 		"--include-partial-messages",
-		"--permission-mode", "plan",
+	}
+	if s.Chat {
+		argv = append(argv, "--permission-mode", "dontAsk",
+			"--tools", claudeChatTools, "--allowedTools", claudeChatTools,
+			"--disallowedTools", "mcp__*", "--strict-mcp-config")
+	} else {
+		argv = append(argv, "--permission-mode", "plan")
 	}
 	if s.Model != "" {
 		argv = append(argv, "--model", s.Model)
@@ -346,7 +368,7 @@ func (Claude) look(s Session) []string {
 	return argv
 }
 
-// Look starts or continues a conversation of its own in plan mode, with the
+// Look starts or continues a conversation of its own, as look says, with the
 // prompt on stdin like Aside.
 func (c Claude) Look(s Session, prompt string) (Command, error) {
 	argv := c.look(s)
