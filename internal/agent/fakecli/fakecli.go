@@ -415,6 +415,10 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		return done
 	}
 	n := f.record(prompt)
+	if tag := ideaTag.FindString(prompt); tag != "" && strings.HasPrefix(prompt, "[From Galactus, not the user: your last answer has an idea block") {
+		s.text(tag + "\nrepaired\n</idea>\n")
+		return done
+	}
 	said := false
 	for _, word := range strings.Fields(prompt) {
 		key, arg, _ := strings.Cut(word, ":")
@@ -437,6 +441,11 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		case "idea":
 			tag := ideaTag.FindString(prompt)
 			if arg == "" || tag == "" {
+				continue
+			}
+			if name, ok := strings.CutPrefix(arg, "wrongkey_"); ok {
+				s.text("On the list.\n\n<idea key=\"000000000000\">\n" + name + "\n</idea>\n")
+				said = true
 				continue
 			}
 			s.text("On the list.\n\n" + tag + "\n" + strings.ReplaceAll(arg, "_", " ") + "\n</idea>\n")

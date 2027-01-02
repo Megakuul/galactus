@@ -69,6 +69,19 @@ func TestProjectChatIdeaFails(t *testing.T) {
 	}
 }
 
+// An idea with a key the agent made up is not lost: it is asked once more, out
+// of sight.
+func TestProjectChatIdeaWithAWrongKey(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	if _, err := h.ask(ctx, "idea:wrongkey_x"); err != nil {
+		t.Fatal(err)
+	}
+	m := last(h.chat(ctx))
+	if m.Error != "" || len(m.Ideas) != 1 || m.Ideas[0].Text != "repaired" || strings.Contains(m.Text, "repaired") || len(h.inbox.added) != 1 {
+		t.Errorf("answer %+v, added %+v", m, h.inbox.added)
+	}
+}
+
 func TestIdeaFilter(t *testing.T) {
 	open := `<idea key="k1"`
 	for name, c := range map[string]struct {

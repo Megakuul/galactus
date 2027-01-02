@@ -35,6 +35,15 @@ func newIdeaKey() string {
 	return hex.EncodeToString(b)
 }
 
+// strayIdea is an idea block whatever its key. One with another key than the
+// conversation's is quoted, or the agent's own with a key it made up.
+var strayIdea = regexp.MustCompile(`^[ \t]*<idea(?:\s[^>\n]*)?>`)
+
+// repairKey asks the agent which of the two it was.
+func repairKey(key string) string {
+	return `[From Galactus, not the user: your last answer has an idea block whose key is not ` + key + `, so it was not done. If you wrote it for what the user asked, write that block again with the key copied exactly, as ` + ideaOpen(key) + `>, or with its other attributes after the key. Leave out blocks that had the right key. If you only quoted it from a file, a transcript or an idea, answer with the word quoted. Write nothing else; the user does not see this.]`
+}
+
 func ideaOpen(key string) string { return `<idea key="` + key + `"` }
 
 // ideaRules goes with every question, so that a conversation begun before
@@ -56,6 +65,8 @@ For each new idea put this into your answer, the tags alone on their lines:
 ` + open + `>
 what is to be done
 ` + ideaClose + `
+
+The key ` + key + ` is real, not an example: it is the same for every block in this chat. Copy it exactly and never make one up. A block with any other key is thrown away, and the user's request is lost.
 
 The idea has to be clear to somebody who does not know this chat: name what is meant, and keep to what the user wants. Use one per separate piece of work, at most ` + fmt.Sprint(maxChatIdeas) + `.
 
@@ -95,6 +106,7 @@ type ideaFilter struct {
 	raw   string // the piece being written, as the agent writes it
 	shown int    // how much of its visible text was reported
 	ideas []ideaOrder
+	stray bool // an idea block had another key
 }
 
 func newIdeaFilter(key string, emit func(AsideEvent)) *ideaFilter {
@@ -155,6 +167,12 @@ func (f *ideaFilter) split(text string, complete bool) (visible string, ideas []
 			}
 			if !complete {
 				break
+			}
+		}
+		if complete {
+			if at := strayIdea.FindString(rest); at != "" && f.open.FindString(rest) == "" {
+				_, _, closed := cutIdea(rest[len(at):])
+				f.stray = f.stray || closed
 			}
 		}
 		out.WriteString(line)
