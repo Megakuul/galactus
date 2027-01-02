@@ -46,9 +46,9 @@ const (
 	ideaPatience = 6 * time.Hour
 	maxFails     = 3
 	retryAfter   = 6 * time.Hour
-	maxWish    = 2000
-	maxNeeds   = 40 // on the list at once
-	maxNeed    = 300
+	maxWish      = 2000
+	maxNeeds     = 40 // on the list at once
+	maxNeed      = 300
 	// askEvery bounds how often GitHub and the repository are asked.
 	askEvery = 10 * time.Minute
 )

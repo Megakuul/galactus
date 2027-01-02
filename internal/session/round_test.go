@@ -20,7 +20,9 @@ func TestPresetOfASession(t *testing.T) {
 	h.shutdown(h.m)
 	h.projectsDep = withWork{h.projects, size, since}
 	h.agentPolicy = func(context.Context, string) (AgentPolicy, error) { return AgentPolicy{}, nil }
-	h.ownIdea = func(_ context.Context, _, idea string) (core.OwnPreset, string) { return core.OwnPreset(idea), "THE WISH\n" }
+	h.ownIdea = func(_ context.Context, _, idea string) (core.OwnPreset, string) {
+		return core.OwnPreset(idea), "THE WISH\n"
+	}
 	h.open()
 	begin := func(kind core.AgentKind, own core.OwnWork, p core.OwnPreset) (core.Session, string) {
 		t.Helper()
