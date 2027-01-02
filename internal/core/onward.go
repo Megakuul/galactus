@@ -27,7 +27,7 @@ const (
 	OwnUndo  OwnWork = "undo"  // takes one back, because the user said so
 )
 
-// OwnPreset is how Galactus goes on by itself in a project (decision D207).
+// OwnPreset is how Galactus goes on by itself in a project (decision D208).
 // internal/ownpreset has the limits and the skills of each.
 type OwnPreset string
 
