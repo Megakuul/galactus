@@ -2216,6 +2216,10 @@ Pictures by Antigravity are gone since 2026-12-31 (D198); Codex is the only make
     the page fits a phone (it was 516 px wide at 390, − cut in half; one changed line), Enter adds, refusals in words instead of
     "E2: name" with the text kept, no fixed wait of 0.35 s per tap. Each its own commit; no colour, layout or feature changed.
     On the noisy server its speed comparison said nothing at first, and it said so instead of claiming a gain.
+    A second trial went on from there: four more small ones (what another device changed shows, larger tap areas, typing
+    replaces the 1, a word when a tap was not saved), then a second round that used all of it again, named what it left
+    and why, and ended with "finished" after 50 minutes. One session had delivered without a browser and asked the
+    user to try it on a phone; the skills and the check forbid both since.
   - **Build it**, "something so my flatmates and I can split costs": the first round asked nothing and wrote a direction, 12 entries of
     what a finished version has to do (10 marked as assumed) and four ideas in a sensible order with worked sums. Stopped
     while the first was built, because it compiled on the server.
