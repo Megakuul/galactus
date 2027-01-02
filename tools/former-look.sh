@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Go back to the look and the name from before the rain frogs (D207): the painted
+# Go back to the look and the name from before the rain frogs (D209): the painted
 # backdrop, the ring as the app icon, and the name Galactus. Without them, this does
 # nothing.
 #

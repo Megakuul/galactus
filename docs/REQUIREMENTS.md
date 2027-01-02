@@ -911,20 +911,22 @@ one (D178). A Windows machine is a node of its own (R7.5).
   list.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
-### R9.11 Its own look
+### R9.11 Its own look and name
 
-- **Wants:** The serious look: calm, professional, with a hidden Galactus. On 2027-01-01
-  the console was named after Barack Obama twice (D200, D204). That was a prank and
-  unwanted, and has been taken back (D206): "Bring back the serious look of the Galactus
-  web console, as it was before the Barack Obama look".
-- **Behaves:** Navigation, tabs and titles say what they are, and the app is called
-  Galactus. The painting is the backdrop; the ring is the app icon, the tab icon, the push
-  badge and the tray icon. Real vendor marks, muted buttons, quiet sounds, soft movement;
-  text always readable. No running gag in place of names, titles or pictures.
-- **Proof:** Open every screen, the login and the installed app: each says what it is, and
-  nothing of the prank is left.
-- **Built:** yes. **Stand-ins:** with demo data. **For real:** partly: the icons were
-  confirmed by the owner before the prank.
+- **Wants:** "let's do rain frogs", "we want professional and calm", "this is not a prank. it's a rebrand to
+  make us stand out": a name that is no tongue twister beside Galaxus, photographs placed with as much care and
+  variety as in the version of 2027-01-01 that had a politician, no "silly vector images", no "generic purple ai gradient
+  style", and a landing page like "Let the Toads roam": "a simple session is a harmless rain frog, but together very
+  powerful". "don't make party of ui unusable". "keep backup of the current design, just in case we dont like it".
+- **Behaves:** The name people see is Raincall; commands, services, files, addresses and the co-author of commits stay
+  galactus. Each page opens with a photograph, neighbours never with the same one; each session has a frog
+  of its own beside the mark of its agent. Text never lies on a picture, and inside a conversation, a terminal or a
+  dialog there is none; failures and deletions stay plain. `/welcome` is the landing page, `/credits` names the
+  photographers. Profile > Photographs makes them paler or takes the large ones away. `tools/former-look.sh` brings the
+  look and the name from before back (D209 to D211).
+- **Proof:** Open every screen, the login and the installed app, in both themes, on a phone and a desktop: one brand,
+  every title readable. Run `tools/former-look.sh` in a copy: the old look is there, and newer work too.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** no; the owners have not judged the direction yet.
 
 ### R9.12 The server itself
 

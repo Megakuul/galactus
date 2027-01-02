@@ -40,10 +40,11 @@ and why something is as it is to `DECISIONS.md`.
   (`VERIFIED.md`). Not seen: two real people.
 - **Each question goes to the person it concerns** (D202): who asked for the work sees it and is notified; what waits
   for others is one folded line, and **Pass on** hands a question over with a word. Tested with stand-ins and demo data, not with two real people.
-- **The console has its serious look, and that is the wanted one** (D206, R9.11). On 2027-01-01 it was named
-  after Barack Obama twice, as a prank; nobody who decides here wanted that, and both versions are
-  taken back. The guard (D205) now holds such a request for the owner; checked with the real judge and these documents
-  (`VERIFIED.md`). An app that was installed meanwhile may keep the wrong icon until it is added again.
+- **The product is called Raincall and shows photographs of rain frogs** (D209, D210, R9.11), with a landing page at
+  `/welcome`. Commands, services and files stay `galactus`. It waits for the owners' judgement; `tools/former-look.sh` takes
+  look and name back in one commit. Seen only with demo data. Open: new colours if wanted, a trademark and domain search, a
+  domain for the landing page. An installed app may keep the old icon until it is added again. The guards against attacks
+  and pranks know the product only as Galactus; they were not measured again with the new name.
 
 - **"Go on your own"** (D197): a switch per project, off at first, lets Galactus decide what to improve or add and
   build it, after the work of the users. Works only while ideas start by themselves. Tried with a real Claude in two

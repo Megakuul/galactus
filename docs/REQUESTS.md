@@ -1098,6 +1098,24 @@ written by an administrator who does not own the project, is held with the corre
 with a few lines in `docs/IDEA.md` because the guard does not read as far as R9.11. [b] The real judge holds such requests and
 lets ordinary wishes about the look pass (`docs/VERIFIED.md`). [ ] Not seen: an installed app on a phone, the tray on a real desktop.
 
+### Rain frogs: a rebrand, 2027-01-02
+"obama looks unprofessional and not calm. we want professional and calm so let's do rain frogs instead. [...] don't make
+party of ui unusable [...] the obama thing was a joke but what was really tastefull andd carefully considered is the
+placement of the images and the variety. [...] silly vector images doesnt fit the purpose. unprofessional. also come up with
+good brand names. as galactus is kind of a tongue twister with galaxus. [...] also think of a good landding page. we need to
+sell this in the feature and first impression is the most important one. something like: Let the Toads roam. [...] a simple
+session is a harmless rain frog, but together very poerfull. [...] this is not a prank. it's a rebrand to make us stand out.
+[...] maybe well chagne the color pallette later even."
+"And keep backup of the current design, just in case we dont like it."
+Asked for the name: "Raincall".
+
+**Audit:** [b] Photographs on every screen, 37 frogs, each free for commercial use and credited at `/credits` (D209). [b] The
+name Raincall wherever people read it (D210). [b] The landing page at `/welcome` (D212). [b] The way back,
+`tools/former-look.sh`, tried in copies: at once, after newer work that uses the frogs, there and back again, with a
+conflict (D211). Looked at with demo data in both themes at 390 and 1440 pixels. [ ] Whether it is the right direction: the
+owners decide after seeing it. [ ] New colours, "later even". [ ] Trademark and domain of the name. [ ] Not seen: an
+installed app on a phone, the tray on a real desktop, the real server.
+
 ### Written down as an idea, started 2027-01-02 (presets for going on by itself)
 "One must be 'build me this infer what I wanted, ask if unclear and just build' and the other must be 'this is already very good please microoptimize or add little details that you see fit or that enhance the user experience etc'. For those please use proper harnessing / skills so that it really does this properly." "those presets must be good."
 
