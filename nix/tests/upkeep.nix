@@ -74,7 +74,7 @@ pkgs.testers.runNixOSTest {
         assert limits["The system's log"] == "after 1 month, and the oldest above 500 MB", limits
 
     with subtest("leftovers of interrupted work go with the next start"):
-        server.succeed("mkdir -p /var/lib/galactus/.sync-123 && touch /var/lib/galactus/.sync-123/p.pack /var/lib/galactus/keep")
+        server.succeed("runuser -u galactus -- sh -c 'mkdir /var/lib/galactus/.sync-123 && touch /var/lib/galactus/.sync-123/p.pack /var/lib/galactus/keep'")
         server.succeed("systemctl restart galactus")
         server.succeed("test ! -e /var/lib/galactus/.sync-123 && test -e /var/lib/galactus/keep")
 
