@@ -319,10 +319,13 @@ func (g *fakeGitHub) commit(repo, branch, path, content string) string {
 	if out, err := hostGit("", "clone", "--quiet", "--branch", branch, g.bare(repo), work); err != nil {
 		g.t.Fatalf("git clone: %v\n%s", err, out)
 	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(work, path)), 0o755); err != nil {
+		g.t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(work, path), []byte(content), 0o644); err != nil {
 		g.t.Fatal(err)
 	}
-	for _, s := range [][]string{{"add", "-A"}, {"commit", "--quiet", "-m", "someone else"}, {"push", "--quiet", "origin", branch}} {
+	for _, s := range [][]string{{"add", "-A"}, {"commit", "--quiet", "--allow-empty", "-m", "someone else"}, {"push", "--quiet", "origin", branch}} {
 		if out, err := hostGit(work, s...); err != nil {
 			g.t.Fatalf("git %v: %v\n%s", s, err, out)
 		}

@@ -3,6 +3,7 @@ package e2e
 import (
 	"cmp"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,7 +90,8 @@ func TestOnwardWithTheModel(t *testing.T) {
 // to become a product that does it, and a small finished app is to get a
 // little better and then be left alone. A question is answered with what it
 // recommends. Like TestOnwardWithTheModel otherwise; GALACTUS_ONWARD_ONLY=build or
-// =polish tries one of them, and GALACTUS_ONWARD_WISH another wish:
+// =polish tries one of them, GALACTUS_ONWARD_WISH another wish, and with one of them
+// GALACTUS_ONWARD_FROM starts with the files of a directory, to go on where a trial was cut off:
 //
 //	GALACTUS_ONWARD_CLI=claude GALACTUS_ONWARD_OUT=/tmp/out \
 //	  go test ./internal/e2e -run TestPresetsWithTheModel -v -timeout 4h
@@ -98,11 +100,16 @@ func TestPresetsWithTheModel(t *testing.T) {
 	path := func(p core.Project) string { return "/projects/" + p.ID + "/onward" }
 	only := os.Getenv("GALACTUS_ONWARD_ONLY")
 	all := map[core.OwnPreset]core.Project{}
+	from := os.Getenv("GALACTUS_ONWARD_FROM")
 	if only != "polish" {
-		all[core.OwnBuild] = c.createProject(core.CreateProject{Name: "flat", CreateRemote: true})
+		if from != "" {
+			all[core.OwnBuild] = projectFrom(s, c, "flat", from)
+		} else {
+			all[core.OwnBuild] = c.createProject(core.CreateProject{Name: "flat", CreateRemote: true})
+		}
 	}
 	if only != "build" {
-		all[core.OwnPolish] = onwardProject(s, c, "larder")
+		all[core.OwnPolish] = projectFrom(s, c, "larder", cmp.Or(from, filepath.Join("testdata", "onward", "larder")))
 	}
 	wish := cmp.Or(os.Getenv("GALACTUS_ONWARD_WISH"), "something so my flatmates and I can split costs")
 	for preset, p := range all {
@@ -196,17 +203,32 @@ func liveOnward(t *testing.T) (s *Stack, c *Client, report func(), out string) {
 // onwardProject is a project with the files of testdata/onward.
 func onwardProject(s *Stack, c *Client, name string) core.Project {
 	s.t.Helper()
+	return projectFrom(s, c, name, filepath.Join("testdata", "onward", name))
+}
+
+// projectFrom is a project with the files that lie in dir.
+func projectFrom(s *Stack, c *Client, name, dir string) core.Project {
+	s.t.Helper()
 	p := c.createProject(core.CreateProject{Name: name, CreateRemote: true})
-	files, err := filepath.Glob(filepath.Join("testdata", "onward", name, "*"))
-	if err != nil || len(files) == 0 {
-		s.t.Fatalf("no files for %s: %v", name, err)
-	}
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			s.t.Fatal(err)
+	n := 0
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
 		}
-		s.gh.commit(p.GitHubRepo, p.DefaultBranch, filepath.Base(f), string(b))
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		s.gh.commit(p.GitHubRepo, p.DefaultBranch, rel, string(b))
+		n++
+		return nil
+	})
+	if err != nil || n == 0 {
+		s.t.Fatalf("no files in %s: %v", dir, err)
 	}
 	return p
 }
