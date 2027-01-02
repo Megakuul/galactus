@@ -48,9 +48,9 @@ test('cleaning says what it freed and who kept theirs', () => {
   assert.match(cleanedText({ freed_bytes: GB, at_work: 3 }), /3 sessions are at work/);
 });
 
-test('the banner says what Galactus is doing about it, once', () => {
-  const b = { level: 'low', free_bytes: 5 * GB, total_bytes: 40 * GB, doing: 'Galactus is moving files.' };
-  assert.match(diskBanner(b).text, /left\. Galactus is moving files\.$/);
+test('the banner says what Raincall is doing about it, once', () => {
+  const b = { level: 'low', free_bytes: 5 * GB, total_bytes: 40 * GB, doing: 'Raincall is moving files.' };
+  assert.match(diskBanner(b).text, /left\. Raincall is moving files\.$/);
   assert.equal(diskBanner({ ...b, further: [{ ...b, name: 'sdb' }] }).text.split('is moving files').length, 2);
 });
 

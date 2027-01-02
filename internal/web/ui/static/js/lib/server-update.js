@@ -21,8 +21,8 @@ export function updateState(st) {
   if (!u) return { text: 'Not automatic', tone: 'muted', line: 'This server does not update itself.' };
   const target = shortRev((u.target || {}).commit) || 'a new version';
   // Looking takes seconds and happens all the time: not worth a state.
-  if (u.phase === 'building') return { text: 'Building', tone: 'live', line: `Building ${target}. Galactus keeps running meanwhile.` };
-  if (u.phase === 'switching') return { text: 'Installing', tone: 'live', line: `Installing ${target}. Galactus restarts and has to answer again.` };
+  if (u.phase === 'building') return { text: 'Building', tone: 'live', line: `Building ${target}. Raincall keeps running meanwhile.` };
+  if (u.phase === 'switching') return { text: 'Installing', tone: 'live', line: `Installing ${target}. Raincall restarts and has to answer again.` };
   if (u.phase === 'reverting') return { text: 'Going back', tone: 'warning', line: `${target} does not work here. Going back to the version before.` };
   const f = u.failed;
   if (f && f.stuck) return { text: 'Needs attention', tone: 'danger', line: `${shortRev(f.commit)} did not work, and the version before did not come up again either.` };
@@ -35,4 +35,4 @@ export function updateState(st) {
 }
 
 /** What runs, for the server's card. */
-export const runningText = (st) => `Galactus ${shortRev(versionRev(st.version)) || st.version || ''}`.trim();
+export const runningText = (st) => `Raincall ${shortRev(versionRev(st.version)) || st.version || ''}`.trim();

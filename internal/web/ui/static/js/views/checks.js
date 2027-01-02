@@ -18,7 +18,7 @@ export function checks(s) {
   const sec = section('Checks before delivery', { id: 'checks' });
   const body = h('div', { class: 'vstack gap-3' });
   sec.append(
-    h('p', { class: 'st-lead' }, 'Commands that have to pass on one of your machines before a session delivers its work or deploys it, in every project they fit. They never run on the Galactus server. When one fails, nothing is delivered and the agent sees why; while no machine is on, the delivery waits.'),
+    h('p', { class: 'st-lead' }, 'Commands that have to pass on one of your machines before a session delivers its work or deploys it, in every project they fit. They never run on the Raincall server. When one fails, nothing is delivered and the agent sees why; while no machine is on, the delivery waits.'),
     body);
 
   const paint = (v) => {

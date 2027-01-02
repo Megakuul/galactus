@@ -143,7 +143,7 @@ func (m *Manager) mayContinue(ctx context.Context, s core.Session) error {
 // parent is told and starts it again.
 func (m *Manager) dropDelegate(ctx context.Context, s core.Session, parentID string) error {
 	m.orphans[parentID] = append(m.orphans[parentID], s)
-	return m.close(ctx, s.ID, "closed: Galactus was restarted before it was done, and the session it worked for starts it again", false)
+	return m.close(ctx, s.ID, "closed: Raincall was restarted before it was done, and the session it worked for starts it again", false)
 }
 
 // lostDelegates tells the agent which of its delegates a restart ended.

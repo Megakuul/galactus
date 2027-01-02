@@ -279,7 +279,7 @@ func (s *Service) startLoop(ctx context.Context, j *job) error {
 		// clean.
 		if err := ctx.Err(); err != nil {
 			if errors.Is(context.Cause(ctx), core.ErrRestarting) {
-				s.endWait(j, core.JobFailed, failedExit(reasonShutdown, "Galactus was restarted before the job began"))
+				s.endWait(j, core.JobFailed, failedExit(reasonShutdown, "Raincall was restarted before the job began"))
 				return err
 			}
 			s.endWait(j, core.JobCanceled, failedExit(reasonCancelled, "canceled while waiting for a node: "+err.Error()))

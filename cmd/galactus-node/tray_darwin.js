@@ -34,7 +34,7 @@ function run(argv) {
     };
     view.lines.forEach((line) => add(line, null));
     menu.addItem($.NSMenuItem.separatorItem);
-    if (url) add('Open Galactus', 'open:');
+    if (url) add('Open Raincall', 'open:');
     add(argv[2], 'quit:');
     item.setMenu(menu);
   };

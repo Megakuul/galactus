@@ -165,7 +165,7 @@ export function openInstall(m) {
       if (notInstalled(now)) fill(state, errorBox(new Error(sentence(now.error)), null, now.state === 'interrupted' ? `The installation of ${now.name} was interrupted` : `${now.name} was not installed`));
       else if (now.state === 'installed') fill(state, note(now.role === 'cluster' ? `${now.name} is installed and in the cluster ${data.clusterName(now.cluster_id)}.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
       else if (now.state === 'queued') fill(state, wait(`${now.name} waits until this server has memory for one more installation, then it starts by itself. You can close this dialog and add the next one.`));
-      else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one. A restart of Galactus does not stop it.`));
+      else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one. A restart of Raincall does not stop it.`));
       fill(foot, notInstalled(now) ? next('Try again', 'refresh', now) : null,
         node ? h('a', { class: 'btn', href: `/nodes/${encodeURIComponent(node.id)}`, onclick: () => close() }, 'Open ', node.name) : null,
         next(now.role === 'cluster' ? 'Install another server' : 'Install another machine', 'plus'));

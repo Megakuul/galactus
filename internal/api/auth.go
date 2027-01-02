@@ -149,7 +149,7 @@ func (u *waUser) WebAuthnCredentials() []webauthn.Credential { return u.creds }
 func newAuth(s *Server) (*auth, error) {
 	wa, err := webauthn.New(&webauthn.Config{
 		RPID:                  s.originURL.Hostname(),
-		RPDisplayName:         "Galactus",
+		RPDisplayName:         "Raincall",
 		RPOrigins:             []string{s.origin},
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{

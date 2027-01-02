@@ -62,7 +62,7 @@ test('a lost connection goes on where it stopped', async () => {
   assert.equal(g.got, 2 * PIECE);
 });
 
-test('an upload Galactus no longer has begins anew, once', async () => {
+test('an upload Raincall no longer has begins anew, once', async () => {
   const g = galactus({ cut: (n) => (n === 0 ? 5 : -1) });
   g.forget = true;
   await upload(file(100), 'a', {}).run();

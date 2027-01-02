@@ -113,7 +113,7 @@ func (s *server) onwardRoutes(api func(string, func(*http.Request) (any, error))
 				delete(s.ideas, i.ID)
 				return nil
 			}
-			x, err := s.startSession(s.userL(r), core.StartSession{ProjectID: r.PathValue("id"), Title: "Undo: " + i.Title, Prompt: "The user wants one change of Galactus's own undone.\n\n" + i.Text})
+			x, err := s.startSession(s.userL(r), core.StartSession{ProjectID: r.PathValue("id"), Title: "Undo: " + i.Title, Prompt: "The user wants one change of Raincall's own undone.\n\n" + i.Text})
 			if err != nil {
 				return err
 			}

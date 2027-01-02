@@ -5,8 +5,8 @@ import { fmtBytes, fmtRelative, fmtTime, isZeroTime, plural, sentence } from './
 
 export const KINDS = {
   state: {
-    title: 'Galactus itself', icon: 'production',
-    text: 'The database, repositories, sessions and all secrets of this server. With it you can set Galactus up again after the server is lost.',
+    title: 'Raincall itself', icon: 'production',
+    text: 'The database, repositories, sessions and all secrets of this server. With it you can set Raincall up again after the server is lost.',
   },
   projects: {
     title: 'Data of projects', icon: 'layers',
@@ -58,7 +58,7 @@ export function backupState(b) {
 export function trialView(b, now = Date.now()) {
   if (b.kind !== 'state' || b.source === 'none') return null;
   const t = b.trial;
-  if (!t) return { state: 'never', title: 'Never tested', text: 'That a backup was saved does not say that Galactus can be set up from it. The test reads all of it, as a restore would, and opens the database. The running Galactus is not touched.' };
+  if (!t) return { state: 'never', title: 'Never tested', text: 'That a backup was saved does not say that Raincall can be set up from it. The test reads all of it, as a restore would, and opens the database. The running Raincall is not touched.' };
   const which = isZeroTime(t.backup) ? '' : fmtTime(t.backup);
   if (isZeroTime(t.ended_at)) {
     return { state: 'running', title: t.step === 'read' ? `Reading the backup from ${which}` : 'Looking for the newest backup',
@@ -78,7 +78,7 @@ const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 export function recoveryGuide(b, host) {
   const configured = b.source === 'config';
   const copy = configured ? '/var/backup/galactus-state/galactus.db' : '/var/lib/galactus/backup/dump/galactus.db';
-  return `If the server of Galactus (${host}) is lost
+  return `If the server of Raincall (${host}) is lost
 =======================================
 
 You need:
@@ -86,10 +86,10 @@ You need:
 - ${b.keys?.length ? `the access keys of the storage (${b.keys.join(', ')})` : schemeOf(b.repository) === 'sftp' ? 'an SSH key of the new server\'s root user that the storage accepts' : 'the access keys of the storage, if it has any'}
 - this address of the storage: ${b.repository}
 
-1. Install Galactus on a new server, for the same address: ${host}.
+1. Install Raincall on a new server, for the same address: ${host}.
    With another one, your passkeys do not work.
    https://github.com/megakuul/galactus/blob/main/docs/deploy.md
-   Do not set up its backup yet: the newest one would then be of an empty Galactus.
+   Do not set up its backup yet: the newest one would then be of an empty Raincall.
 
 2. Point the DNS records of ${host} to the new server.
 
@@ -108,7 +108,7 @@ systemctl start galactus
 4. Open https://${host} and log in with your passkey. Projects, sessions,
    machines and clusters are as they were when the backup was made.
 ${configured ? '' : `
-5. Settings > Backups > Galactus itself: set it up again with the same address
+5. Settings > Backups > Raincall itself: set it up again with the same address
    and password. These settings are not in the backup.
 `}`;
 }
@@ -130,12 +130,12 @@ export function backupTag(meta) {
   if (all.some((b) => b.attention)) return { text: 'Backups need a look', tone: 'warning' };
   if (on === all.length) return { text: 'Backups on', tone: 'ok' };
   if (!on) return { text: 'Backups not set up', tone: undefined };
-  return meta.backups.state?.on ? { text: 'Backups on for Galactus only', tone: 'warning' } : { text: 'Backups on for projects only', tone: 'warning' };
+  return meta.backups.state?.on ? { text: 'Backups on for Raincall only', tone: 'warning' } : { text: 'Backups on for projects only', tone: 'warning' };
 }
 
 /** What a page that is not about backups says to administrators; '' if nothing. */
 export function backupBanner(meta) {
   const m = (meta && meta.backups) || {};
-  const bad = ['state', 'projects'].filter((k) => m[k]?.attention).map((k) => (k === 'state' ? 'Galactus itself' : 'project data'));
+  const bad = ['state', 'projects'].filter((k) => m[k]?.attention).map((k) => (k === 'state' ? 'Raincall itself' : 'project data'));
   return bad.length ? `The ${plural(bad.length, 'backup').replace(/^\d+ /, '')} of ${bad.join(' and ')} ${bad.length > 1 ? 'need' : 'needs'} a look.` : '';
 }

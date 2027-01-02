@@ -1,6 +1,6 @@
-# Galactus
+# Raincall
 
-Galactus is a self-hosted control plane for coding agents. It runs Claude
+Raincall is a self-hosted control plane for coding agents. It runs Claude
 Code, Codex and Antigravity CLI unmodified and in the background on one small
 server, keeps each project's memory in its repository, and lets the agents
 borrow compute from your own machines (Linux, macOS, Windows) that join as
@@ -8,6 +8,9 @@ nodes. You steer it from a web app on any device or from Discord: write
 ideas, answer the agents' queued questions, try the deployed applications, merge pull
 requests, and let agents deploy to NixOS servers with automatic revert and
 backups.
+
+Raincall is the name people see. The commands, services, files and this
+repository are called `galactus`.
 
 ```
    you: browser / phone (PWA) / Discord
@@ -30,7 +33,7 @@ backups.
 
 ## What works today, and what does not yet
 
-Galactus runs on a real server and builds itself there every day.
+Raincall runs on a real server and builds itself there every day.
 `docs/STATUS.md` says where it stands and what is missing;
 `docs/REQUIREMENTS.md` says for every requirement what is built, tested with
 stand-ins and seen for real; `docs/VERIFIED.md` says how it was tried.
@@ -137,7 +140,7 @@ OS, clusters and backups: [docs/deploy.md](docs/deploy.md).
 
 | Document | What it is |
 |---|---|
-| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | how to use Galactus, task by task |
+| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | how to use Raincall, task by task |
 | [docs/deploy.md](docs/deploy.md) | installing and operating the server and nodes |
 | [docs/cluster.md](docs/cluster.md) | clusters: servers that share the services of all projects; `galactus.json`, deploying, backups |
 | [docs/discord-setup.md](docs/discord-setup.md) | the Discord bot |

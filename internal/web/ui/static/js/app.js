@@ -109,7 +109,7 @@ function buildChrome() {
   // The project chat floats over the screen, in the corner its window opens in.
   const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, face('sand'), icon('message'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
-    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: new URL('../icons/icon-192.png', import.meta.url).href, alt: '', width: 38, height: 38 })),
+    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Raincall home' } }, h('img', { src: new URL('../icons/icon-192.png', import.meta.url).href, alt: '', width: 38, height: 38 })),
     nav().filter((n) => !n.foot).map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
@@ -180,7 +180,7 @@ function buildChrome() {
     if (st === 'live') { offline.hidden = true; return; }
     offlineTimer = setTimeout(() => {
       offline.hidden = false;
-      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : 'Reconnecting to Galactus…';
+      offline.querySelector('span').textContent = navigator.onLine === false ? 'You are offline. Showing what was loaded.' : 'Reconnecting to Raincall…';
     }, 4000);
   }, { immediate: true });
 
@@ -236,7 +236,7 @@ function match(path) {
 
 const ctx = {
   navigate: (to, opts) => navigate(to, opts),
-  setTitle(t) { document.title = t ? `${t} · Galactus` : 'Galactus'; },
+  setTitle(t) { document.title = t ? `${t} · Raincall` : 'Raincall'; },
   newSession: (opts) => newSession(opts),
 };
 
@@ -400,7 +400,7 @@ bindShortcuts({
 
 function promptUpdate(reg) {
   if (document.querySelector('.update-bar')) return;
-  const bar = h('div', { class: 'update-bar', role: 'status' }, 'A new version of Galactus is ready.',
+  const bar = h('div', { class: 'update-bar', role: 'status' }, 'A new version of Raincall is ready.',
     h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => {
       // The waiting worker takes over, then every tab reloads once.
       reg.waiting?.postMessage({ type: 'skip-waiting' });
@@ -458,7 +458,7 @@ async function boot() {
       break;
     } catch (err) {
       mount(viewEl, h('div', { class: 'page' }, h('div', { class: 'page-inner narrow' }, h('div', { class: 'page-head' }),
-        errorBox(err, () => location.reload(), 'Galactus is not reachable'))));
+        errorBox(err, () => location.reload(), 'Raincall is not reachable'))));
       await api.pause(5000); // and asks on, so that nobody has to press anything
     }
   }

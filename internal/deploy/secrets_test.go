@@ -215,7 +215,7 @@ func TestSecretsRefused(t *testing.T) {
 	}
 	for decl, want := range map[string]string{
 		`{"web":{"secrets":["A B"]}}`:                  "names of environment variables",
-		`{"web":{"secrets":["PORT"]}}`:                 "set by Galactus",
+		`{"web":{"secrets":["PORT"]}}`:                 "set by Raincall",
 		`{"web":{"secrets":["A"],"env":{"A":"x"}}}`:    "leave it out there",
 		`{"web":{"secrets":{"A":"sk_live_leaked"}}}`:   "must be a list",
 		`{"web":{"secrets":["sk-live-leaked value"]}}`: "never values",

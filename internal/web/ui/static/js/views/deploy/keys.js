@@ -124,7 +124,7 @@ async function removeKey(key) {
   const ok = await confirm({
     title: `Delete the key “${key.name}”?`,
     message: 'The private key is erased from the control plane. This cannot be undone.',
-    detail: h('div', { class: 'dp-form' }, h('p', { class: 'muted small' }, 'A server that only trusts this key can then no longer be reached by Galactus until you authorise another one there.'), passkeyHint()),
+    detail: h('div', { class: 'dp-form' }, h('p', { class: 'muted small' }, 'A server that only trusts this key can then no longer be reached by Raincall until you authorise another one there.'), passkeyHint()),
     confirmLabel: 'Delete key',
     danger: true,
   });
@@ -141,7 +141,7 @@ async function removeKey(key) {
     sheet({ title: 'This key is still in use' }, (close) => ({
       body: h('div', { class: 'dp-form' },
         h('p', null, users.length
-          ? `“${key.name}” cannot be deleted while Galactus logs in to ${users.length === 1 ? 'this server' : 'these servers'} with it. Remove ${users.length === 1 ? 'it' : 'them'} from the cluster first, or keep the key.`
+          ? `“${key.name}” cannot be deleted while Raincall logs in to ${users.length === 1 ? 'this server' : 'these servers'} with it. Remove ${users.length === 1 ? 'it' : 'them'} from the cluster first, or keep the key.`
           : `The server refused to delete “${key.name}”: ${err.message}`),
         users.length ? h('div', { class: 'list boxed' }, users.map(({ m, c }) => h('a', { class: 'row', href: clusterPath(c.id) }, h('span', { class: 'row-body' }, h('span', { class: 'row-title mono' }, m.name), h('span', { class: 'row-sub' }, c.name)), icon('chevron-right', { cls: 'chev' })))) : null),
       foot: [h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Close')],
@@ -183,7 +183,7 @@ export function keysTab(panel, s) {
         h('div', { class: 'hstack' }, button('Import', { icon: 'upload', onclick: () => openImportKey() }), button('Generate key', { icon: 'plus', onclick: generate })));
       const grid = h('div', { class: 'grid wide-cards' });
       const none = empty('key', 'No SSH keys yet',
-        'Galactus logs in to your servers with a key pair it keeps on the control plane. Generate one here and put its public half on the server, or import a key you already use.',
+        'Raincall logs in to your servers with a key pair it keeps on the control plane. Generate one here and put its public half on the server, or import a key you already use.',
         h('div', { class: 'hstack wrap dp-center' }, button('Generate key', { icon: 'plus', kind: 'primary', onclick: generate }), button('Import', { icon: 'upload', onclick: () => openImportKey() })));
       el.append(bar, grid, none);
       s.watch([data.keys, data.clusters, data.stateOf('clusters')], (keys) => {

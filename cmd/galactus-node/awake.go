@@ -37,7 +37,7 @@ type awakeRequest struct {
 	argv     []string
 }
 
-const awakeWhy = "This machine lends its compute to Galactus"
+const awakeWhy = "This machine lends its compute to Raincall"
 
 // awakeGrace has to cover RestartSec of the service and the start of the
 // helper, also when an update did not start and the old version takes over.

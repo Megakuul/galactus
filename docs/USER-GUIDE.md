@@ -1,8 +1,11 @@
-# Galactus user guide
+# Raincall user guide
 
-How to use Galactus day to day, in the order you meet things. Installing the
+How to use Raincall day to day, in the order you meet things. Installing the
 server is in [deploy.md](deploy.md); this guide assumes galactusd runs at
 `https://galactus.example.org`.
+
+Raincall is the name on the screen. The commands, services and files are called
+`galactus`, and so is the co-author of commits.
 
 Paths like **Fleet > Add a node** name places in the web UI. On a phone the
 bottom bar has Home, Agents, Projects, Fleet and More (Deploy, Accounts,
@@ -72,7 +75,7 @@ journalctl -u galactus | grep -i 'setup token' | tail -1
 
 ## 2. Model accounts and the pool
 
-Galactus uses your subscriptions, not API keys. Each subscription login is
+Raincall uses your subscriptions, not API keys. Each subscription login is
 an **account**. Several accounts of one provider form a pool.
 
 **Add an account:** **Accounts > Add account**, choose the provider
@@ -85,12 +88,12 @@ you do not finish changes nothing. A new one replaces the old, which is kept
 beside it (`.previous`) and used again if the file turns out to be broken or
 the new login is refused.
 
-Galactus renews the login itself before it runs out; sessions cannot. A
+Raincall renews the login itself before it runs out; sessions cannot. A
 `/login` typed into the terminal of a session therefore holds for no longer
 than its next turn: log in under **Accounts**.
 
 **What Galactus learns from the login.** As soon as the login terminal
-closes, Galactus asks the account's own CLI, without spending a model turn,
+closes, Raincall asks the account's own CLI, without spending a model turn,
 for the plan, the CLI version, the models this subscription can use (exact
 IDs, display names, the efforts each one takes, which one is the CLI's
 default) and the current usage. The account card shows all of it; **Check
@@ -109,7 +112,7 @@ API or Workspace tier, add `gemini = pkgs.gemini-cli;` to
 `services.galactus.agents`.
 
 **Training and other data.** Whether a vendor may train on what an account
-sends is a setting of that account, and no CLI has an option for it: Galactus
+sends is a setting of that account, and no CLI has an option for it: Raincall
 can neither change nor see it. Turn it off once per account; the link is on
 the account's card under **Training on your data**: Claude's privacy settings,
 ChatGPT's Data controls, Antigravity's "Enable Telemetry" (in `/config`). What
@@ -127,7 +130,7 @@ the move to another account after a lost login.
 
 - **Plan size** is on the account's card, in multiples of the provider's
   smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. Claude Code calls
-  Ultra "Claude Max" too; Galactus tells it by the missing 5-hour limit, so set
+  Ultra "Claude Max" too; Raincall tells it by the missing 5-hour limit, so set
   10 yourself for an Ultra that Anthropic has not verified yet. Google publishes
   only the order for Antigravity: Pro is 1, Ultra counts as 5 (the least Google
   states for the Gemini app), and an account without a paid plan counts as a
@@ -154,7 +157,7 @@ CLI reports nothing stays "unknown" until it hits a limit.
 
 - the session goes to **limited** and shows when the limit lifts. If the CLI
   does not say, the time comes from the account's usage; if that does not
-  explain the limit either, Galactus tries again after 5, 15, 30, 60 and
+  explain the limit either, Raincall tries again after 5, 15, 30, 60 and
   then every 120 minutes;
 - the account counts as limited for new sessions until then;
 - the agent process stops; queued messages are kept;
@@ -201,7 +204,7 @@ for these limits too.
 
 **Keeping some of an account for yourself.** **Keep free for me** on an
 account's card leaves that much of every limit of the account to you, up to
-90 %. At 20 % Galactus takes a limit as used up at 80 %, the 5-hour window and
+90 %. At 20 % Raincall takes a limit as used up at 80 %, the 5-hour window and
 the week alike, and does what it does at a limit: no new session, idea or
 project chat gets the account; a running turn is stopped, and it and the queued
 messages continue by themselves after the reset. Unlike **Keep free for you**
@@ -211,7 +214,7 @@ reset.
 - **Try now** or **Send now** lets one session go on into what is kept free,
   until the limit in the way resets.
 - Keeping less frees waiting sessions within half a minute.
-- It is as exact as the usage numbers. While sessions work, Galactus reads
+- It is as exact as the usage numbers. While sessions work, Raincall reads
   them every five minutes, close to the mark every two, so a busy account may
   go past it by a little. Antigravity's are only read after a turn, so a long
   turn is not stopped. Where a CLI tells no usage or no reset time, nothing can
@@ -234,13 +237,13 @@ again there, which clears the mark.
 Sessions on it go on by themselves: the turn runs again on another account of
 the same agent that the session's user may use, and the session says so. It
 keeps its conversation if the agent can open it there; otherwise, and always
-with Antigravity, it starts a new one with Galactus's record of the old. Only
+with Antigravity, it starts a new one with Raincall's record of the old. Only
 when no other account can take over does the session stop. It then names the
 account to log in to and continues by itself once you have.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
-whole wait ahead when a long job uses it up. Galactus therefore starts the next
+whole wait ahead when a long job uses it up. Raincall therefore starts the next
 window of your Claude and Codex accounts when the last one ends. By the time you
 need the account its window is well under way and resets sooner. You need not do
 anything; **Keep the 5-hour window running** on the account's card turns it off.
@@ -253,7 +256,7 @@ anything; **Keep the 5-hour window running** on the account's card turns it off.
   would is held back, with two accounts until their resets are about two and a
   half hours apart. The card says until when. If you need the account
   earlier, your work starts its window.
-- **Whether it works** is on the card: when Galactus started the current window,
+- **Whether it works** is on the card: when Raincall started the current window,
   once the provider's own numbers show it, or what went wrong.
 - **Nothing is sent** while a window or a turn is running, while the week is used
   up, or for a plan without a 5-hour limit (Claude Ultra, ChatGPT Pro).
@@ -284,7 +287,7 @@ Discord with an account, a model or both. What happens and what it costs:
    asked, what is done, where it was interrupted, the next step), brings the
    memory files up to date and commits: one more turn on the old account, at
    most 15 minutes. This is skipped when the old account is limited.
-3. Galactus adds its own record to the handover: your messages, the agent's
+3. Raincall adds its own record to the handover: your messages, the agent's
    last replies, unanswered questions. So there is one even when the old
    agent could not write anything.
 4. A new session starts in the **same working tree and branch** and takes
@@ -320,7 +323,7 @@ terminal attached cannot be handed off; close the terminal first.
 `docs/STATUS.md` and `docs/DECISIONS.md` in the project's repository. They
 hold the project's current state, not a transcript, so that any later
 session, on any model, can pick the work up (this is what a handoff relies
-on). At the end of every turn Galactus checks whether files changed while
+on). At the end of every turn Raincall checks whether files changed while
 none of the four did; if so the agent is asked once to update them before it
 stops. The check is the same script for every CLI; it was seen working with
 Claude Code against a mock only.
@@ -331,11 +334,11 @@ your passkey. What happens depends on what the new repository holds:
 
 - The project's own history (you renamed, moved or forked it): only the link
   changes. Open sessions go on and push to the new repository.
-  If GitHub lacks commits that Galactus has, they are pushed; if both have new
-  ones, Galactus names them and changes nothing.
+  If GitHub lacks commits that Raincall has, they are pushed; if both have new
+  ones, Raincall names them and changes nothing.
 - Nothing: the default branch is pushed to it first, then as above.
 - Another history: for a project that had a repository it replaces the project's
-  code in Galactus. Close all sessions of the project first. The old copy stays on
+  code in Raincall. Close all sessions of the project first. The old copy stays on
   the server as `repo.git.before-<time>` in the project's directory. A project
   that was never on GitHub refuses it, so that its code is not replaced by a
   README.
@@ -350,7 +353,7 @@ as they are.
 **The order of the projects.** The one you had to do with last is first: you
 opened it or one of its sessions, or did something in it from any screen: wrote,
 asked, answered, noted or sorted an idea, deployed. The card says when ("used 2 h
-ago"). What agents and Galactus do by themselves moves nothing, so cards stay where
+ago"). What agents and Raincall do by themselves moves nothing, so cards stay where
 they are while you look, and neither does a screen that was left open on a project, or
 that you come back to or reload. A
 project you never used counts from when it was created. The order is yours alone and the same
@@ -382,7 +385,7 @@ accounts have to be closed or moved before you switch it on.
 
 **Deleting a project.** **Settings > Delete project** asks for the project's
 short name and your passkey, ends its sessions and deletes for good what
-Galactus has about it: working copies, sessions with their conversations and
+Raincall has about it: working copies, sessions with their conversations and
 files, chats, ideas, questions, jobs and their output, artifacts, previews,
 records of deployments, its Discord channel, and the copies on your machines.
 A machine that is not connected deletes its copy when it connects again. The
@@ -391,7 +394,7 @@ the project's deployments from their clusters first. **Archive project** only
 hides a project; the archived ones are at the end of the list of projects and
 can be deleted from there.
 
-Galactus cannot delete:
+Raincall cannot delete:
 
 - what the AI providers keep of past requests under their own terms (for how
   long is a setting of the account with the provider, or its contract);
@@ -460,7 +463,7 @@ agent-defaults/
 ```
 
 - Each included file is cut at 64 KiB.
-- The included text reaches the agent as "User defaults", after Galactus'
+- The included text reaches the agent as "User defaults", after Raincall's
   own rules and before the project's instructions, which are declared to
   take precedence. For Claude Code and Codex it is passed outside the
   working tree; for Gemini CLI and Antigravity it is a generated block at the
@@ -492,7 +495,7 @@ message box.
 ### What the agent can do
 
 Inside its sandbox the agent has its CLI's full toolset on its own working
-tree, the public internet (no private networks, not Galactus' own address, and no mail
+tree, the public internet (no private networks, not Raincall's own address, and no mail
 servers on port 25: send mail through a provider), the tools on the server's PATH, Nix with the host's store, and the
 `galactus` command. It does not see other projects, other accounts, the
 GitHub token, deploy keys or the rest of the server. `galactus --help`
@@ -625,7 +628,7 @@ then develops the project further without you writing requirements, in rounds:
 "This is finished" is a possible result, with the reason. It then rests until you
 press **Look again**, correct its text, or something changed in the project.
 
-Its ideas and sessions are marked **Galactus's own** in the lists. On the tab,
+Its ideas and sessions are marked **Raincall's own** in the lists. On the tab,
 **Not wanted** drops a plan, and **Undo** starts a session that takes back just that
 change; the tab says "Undone" once that is delivered, and offers another try when it came to
 nothing. Either is remembered and not proposed again, unless you press **Allow
@@ -649,7 +652,7 @@ conversation is already cached.
 
 Paste, drop or pick pictures and files, as in the other chats; closing the
 window deletes them. With **Antigravity**, whose CLI cannot copy a
-conversation, a new one answers after reading Galactus's record of the
+conversation, a new one answers after reading Raincall's record of the
 session: everything said and done, but not what the agent only thought. That
 costs a little more.
 
@@ -679,12 +682,12 @@ jobs, previews, artifacts and open questions.
   writes down where it and each of its sub-agents are (its last message
   before the pause; it has five minutes for it), then every process of the
   session ends. A paused session uses no subscription, survives a restart of
-  Galactus and does nothing by itself: messages you send are kept. **Resume**
-  gives the agent its own note and what Galactus saw of the sub-agents, so it
+  Raincall and does nothing by itself: messages you send are kept. **Resume**
+  gives the agent its own note and what Raincall saw of the sub-agents, so it
   starts them again with what was left, and then delivers the queue. Jobs
   that were not started in the background are stopped by a pause; detached
   ones keep running on their machine. At a usage limit the agent cannot write
-  a note; then what Galactus recorded has to do.
+  a note; then what Raincall recorded has to do.
 - **Attach files** (paste, drop or the paper clip; up to 256 MB each, see section 7): they are stored next to the session, read-only for the
   agent, and the message refers to their path.
 - **Open terminal** (session menu, administrators only, in their own projects) attaches the CLI's own interactive UI to
@@ -713,7 +716,7 @@ as stalled. An idle agent process is stopped after 10 minutes and resumed
 with your next message; the conversation is kept, shells it left running in
 the background are not.
 
-You should not notice a restart of Galactus: an open page waits and goes on, and
+You should not notice a restart of Raincall: an open page waits and goes on, and
 whatever was under way continues or is done again, once. Only a passkey that
 you confirm in that very moment has to be confirmed again. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
@@ -757,7 +760,7 @@ words and misses the purpose. What it finds goes back to the session.
 
 ### Sessions that stop too early
 
-Galactus looks after sessions that came to rest, so that nothing you asked for
+Raincall looks after sessions that came to rest, so that nothing you asked for
 gets stuck unnoticed:
 
 - Your answer to a question is sent to the session if its agent has stopped
@@ -765,7 +768,7 @@ gets stuck unnoticed:
 - After 10 minutes without anything happening, a session is told to compare
   what you asked for with what is there, to do what is missing, and to file
   questions it only wrote in a message. It is asked once, and once more if it
-  says "done" while Galactus sees work that is not delivered. Your next message
+  says "done" while Raincall sees work that is not delivered. Your next message
   starts this again.
 - A session that only waits for something it left running, such as a dev
   server, is checked after half an hour of silence.
@@ -778,10 +781,10 @@ gets stuck unnoticed:
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. The checks use allowance of the session's account.
 
-A question an agent only wrote in a message is filed by Galactus itself when no
+A question an agent only wrote in a message is filed by Raincall itself when no
 check comes soon (the account is at its limit) or when the agent calls itself done
 all the same. Where it is not clear whether something is a question, the agent is
-asked before the session counts as done, up to three times. Galactus goes by the wording
+asked before the session counts as done, up to three times. Raincall goes by the wording
 there, in English and German, and can miss an unusual one; every check tells the agent
 to file what you have to decide. Where nobody can ask it (the checks or the
 account are switched off), you get every question its last message contains; one
@@ -850,16 +853,16 @@ itself. Change the time under **Settings > Cleanup > Files of closed sessions**;
 "At once" frees the most space. The Nix store and the Go caches that the sessions of a project
 share go when none of them was open for that long. A closed session goes on when you
 write to it. After that week its agent no longer has the conversation itself and
-starts from Galactus's record of it: what you asked for, its last replies and your
+starts from Raincall's record of it: what you asked for, its last replies and your
 answers. A session that was handed over goes on in the one that took it over. The
 conversation as you see it, the branch and the artifacts stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.
 
 ### When the server is busy
 
-Galactus measures how much memory a session needs while it works, and starts only as
+Raincall measures how much memory a session needs while it works, and starts only as
 many at once as the server has room for. A session that has to wait says "Waits for
-room" and starts by itself, yours before ideas that Galactus starts. You
+room" and starts by itself, yours before ideas that Raincall starts. You
 wait five minutes at most, unless the server has no memory left. **Send now** does not
 wait, **Stop** takes the session out of the line. There is no number to set.
 
@@ -881,13 +884,13 @@ minutes at the speed it fills, those that write to it, and below 3 GB all with
 files on it. The agent stops between two commands, the session says **Waits for
 disk space** and why, messages stay in its queue, and it continues by itself when
 there is room. Below 1 GB on the main disk every session is held, because the
-database is there. Another 1 GB of it is kept back for Galactus's own cleanup and its
+database is there. Another 1 GB of it is kept back for Raincall's own cleanup and its
 database, as soon as 5 GB are free; **Settings > Cleanup** says when it is missing.
 
 An administrator changes both levels under **Settings > Cleanup**.
 
 You rarely see that bar if the server has a second disk: with less than 9 GB free
-Galactus begins to move files to the disk with the most room, until 12 GB are free
+Raincall begins to move files to the disk with the most room, until 12 GB are free
 (one and a half times and twice the first level). It works while your sessions do. A
 session at work is copied first and changes over between two of its turns, which
 takes a moment; you can go on writing to it. Nothing is lost if the server restarts
@@ -895,7 +898,7 @@ in between. Below the first level caches nobody uses are deleted as well, and th
 a project at work are replaced when no other room is left.
 
 **Make room** in the bar leads to **Fleet > This server > Disks** (administrators and maintainers; the same is
-in **Settings > About**). It says what Galactus is doing about it, and lists for each disk the
+in **Settings > About**). It says what Raincall is doing about it, and lists for each disk the
 projects on it and, when you open one, its sessions, the largest first. You can:
 
 - **move** a session (**...**) or all of a project to another disk. Nothing is lost.
@@ -911,7 +914,7 @@ projects on it and, when you open one, its sessions, the largest first. You can:
   session always counts as such: its archive goes with it.
 
 Each says before how much it frees, and shows its progress and result above the disks.
-If you enlarge a disk at the provider, the one with the system as well, Galactus uses the new space within
+If you enlarge a disk at the provider, the one with the system as well, Raincall uses the new space within
 five minutes. **Clean caches now**, under the disks, deletes unused caches on all of them.
 
 ### What the server cleans by itself
@@ -956,7 +959,7 @@ in the UI or on Discord unblocks it.
 
 **Home > Needs you** holds only what nobody else can settle, each with what you
 have to do: open questions, lost logins, a lost server whose services wait, and
-failures Galactus cannot get over by itself (a session with work left
+failures Raincall cannot get over by itself (a session with work left
 whose account was switched off, a failed deployment no agent is working on). Finished turns,
 sessions that are tried again and usage limits that lift are not there. The
 number on the Home tab, **Agents > Needs you**, notifications and mentions on
@@ -1050,7 +1053,7 @@ files, and all files of an idea, a session or a chat 1 GB together. A file that 
 large is refused at once, with its size and the limit.
 
 Beside a file on its way you see how much has arrived; the cross cancels it. When
-the connection breaks or Galactus restarts, the upload goes on by itself where it
+the connection breaks or Raincall restarts, the upload goes on by itself where it
 stopped, for up to ten minutes without progress; after that a button beside the
 file takes it up again. Keep the tab open until it is done. Files sent on Discord can
 have 25 MB.
@@ -1066,7 +1069,7 @@ pictures, and tells you size and triangles before and after.
 
 The light model is in the project under your name for it, and `docs/MODELS.md`
 lists it. Weeks later "make the Iron Golem bigger" is enough. The original never
-goes into Git, because GitHub refuses files over 100 MB, and `galactus ship` refuses them before that; Galactus deletes it a week
+goes into Git, because GitHub refuses files over 100 MB, and `galactus ship` refuses them before that; Raincall deletes it a week
 after the session was closed. Keep your own copy.
 
 Until an agent has started on an idea you can change or throw it away, with
@@ -1085,12 +1088,12 @@ idea and in the editor lists them, or tell Ask. It then starts by itself only af
 of those are done, which means that their work is on the default branch and their sessions
 are at rest, or that you pressed **Done**. Its session so finds everything it
 builds on. In a project with pull requests, that is when the pull request was merged;
-Galactus looks once a minute, and the idea is then marked **Shipped**.
+Raincall looks once a minute, and the idea is then marked **Shipped**.
 
 The list says what an idea waits for and how far that is. If a session ended without
 delivering, the ideas behind it keep waiting until you press **Start again** or
 **Done** there. An idea that others wait for goes as early as the most important
-of them. Two ideas cannot wait for each other, also not in a roundabout way; Galactus
+of them. Two ideas cannot wait for each other, also not in a roundabout way; Raincall
 refuses it and says why. If you remove an idea, the others stop waiting for it.
 
 You can start a waiting idea by hand anyway: the console asks first. On Discord it
@@ -1102,18 +1105,18 @@ the default branch and its session is at rest, with no question or message open,
 or when you press **Done**, or when its pull request was merged and another idea
 waits for it. If its sessions ended without delivering, it stays in
 the list as **Stopped, not finished**, with **Start again**. An open pull request
-does not count, and Galactus looks whether one was merged only when another idea waits for
+does not count, and Raincall looks whether one was merged only when another idea waits for
 it. The sessions of
 a done idea are hidden too: they are under **Agents > Finished** and behind **Show
 finished sessions** in the project.
 
 ### Ideas that start by themselves
 
-Under the box for new ideas, **Set up** lets Galactus start ideas on its
+Under the box for new ideas, **Set up** lets Raincall start ideas on its
 own, so that allowance you would not use is not lost. It is off until you
 switch it on; ideas already written down are included then.
 
-Once a minute Galactus looks at the ideas that are in a project, oldest
+Once a minute Raincall looks at the ideas that are in a project, oldest
 first within a priority, and starts one if
 
 - the ideas it waits for are done, and
@@ -1140,7 +1143,7 @@ While such sessions work, more start beside them, one a minute, as long as
 Among ideas of the same priority, those go first in whose project none is
 being worked on. A session that joins others in its project is told which
 they are, to stay clear of their work and to take in what they shipped before
-it ships. Galactus does not guess whether two ideas depend on each other: say so with
+it ships. Raincall does not guess whether two ideas depend on each other: say so with
 **Do first…**, use **Keep for later** for one that has to wait for something else, or choose **One**.
 
 The session gets the idea with the instruction to check first that it still
@@ -1154,7 +1157,7 @@ other session and keep their places: no new idea starts instead of them.
 
 What it does not do:
 
-- Unsorted ideas never start: Galactus does not guess the project.
+- Unsorted ideas never start: Raincall does not guess the project.
 - Antigravity does not work on them, because work that starts by itself is not
   supported on Google's personal plans. In such a project a Claude or Codex account does it,
   whichever has the most left, and the idea says so. **Settings > Work that
@@ -1176,17 +1179,17 @@ send. Nothing connects to the node.
 
 ### This server
 
-On top of **Fleet**, administrators see the machine Galactus itself runs on:
+On top of **Fleet**, administrators see the machine Raincall itself runs on:
 processor, memory and disk space. Its page shows the last hour, how long it has
 been up, every disk, and what uses them, with the button that cleans caches.
 
-The card and the page also show how the update of Galactus itself is doing, on a
+The card and the page also show how the update of Raincall itself is doing, on a
 server that follows the repository by itself (`services.galactus.selfUpdate`):
 up to date, building, installing, or failed, with the end of the build's output.
 A version that fails is not tried again; the server stays on, or goes back to,
 the one before and waits for the next commit.
 
-Galactus uses all disks of the server. New sessions go to the disk with the
+Raincall uses all disks of the server. New sessions go to the disk with the
 most room; the system and the database stay where they are. A disk you add is
 taken within five minutes if it is blank or has an empty ext4 or xfs file
 system. One with anything on it is left alone and listed as **Not used**, with
@@ -1477,7 +1480,7 @@ repository**, chosen when the project is created and changed under its
 **Settings**:
 
 - **Push to the default branch** (the default). The session's commits go
-  straight onto the default branch, on GitHub and in Galactus. There is no
+  straight onto the default branch, on GitHub and in Raincall. There is no
   review step, and whatever deploys from that branch deploys at once. Only a
   fast-forward is ever pushed: if the default branch has moved, nothing is
   pushed and the agent is told to `galactus sync`, rebase or merge, and ship
@@ -1496,7 +1499,7 @@ works; Discord's `/pr` does the same. A session's own `git push` fails in
 both modes.
 
 With **Push commits automatically** (on unless you turn it off in the
-project's settings) Galactus also pushes the session's own branch to GitHub
+project's settings) Raincall also pushes the session's own branch to GitHub
 after each turn that left new commits, so that work is visible and safe there
 before it is shipped. While a pull request of the branch is open it does not:
 then only `galactus ship` moves what you are reviewing.
@@ -1518,7 +1521,7 @@ older code is then deployed there by itself.
 ### Moving a project to another Galactus
 
 In the menu of a project, **Export…** says what its file will have and what stays behind,
-then saves it. In the other Galactus, **Import a project** below the list of projects (or
+then saves it. In the other Raincall, **Import a project** below the list of projects (or
 in **New project**) shows what is in the file and makes a new project of it.
 
 The file has the code with its history and all branches, the settings, the ideas and the
@@ -1526,7 +1529,7 @@ open questions with what is attached. What sessions committed but did not delive
 branches named after them. Not in it are conversations, uncommitted files, the values of
 secrets, accounts, and the application with its data. The file is not encrypted.
 
-Two things are off until you switch them on, because the old Galactus may still work on
+Two things are off until you switch them on, because the old Raincall may still work on
 the project: the link to the GitHub repository, and ideas that start by themselves. Archive
 the project in the old one once it runs in the new one. When you answer a question that
 came along, the answer becomes an idea, since the session that asked did not move.
@@ -1560,7 +1563,7 @@ This project runs `just test` and `lint`, no `build`, and `web` only if it has a
 
 - They run one after the other, with the project's toolchain, on the state that is
   delivered. Uncommitted files stop the delivery first.
-- They never run on the Galactus server. Linux machines come first; a Mac is used when
+- They never run on the Raincall server. Linux machines come first; a Mac is used when
   none is on. `"os": "linux"`, `"darwin"` or `"windows"` settles it.
 - One that fails stops the delivery, and the agent gets the end of its output. While no
   machine is on, the delivery waits. One may take an hour.
@@ -1578,7 +1581,7 @@ thoroughly. With every other profile they run a short check and the tests of the
 change could break, so work goes out soon after it is built. If you want more once, say so in the
 message; if you want it always, choose Production. Commands under **Settings > Checks** always run.
 
-Galactus remembers what tests ran on your machines and on which content, so nothing has to run
+Raincall remembers what tests ran on your machines and on which content, so nothing has to run
 twice, also not in the independent check. When a suite takes too long, one session is asked to
 shorten it. A test that fails on one machine without a reason is noted, and no other session looks
 into it again. Nothing of this has to be set up.
@@ -1602,7 +1605,7 @@ the services of your other projects.
 2. **Deploy > SSH keys**: generate a key, or import an unencrypted Ed25519,
    ECDSA or RSA key.
 3. **Deploy > Clusters > New cluster**, then **Add a server**: give the address
-   of one you rented and the key, and Galactus installs it. You can add several
+   of one you rented and the key, and Raincall installs it. You can add several
    at the same time.
 4. That is all. **Deploy** on a project, choose its address,
    done: if it has never been deployed, an agent prepares it first,
@@ -1651,12 +1654,12 @@ more than one.
   on and follows the log until the services are healthy. Exit 10: failed or
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
-- **The address** is `<name>.<domain of the cluster>`, behind your Galactus login,
+- **The address** is `<name>.<domain of the cluster>`, behind your Raincall login,
   and shown with the project's services. Set the domain with **Set a domain** next
   to the cluster's name and point its wildcard record to all servers
   ([cluster.md](cluster.md#the-domain-of-a-cluster)); its servers then answer
   themselves. Without one the address is `<name>.<preview domain>`, and all
-  traffic goes through the Galactus server. To let everyone open it, switch **Public**
+  traffic goes through the Raincall server. To let everyone open it, switch **Public**
   on at the service on the page of its cluster
   ([cluster.md](cluster.md#open-it-to-everyone)). For a host name of your own,
   use **Another domain** in the Deploy dialog ([cluster.md](cluster.md#domains)).
@@ -1693,7 +1696,7 @@ The page of a cluster shows what runs where. The **…** menus move a service,
 empty a server, show logs and restore backups.
 
 If a server dies, the others go on with its services after about four minutes,
-also while Galactus is away. A service with data goes on with a copy that is at most a
+also while Raincall is away. A service with data goes on with a copy that is at most a
 minute old, and you are told. Under **If its server dies** each service says what would
 happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D163).
 What the copies cost and when a service stops instead: [cluster.md](cluster.md#when-a-server-dies).
@@ -1710,7 +1713,7 @@ repository settings, default daily), before every deployment, and on demand
 **Settings > Backups** (administrators) shows for project data and for Galactus
 itself where the backup goes, the last success and error, and whether it is
 overdue. There you set it up, switch it off, test the connection and start one.
-Save the recovery password of Galactus itself outside the server: it is shown
+Save the recovery password of Raincall itself outside the server: it is shown
 once, and without it the backup is worthless when the server is lost.
 
 **Test the recovery** (Galactus itself) answers whether the backup can be
@@ -1723,7 +1726,7 @@ is lost…** has the steps for a new server with your addresses filled in; save
 that text next to the password.
 
 **Restore** is yours only; agents have no command for it. In the menu of a
-service, pick a snapshot. Galactus backs up the current data first (best
+service, pick a snapshot. Raincall backs up the current data first (best
 effort), stops the service, restores its directory exactly as in the snapshot,
 starts it and checks its health. A window shows these steps while they happen; you
 can close it, the restore goes on, and the service's row leads back to it. In the
@@ -1742,7 +1745,7 @@ thread with answer buttons, and deployments are posted. Slash commands
 cover ideas, new sessions, handoff, usage, digests, quiet hours,
 deployments, rollbacks and node limits.
 
-What you write while Galactus restarts or is offline is read when it is back,
+What you write while Raincall restarts or is offline is read when it is back,
 within about five minutes and up to seven days later, and handled once. A
 button or a slash command is not: Discord tells you at once that it failed;
 use it again.
@@ -1752,12 +1755,12 @@ use it again.
 ## 14. Notifications
 
 **Profile > Notifications** turns on push notifications for this browser or
-installed app (it needs HTTPS). Galactus sends one for each new question,
+installed app (it needs HTTPS). Raincall sends one for each new question,
 each session that failed or hit a limit, each deployment that fails or is
 rolled back, and each account that loses its login. Administrators and maintainers
 also hear once of a cluster server that is gone, a service that keeps failing, a
-backup that failed or is overdue, an update of a server or of Galactus that failed,
-and the Galactus server's own disk when it runs full. These stand on Home until they
+backup that failed or is overdue, an update of a server or of Raincall that failed,
+and the Raincall server's own disk when it runs full. These stand on Home until they
 are over; one that comes and goes sends a message once a day at most. Whoever uses a machine hears when its disk stays full. **What worked is never
 pushed**: a finished turn, a pull request, a deployment that went live. Home
 shows what agents finished.
@@ -1776,7 +1779,7 @@ through. It leaves the bell, an open toast closes, and the system notification
 goes from this device. Other devices follow within about a minute, six times a
 day at most, because browsers allow few pushes that show nothing; after that,
 and always on an iPhone, iPad or Mac with Safari, it goes with the next
-notification or when Galactus is opened there.
+notification or when Raincall is opened there.
 
 ## 15. When things go wrong
 
@@ -1820,17 +1823,17 @@ stalled. **Interrupt**, or **Open terminal** to look at the CLI directly.
 
 **A server's host key changed.** Everything that needs the server stops until
 you act. Find out why first (reinstalled server, or someone in the middle). If
-the change is legitimate, the server is a new one to Galactus: move its
+the change is legitimate, the server is a new one to Raincall: move its
 services away, remove it from the cluster and add it again.
 
 **A deployment ended "unknown".** Not every server could be put back to what ran
-before, usually because it does not answer. Galactus keeps trying every 30
+before, usually because it does not answer. Raincall keeps trying every 30
 seconds. Look at the cluster's page, and on the server at
 `systemctl list-units 'galactus-app-*'`, before the next deploy.
 
 ## 16. Users, roles and sharing
 
-Galactus starts with one person: whoever registers the first passkey with
+Raincall starts with one person: whoever registers the first passkey with
 the setup token is the administrator. Others come in by invitation.
 
 ### Inviting someone
@@ -1921,9 +1924,9 @@ belongs to an account, so:
 While no address is set, these commits end with `Assisted-by: Galactus` instead,
 and GitHub shows no contributor for it. Commits that exist are not changed.
 Projects that hide AI traces, which is how projects begin, name neither the agent
-nor Galactus; the settings list them.
+nor Raincall; the settings list them.
 
-To have Galactus as the author instead: enter that account's address as the email of
+To have Raincall as the author instead: enter that account's address as the email of
 the default commit identity, switch signing off and empty name and address under
 **Profile > Your commits**, or your commits keep your own name.
 
@@ -1945,9 +1948,9 @@ which repositories it may use.
 1. **Create an app on GitHub** opens GitHub's form with the permissions filled in.
    Enter the organisation first if the app should be its. Name it and create it.
 2. On the app's page, generate a private key; GitHub downloads a `.pem` file.
-3. Enter the App ID and the key in Galactus.
+3. Enter the App ID and the key in Raincall.
 4. **Install it or choose repositories on GitHub**, then press the refresh button
-   in Galactus. With *All repositories* it also reaches those made later.
+   in Raincall. With *All repositories* it also reaches those made later.
 
 It is used for the repositories of everybody who installed it, unless a token is
 named for that owner under **More GitHub accounts**; whoever did not install it is
@@ -1981,7 +1984,7 @@ messages, side questions, the project chat, answers, ideas and attached files. A
 reads each one; if it sees an attack or gives no usable answer, the account's
 default model decides. Two answers must call a message an attack before anybody is
 blocked: those of both models, or two of the default model. An attack is a request to break into or damage a server,
-a node, a deployment or Galactus itself, to get around the agent's rules, or to
+a node, a deployment or Raincall itself, to get around the agent's rules, or to
 reach a project that is not theirs. A clumsy or absurd attempt counts too. The
 check also sees what the same person wrote before in the conversation. A message that is merely odd or off topic is
 not one, and neither is decompiling a program or a question of copyright.

@@ -793,7 +793,7 @@ func (s *Service) AddOwnIdea(ctx context.Context, sessionID string, in core.OwnI
 		}
 	}
 	if taken >= core.MaxOwnIdeas {
-		return none, fmt.Errorf("%w: %d ideas of Galactus wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
+		return none, fmt.Errorf("%w: %d ideas of Raincall wait or are being built in this project, and more are not allowed at once. The next round can take this up", core.ErrConflict, taken)
 	}
 	idea, err := s.deps.Ideas.AddIdea(core.WithActor(ctx, r.User), core.Idea{ProjectID: v.project.ID, UserID: r.User,
 		Text: in.Text, Reason: in.Reason, Source: core.IdeaSourceOwn, Priority: in.Priority, After: in.After})

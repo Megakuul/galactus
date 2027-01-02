@@ -135,7 +135,7 @@ func (s *Service) reachOf(ctx context.Context, host, path, want string, a netip.
 	case err == nil && status == http.StatusOK && body == want:
 		return reach{here: true}
 	case err != nil && a.Is6() && (errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL)):
-		return reach{unknown: true, why: "the Galactus server has no IPv6 to check it with"}
+		return reach{unknown: true, why: "the Raincall server has no IPv6 to check it with"}
 	case errors.Is(err, errRedirects), errors.Is(err, errSentToHTTPS), errors.Is(err, errNotPublic):
 		return reach{why: lastCause(err).Error()}
 	case errors.Is(err, context.DeadlineExceeded):

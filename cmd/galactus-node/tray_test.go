@@ -36,12 +36,12 @@ func TestReadTray(t *testing.T) {
 		}
 	}
 	put(agent.Status{Connected: true})
-	check(yes, trayIdle, "Galactus: connected, no jobs", "Node: bench")
-	check(no, trayOff, "Galactus: not running", "Node: bench")
+	check(yes, trayIdle, "Raincall: connected, no jobs", "Node: bench")
+	check(no, trayOff, "Raincall: not running", "Node: bench")
 	put(agent.Status{Connected: true, Jobs: 2})
-	check(yes, trayBusy, "Galactus: 2 job(s) running", "Node: bench")
+	check(yes, trayBusy, "Raincall: 2 job(s) running", "Node: bench")
 	put(agent.Status{Connected: true, Limits: proto.Limits{Paused: true}})
-	check(yes, trayIdle, "Galactus: connected, paused", "Node: bench")
+	check(yes, trayIdle, "Raincall: connected, paused", "Node: bench")
 	put(agent.Status{LastError: "dial tcp:\nno route " + strings.Repeat("é", 200)})
 	v := readTray(dir, yes)
 	if v.State != trayOff || len(v.Lines) != 3 || len([]rune(v.Lines[1])) != trayMaxLine || strings.Contains(v.Lines[1], "\n") {

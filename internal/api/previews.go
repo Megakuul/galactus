@@ -80,7 +80,7 @@ func page(w http.ResponseWriter, status int, text string, links ...[2]string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	var b strings.Builder
-	b.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Galactus preview</title>\n")
+	b.WriteString("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Raincall preview</title>\n")
 	fmt.Fprintf(&b, "<p>%s</p>\n", html.EscapeString(text))
 	for _, l := range links {
 		fmt.Fprintf(&b, "<p><a href=\"%s\">%s</a></p>\n", html.EscapeString(l[0]), html.EscapeString(l[1]))
@@ -135,8 +135,8 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	if sess == nil {
-		page(w, http.StatusUnauthorized, "This preview needs your Galactus login.",
-			[2]string{self, "Continue to the preview"}, [2]string{"/", "Log in to Galactus"})
+		page(w, http.StatusUnauthorized, "This preview needs your Raincall login.",
+			[2]string{self, "Continue to the preview"}, [2]string{"/", "Log in to Raincall"})
 		return
 	}
 	if s.deps.Previews == nil || s.gate == nil {
@@ -154,7 +154,7 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 	// The same answer for a preview that is not the user's as for one that
 	// does not exist.
 	hidden := func() {
-		page(w, http.StatusNotFound, "There is no such preview, or it is not shared with you.", [2]string{"/", "Back to Galactus"})
+		page(w, http.StatusNotFound, "There is no such preview, or it is not shared with you.", [2]string{"/", "Back to Raincall"})
 	}
 	pv, err := s.deps.Previews.Get(r.Context(), id)
 	if err != nil || s.previewLevel(r.Context(), sess.user, pv) < access.Read {
@@ -165,7 +165,7 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 	if err != nil {
 		if errors.Is(err, core.ErrNotFound) {
 			page(w, http.StatusNotFound, "This preview does not exist any more. Its job has ended or it was removed.",
-				[2]string{"/", "Back to Galactus"})
+				[2]string{"/", "Back to Raincall"})
 			return
 		}
 		s.writeErr(w, r, err)

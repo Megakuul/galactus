@@ -145,7 +145,7 @@ export function mount(root, _params, ctx) {
       const overview = h('div', { class: 'ac-pool' });
       const groups = h('div', { class: 'ac-groups' });
       const none = !can('accounts.add') ? empty('accounts', 'No account is shared with you', 'Sessions run on a model account. Ask an administrator to share one with you.') : empty('accounts', 'No accounts yet',
-        'Galactus runs agents on your own subscriptions, not on API keys. Add one, log in once through its CLI, and new sessions go to the account with the most usage left.',
+        'Raincall runs agents on your own subscriptions, not on API keys. Add one, log in once through its CLI, and new sessions go to the account with the most usage left.',
         button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }));
       const verdict = h('p', { class: 'ac-verdict', role: 'status' });
       let said = '';
@@ -355,7 +355,7 @@ export function mount(root, _params, ctx) {
     const sizeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Plan size', sizeNote), sizeSel);
     const sizeHint = h('p', { class: 'ac-hint' });
     const freeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Keep free for me',
-      h('small', null, 'Galactus stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
+      h('small', null, 'Raincall stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
     const keepText = h('small');
     const keepState = h('small');
     const keepRow = h('label', { class: 'ac-keep' }, keep, h('span', null, 'Keep the 5-hour window running', keepText, keepState));
@@ -500,7 +500,7 @@ export function mount(root, _params, ctx) {
       const ws = windows.status;
       keepState.hidden = !ws;
       keepState.textContent = !ws ? ''
-        : ws.kind === 'started' ? `Galactus started the current window at ${fmtClock(ws.at)}.`
+        : ws.kind === 'started' ? `Raincall started the current window at ${fmtClock(ws.at)}.`
           : ws.kind === 'held' ? `The next window starts at ${fmtClock(ws.at)}, so that it does not reset together with another account's.`
             : ws.text;
       if (keep.input.checked !== !!a.keep_window && !keep.input.disabled) keep.input.checked = !!a.keep_window;
@@ -590,7 +590,7 @@ async function addAccount(ctx, preset) {
     body: [
       h('div', { class: 'ac-added' }, avatar(created.provider), h('div', { class: 'grow' },
         h('div', { class: 'ac-choice-name' }, created.label), h('div', { class: 'muted small' }, agentLabel(created.provider))), pill('Not logged in', 'warning')),
-      h('p', { class: 'muted' }, `One step is left: log in. Galactus opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). Its plan, models and usage are read from the CLI as soon as the login is done.`),
+      h('p', { class: 'muted' }, `One step is left: log in. Raincall opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). Its plan, models and usage are read from the CLI as soon as the login is done.`),
       trainingNote(created.provider, true),
     ],
     foot: [

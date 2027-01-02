@@ -35,7 +35,7 @@ const (
 	maxQuestionID = 64
 	// chatCutError is what a galactusd without the mark told the user; the
 	// question is still open then.
-	chatCutError = "Galactus was restarted while this was being answered. Ask again."
+	chatCutError = "Raincall was restarted while this was being answered. Ask again."
 	// unansweredMaxAge: questions such a galactusd left are answered when
 	// they are not older.
 	unansweredMaxAge = 3 * 24 * time.Hour
@@ -44,7 +44,7 @@ const (
 var (
 	errClosing = fmt.Errorf("session: galactusd is shutting down: %w", core.ErrRestarting)
 	// errChatCut ends the reporting of an answer the next galactusd writes.
-	errChatCut = fmt.Errorf("the answer follows when Galactus is back: %w", core.ErrRestarting)
+	errChatCut = fmt.Errorf("the answer follows when Raincall is back: %w", core.ErrRestarting)
 )
 
 // finish writes the answer and stores it. ctx names the user and does not end.
@@ -205,7 +205,7 @@ func (m *Manager) resumeChat(ctx context.Context, projectID, user string, rec ch
 	case !m.mayAsk(ctx, projectID):
 		give("You may not use this project any more.")
 	case rec.Pending.Tries >= maxChatTries:
-		give("Galactus crashed each time it worked on this answer, so it does not try again by itself. An administrator finds the cause in the log of the galactus service. Then ask again.")
+		give("Raincall crashed each time it worked on this answer, so it does not try again by itself. An administrator finds the cause in the log of the galactus service. Then ask again.")
 	default:
 		rec.Pending.Tries++
 		if rec, err = m.saveChat(ctx, projectID, user, rec); err != nil {

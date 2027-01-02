@@ -403,7 +403,7 @@ func (s *Service) runInstall(j *machineJob, m core.MachineInstall) {
 	defer j.log.Close()
 	var msg string
 	if j.resumed {
-		j.log.Printf("Galactus is back and follows the installation again")
+		j.log.Printf("Raincall is back and follows the installation again")
 	} else {
 		_ = s.putMachine(j, m)
 		s.publishInstalls()
@@ -522,9 +522,9 @@ func lostBecause(boot string) string {
 	why := "the installer was stopped or killed"
 	switch now := bootID(); {
 	case boot == "":
-		why = "Galactus restarted during the installation"
+		why = "Raincall restarted during the installation"
 	case now != "" && boot != now:
-		why = "the server that runs Galactus restarted or crashed during the installation"
+		why = "the server that runs Raincall restarted or crashed during the installation"
 	}
 	return why + ". The machine may be half installed"
 }

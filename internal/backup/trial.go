@@ -198,7 +198,7 @@ func (r *runner) readBackup(ctx context.Context, in io.Reader, t *core.BackupTri
 		}
 	}
 	if !database {
-		return &trialError{"the database is missing in this backup, so Galactus could not be set up from it"}
+		return &trialError{"the database is missing in this backup, so Raincall could not be set up from it"}
 	}
 	return nil
 }

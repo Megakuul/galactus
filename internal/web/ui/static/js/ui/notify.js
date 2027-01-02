@@ -37,7 +37,7 @@ export async function pushState() {
 }
 
 export async function enablePush() {
-  if (!pushSupported()) throw new Error('This browser does not support push notifications. On an iPhone, add Galactus to the home screen first.');
+  if (!pushSupported()) throw new Error('This browser does not support push notifications. On an iPhone, add Raincall to the home screen first.');
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in the browser settings.');
   const reg = await navigator.serviceWorker.ready;

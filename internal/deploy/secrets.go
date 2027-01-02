@@ -147,7 +147,7 @@ func checkSecret(name, value string) error {
 	case !envKeyRE.MatchString(name) || len(name) > 128:
 		return invalidf("%q is not the name of an environment variable, like STRIPE_KEY", name)
 	case setByGalactus(name):
-		return invalidf("%s is set by Galactus; choose another name", name)
+		return invalidf("%s is set by Raincall; choose another name", name)
 	case strings.TrimSpace(value) == "":
 		return invalidf("%s has no value", name)
 	case len(value) > maxSecret:

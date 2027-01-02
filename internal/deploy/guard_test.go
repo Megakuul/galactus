@@ -374,7 +374,7 @@ func TestGuardWithoutGalactus(t *testing.T) {
 	w := newAgentWorld(t, "a", "b", "c")
 	db, on := w.ready(t)
 	web, _ := w.at("web")
-	if l := w.lost("db"); l.NeedsGalactus || l.LossMinutes != readyLoss || !strings.Contains(l.Text, "works without Galactus") {
+	if l := w.lost("db"); l.NeedsGalactus || l.LossMinutes != readyLoss || !strings.Contains(l.Text, "works without Raincall") {
 		t.Errorf("%+v", l)
 	}
 	to := w.hostOf(w.lost("db").MachineID)
@@ -516,7 +516,7 @@ func TestGuardSilentForAMoment(t *testing.T) {
 func TestGuardOfTwo(t *testing.T) {
 	w := newAgentWorld(t, "a", "b")
 	db, on := w.ready(t)
-	if l := w.lost("db"); !l.NeedsGalactus || !strings.Contains(l.Text, "needs Galactus") {
+	if l := w.lost("db"); !l.NeedsGalactus || !strings.Contains(l.Text, "needs Raincall") {
 		t.Errorf("%+v", l)
 	}
 	// It goes on for longer than a lease, also while something else holds the

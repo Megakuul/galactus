@@ -34,7 +34,7 @@ export const notInstalled = (m) => m.state === 'failed' || m.state === 'interrup
 /** What a restart of Galactus waits for, as a sentence, or ''. */
 export function restartWaits(installs) {
   const names = installs.filter((m) => m.holds_restart).map((m) => m.name);
-  return names.length ? `Galactus was asked to restart. It waits until the installation of ${names.join(', ')} is over.` : '';
+  return names.length ? `Raincall was asked to restart. It waits until the installation of ${names.join(', ')} is over.` : '';
 }
 
 /** [text, tone] of an installation's state. */

@@ -49,7 +49,7 @@ func trayMenu(stateDir string, replaced func() bool) {
 		lines = append(lines, m)
 	}
 	systray.AddSeparator()
-	open := systray.AddMenuItem("Open Galactus", "Open the control panel in the browser")
+	open := systray.AddMenuItem("Open Raincall", "Open the control panel in the browser")
 	quit := systray.AddMenuItem(trayQuit, "Ends the running jobs and takes this node offline; it is back at the next start")
 
 	var shown trayView

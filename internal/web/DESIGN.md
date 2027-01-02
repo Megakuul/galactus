@@ -164,6 +164,10 @@ What they may not do:
 because they tell sessions apart). The markup is in `index.html`, the style in
 `css/presence.css`, the switch in `js/ui/presence.js`.
 
+**The name.** Whatever a person reads says Raincall: screens, messages of the server,
+notifications, Discord, the tray, installers. Commands, services, files and the
+co-author of commits are called galactus, and so is what only agents read.
+
 **Voice.** Short, plain and calm. An empty state says what is the case and what to do
 next. No puns, no frog noises, no first person.
 

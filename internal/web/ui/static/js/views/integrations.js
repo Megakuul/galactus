@@ -33,7 +33,7 @@ export function integrations(s) {
   const sec = section('Integrations', { id: 'integrations' });
   const body = h('div', { class: 'st-cards' });
   sec.append(
-    h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
+    h('p', { class: 'st-lead' }, 'What Raincall uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
     body);
 
   const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint)); };
@@ -94,7 +94,7 @@ function github(v, paint) {
   for (const el of [token, owner]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   if (remove) {
     remove.addEventListener('click', async () => {
-      const ok = await confirm({ title: 'Remove the GitHub token?', message: 'Galactus can no longer clone, push or open pull requests until a token is set again. Sessions keep running; their work stays on the server.', confirmLabel: 'Remove token', danger: true });
+      const ok = await confirm({ title: 'Remove the GitHub token?', message: 'Raincall can no longer clone, push or open pull requests until a token is set again. Sessions keep running; their work stays on the server.', confirmLabel: 'Remove token', danger: true });
       if (!ok) return;
       busy(remove, async () => {
         const res = await api.integrations.setGitHub({ token: '' });
@@ -109,12 +109,12 @@ function github(v, paint) {
     field('Personal access token', token, 'Stored on the server and never shown again. Leave empty to keep the current one.'),
     field('Owner of new repositories', owner, 'The user or organisation new repositories are created under. Defaults to the account of the token.'),
     note([
-      'Create a fine-grained personal access token with access to the repositories Galactus should work on, and these repository permissions:',
+      'Create a fine-grained personal access token with access to the repositories Raincall should work on, and these repository permissions:',
       h('ul', { class: 'st-perms' },
         h('li', null, h('strong', null, 'Contents'), ': read and write'),
         h('li', null, h('strong', null, 'Pull requests'), ': read and write'),
         h('li', null, h('strong', null, 'Metadata'), ': read'),
-        h('li', null, h('strong', null, 'Administration'), ': read and write, only if Galactus should create new repositories')),
+        h('li', null, h('strong', null, 'Administration'), ': read and write, only if Raincall should create new repositories')),
     ], { icon: 'key' }),
     err,
     h('div', { class: 'st-card-foot' }, remove, save),
@@ -161,7 +161,7 @@ function apps(v, paint) {
       body: [
         a ? null : [
           note([
-            'If you have no app yet: GitHub opens a form with everything Galactus needs filled in. Give the app a name and create it, then ',
+            'If you have no app yet: GitHub opens a form with everything Raincall needs filled in. Give the app a name and create it, then ',
             h('strong', null, 'generate a private key'), ' on its page. GitHub downloads it as a .pem file. If agents may change GitHub Actions, also give it the permission Workflows.',
           ], { icon: 'key' }),
           field('Owner of the new app', org, 'A private app can only be installed by the account that owns it. For several, make it public in its settings, or add one app for each.'),
@@ -218,7 +218,7 @@ function apps(v, paint) {
   return card('GitHub Apps', 'key', list.length ? pill(String(list.length), 'muted') : null,
     h('p', { class: 'card-sub' }, 'Instead of a personal access token, or beside one. An app belongs to no person, its access tokens last an hour, and you choose on GitHub which repositories it may use. It is used wherever it is installed. Pushes and pull requests then show the app as who made them.'),
     list.length ? h('div', { class: 'list boxed' }, list.map(row)) : null,
-    h('p', { class: 'st-foot' }, 'GitHub lets apps create repositories in organisations, not in personal accounts. For those Galactus uses the main token, or you create the repository yourself and link it.'),
+    h('p', { class: 'st-foot' }, 'GitHub lets apps create repositories in organisations, not in personal accounts. For those Raincall uses the main token, or you create the repository yourself and link it.'),
     h('div', { class: 'st-card-foot' }, button('Add app', { icon: 'plus', onclick: () => edit(null) })));
 }
 

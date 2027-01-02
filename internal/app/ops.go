@@ -138,7 +138,7 @@ func (a *App) untilClose(next http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = io.WriteString(w, `{"error":"Galactus is restarting","restarting":true}`+"\n")
+			_, _ = io.WriteString(w, `{"error":"Raincall is restarting","restarting":true}`+"\n")
 			return
 		}
 		next.ServeHTTP(w, r)

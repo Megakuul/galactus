@@ -65,7 +65,7 @@ func (p *pusher) forNode(n core.Node) *pushPayload {
 	p.saveDiskNotice(n.ID, d)
 	return &pushPayload{
 		Title:   "Disk of " + n.Name + " is full",
-		Body:    truncate(fmt.Sprintf("%s runs no jobs until there is room again. Removing what Galactus no longer needs there was not enough: free some space on the machine.", n.Name), maxPushBody),
+		Body:    truncate(fmt.Sprintf("%s runs no jobs until there is room again. Removing what Raincall no longer needs there was not enough: free some space on the machine.", n.Name), maxPushBody),
 		URL:     "/nodes/" + url.PathEscape(n.ID),
 		Tag:     "disk-" + n.ID,
 		Kind:    "node",

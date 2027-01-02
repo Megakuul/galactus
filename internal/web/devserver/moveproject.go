@@ -20,7 +20,7 @@ import (
 
 type movedProject struct {
 	Format     int             `json:"format"`
-	Galactus   string          `json:"galactus"`
+	Raincall   string          `json:"galactus"`
 	ExportedAt time.Time       `json:"exported_at"`
 	Project    core.Project    `json:"project"`
 	Branches   []string        `json:"branches"`
@@ -37,7 +37,7 @@ type movedIdea struct {
 func (s *server) moveProjectRoutes(api apiFunc, raw func(string, http.HandlerFunc)) {
 	gather := func(id string) (movedProject, core.ProjectExport) {
 		p := s.projects[id]
-		m := movedProject{Format: 1, Galactus: "demo", ExportedAt: time.Now().UTC(), Project: *p, Branches: []string{"main", "demo"}}
+		m := movedProject{Format: 1, Raincall: "demo", ExportedAt: time.Now().UTC(), Project: *p, Branches: []string{"main", "demo"}}
 		look := core.ProjectExport{Unsaved: []core.UnsavedSession{}, Secrets: []string{}, Clusters: []string{}}
 		for _, i := range sorted(s.ideas, func(a, b *core.Idea) bool { return a.CreatedAt.After(b.CreatedAt) }) {
 			if i.ProjectID == id {

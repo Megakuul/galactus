@@ -291,11 +291,11 @@ test('a sub-agent in the background works until its task has ended', () => {
   assert.equal(build([use, start, launched, ev(4, 'state', { state: 'limited' })]).agents().length, 0);
 });
 
-test('what Galactus writes to the agent is not shown as the words of the user', () => {
+test('what Raincall writes to the agent is not shown as the words of the user', () => {
   const tl = build([ev(1, 'user', { text: 'Build it', id: 'a', by: 'u' }), ev(2, 'user', { text: 'Galactus was restarted. The work goes on.\n\nBuild it', id: 'b', auto: true })]);
   assert.deepEqual(tl.items.map((i) => i.type), ['user', 'system']);
   assert.equal(tl.turns.length, 1);
-  assert.deepEqual(noteParts(tl.items[1].text), { title: 'Galactus was restarted', body: 'The work goes on.\n\nBuild it' });
+  assert.deepEqual(noteParts(tl.items[1].text), { title: 'Raincall was restarted', body: 'The work goes on.\n\nBuild it' });
   assert.deepEqual(noteParts('The user answered:\n\nyes'), { title: 'The user answered', body: 'yes' });
   assert.deepEqual(noteParts('See docs/STATUS.md now'), { title: 'See docs/STATUS.md now', body: '' });
 });

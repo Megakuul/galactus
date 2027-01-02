@@ -28,7 +28,7 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 
 ## The gaps, their reasons, and what does the job instead
 
-- **Side questions, with pictures and files, Antigravity** (CLI): The CLI cannot copy a conversation outside its own terminal. A new conversation reads Galactus's record of the session and answers from that.
+- **Side questions, with pictures and files, Antigravity** (CLI): The CLI cannot copy a conversation outside its own terminal. A new conversation reads Raincall's record of the session and answers from that.
 - **Text appears while it is written, Codex** (CLI): “codex exec” reports a message when it is finished. Each message, command and edit appears as soon as it is complete.
 - **Commands and sub-agents that go on after the turn, Codex** (CLI): The CLI runs one turn and ends, and what it started ends with it. The agent starts long work with “galactus run --detach”, which goes on by itself.
 - **Commands and sub-agents that go on after the turn, Antigravity** (CLI): The CLI runs one turn and ends, and what it started ends with it. The agent starts long work with “galactus run --detach”, which goes on by itself.
@@ -39,7 +39,7 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 - **Usage is read while a turn runs, so that “Keep free for me” can stop it, Antigravity** (provider): Requests nobody made are not supported on Google's personal plans, so it is read when a session starts and when a turn ends.
 - **A session at a long limit moves to another account by itself, Codex** (provider): OpenAI's terms forbid getting around rate limits. The session names an account that is free, and you move it with one press.
 - **A session at a long limit moves to another account by itself, Antigravity** (provider): Google has suspended accounts that were switched automatically. The session names an account that is free, and you move it with one press.
-- **The conversation comes along to another account, Antigravity** (not built yet): Whether the CLI opens a conversation of another account has not been tried; it takes two Google accounts. If it does not, a new conversation reads Galactus's record of the session.
+- **The conversation comes along to another account, Antigravity** (not built yet): Whether the CLI opens a conversation of another account has not been tried; it takes two Google accounts. If it does not, a new conversation reads Raincall's record of the session.
 - **Making pictures, Claude** (CLI): The CLI has no tool for it. Any session can have them made by a Codex account (“galactus imagine”), or goes on without.
 - **Making pictures, Codex** (provider): ChatGPT's free plan has no pictures in the CLI; the paid ones do. Pictures are only made on accounts with a paid plan.
 - **Making pictures, Antigravity** (left out by choice): Its CLI can, but the quota for pictures is small, and sessions kept asking about it. A Codex account makes them, or the session goes on without.

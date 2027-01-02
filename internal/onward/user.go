@@ -159,7 +159,7 @@ func find(r *record, ideaID string) (*own, error) {
 			return &r.Ideas[k], nil
 		}
 	}
-	return nil, fmt.Errorf("idea %s of Galactus: %w", ideaID, core.ErrNotFound)
+	return nil, fmt.Errorf("idea %s of Raincall: %w", ideaID, core.ErrNotFound)
 }
 
 func reason(why string) (string, error) {
@@ -286,7 +286,7 @@ func (s *Service) delivered(ctx context.Context, projectID string, v situation, 
 		if len(mine) > 0 {
 			branch = " Its session worked on the branch " + mine[0].Branch + "."
 		}
-		return "Galactus has no record of single commits; it was probably merged from a pull request." + branch + "\n", nil
+		return "Raincall has no record of single commits; it was probably merged from a pull request." + branch + "\n", nil
 	}
 	return b.String(), nil
 }

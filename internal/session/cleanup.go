@@ -452,7 +452,7 @@ func readPast(events []core.Event) past {
 		case d.Detail == interruptedDetail:
 			p.cut, p.intervened = "its last turn was interrupted", true
 		case strings.HasPrefix(d.Detail, shutdownDetail), strings.HasPrefix(d.Detail, crashDetail):
-			p.cut = "a restart of Galactus cut off its last turn"
+			p.cut = "a restart of Raincall cut off its last turn"
 		}
 	}
 	return p

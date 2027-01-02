@@ -299,7 +299,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			}
 			c.Waiting = s.goneLocked(c.MachineID) && !s.guardedLocked(guards[c.ID], c) && (c.Spec.Persistent || !s.answersLocked(v.Machines) || s.triedLocked(c))
 			if g := guards[c.ID]; c.Waiting && c.FailoverLossMinutes > 0 {
-				c.CopyProblem = cmp.Or(s.unarmed[c.ID], "the server died while Galactus was changing something there")
+				c.CopyProblem = cmp.Or(s.unarmed[c.ID], "the server died while Raincall was changing something there")
 				if g.live() && g.Owner == c.MachineID {
 					a := s.agents[g.Standby]
 					c.CopyProblem = cmp.Or(a.status.Services[c.ID].Why, "the server that has it does not say why")
@@ -375,7 +375,7 @@ func (s *Service) checkJoin(ctx context.Context, req core.ClusterJoin) error {
 	case req.Port < 0 || req.Port > 65535:
 		return invalidf("port %d is out of range", req.Port)
 	case req.User != "" && req.User != "root":
-		return invalidf("Galactus logs in to cluster machines as root")
+		return invalidf("Raincall logs in to cluster machines as root")
 	case !idRE.MatchString(req.KeyID):
 		return invalidf("choose an SSH key")
 	}

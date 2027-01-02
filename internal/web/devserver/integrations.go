@@ -132,7 +132,7 @@ func (s *server) integrationRoutes(api apiFunc) {
 		var in struct {
 			Name     string  `json:"name"`
 			Email    string  `json:"email"`
-			Galactus *string `json:"galactus_email"`
+			Raincall *string `json:"galactus_email"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -148,7 +148,7 @@ func (s *server) integrationRoutes(api apiFunc) {
 		case len(email) > 254 || !emailRe.MatchString(email):
 			return nil, invalid("email must be an address like name@example.org")
 		}
-		if g := in.Galactus; g != nil {
+		if g := in.Raincall; g != nil {
 			if *g = strings.TrimSpace(*g); *g != "" && (badIdentityText(*g) || len(*g) > 254 || !emailRe.MatchString(*g)) {
 				return nil, invalid("the address of Galactus's GitHub account must be one like name@example.org, or empty")
 			}

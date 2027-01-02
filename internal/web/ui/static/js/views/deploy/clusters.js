@@ -92,7 +92,7 @@ async function removeMachine(m) {
   const left = (clusterOf(m).leftovers || []).filter((v) => v.machine_id === m.id).map((v) => v.name);
   const ok = await confirm({
     title: `Remove ${m.name}?`,
-    message: 'Galactus forgets the server and stops routing to it. The server itself stays as it is; delete it at your provider to stop paying for it.',
+    message: 'Raincall forgets the server and stops routing to it. The server itself stays as it is; delete it at your provider to stop paying for it.',
     detail: h('div', { class: 'dp-form' }, left.length ? note(`It still has the data of removed services: ${left.join(', ')}. Afterwards only their backups are left.`, { tone: 'warning', icon: 'alert' }) : null, passkeyHint()),
     confirmLabel: 'Remove', danger: true, typed: m.name,
   });
@@ -107,7 +107,7 @@ function openAddMachine(cluster) {
     const start = () => {
       const install = button('Start', { icon: 'production', kind: 'primary', onclick: () => { close(); openMachineInstall(cluster.id); } });
       const card = h('div', { class: 'card enrol-opts' }, setting('Install a new server',
-        'A server you rented, with any Linux on it. Galactus logs in with an SSH key, shows what it would erase, installs NixOS and adds it. You can install several at the same time.', install));
+        'A server you rented, with any Linux on it. Raincall logs in with an SSH key, shows what it would erase, installs NixOS and adds it. You can install several at the same time.', install));
       mount(stage, card,
         h('div', { class: 'card enrol-opts' }, setting('It is a cluster machine already',
           'Installed with the install-cluster-machine command, or your own NixOS with the cluster-base module.', button('Add it', { icon: 'plus', onclick: join }))));
@@ -304,7 +304,7 @@ async function deleteLeftover(v) {
   const ok = await confirm({
     title: `Delete the data of ${v.name}?`,
     message: here ? `Everything ${v.name} of ${data.projectName(v.project_id)} has written is deleted from ${machineName(v)} for good. This cannot be undone.`
-      : `The server that had the data is not in the cluster any more. Galactus forgets that ${v.name} was here.`,
+      : `The server that had the data is not in the cluster any more. Raincall forgets that ${v.name} was here.`,
     detail: h('div', { class: 'dp-form' }, note('Its backups stay in the backup repository, but the console does not list them any more. A service of this name starts empty.', { tone: 'warning', icon: 'alert' }), passkeyHint()),
     confirmLabel: 'Delete for good', danger: true, typed: v.name,
   });
@@ -328,7 +328,7 @@ async function publish(v, on, input) {
   input.checked = !on; // until it is so
   if (on && !(await confirm({
     title: `Make ${v.name} public?`,
-    message: `Everyone on the internet can open ${host}, without a Galactus login. This also holds for whatever is deployed to ${v.name} later, until you switch it off.`,
+    message: `Everyone on the internet can open ${host}, without a Raincall login. This also holds for whatever is deployed to ${v.name} later, until you switch it off.`,
     detail: h('div', { class: 'dp-form' }, note('If the app has no login of its own, everything in it can be seen and used by everyone.', { tone: 'warning', icon: 'alert' }), passkeyHint()),
     confirmLabel: 'Make public',
   }))) return;
@@ -350,13 +350,13 @@ async function setFailover(v, input) {
     title: `Keep a copy of ${v.name} on a second server?`,
     message: `Its data is copied to another server all the time. If ${machineName(v)} dies, ${v.name} goes on there after about 4 minutes, without you.`,
     detail: h('div', { class: 'dp-form' }, note('What was written after the last copy is lost then, also if the server comes back. If the copy is older than you allow, it waits for you instead.', { tone: 'warning', icon: 'alert' }),
-      note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers go at once.', { icon: 'alert' }),
+      note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Raincall are away at the same time; with three, when two servers go at once.', { icon: 'alert' }),
       h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and about every 20 seconds, while its data changes, a short pause of the service: far below a second for files up to about a gigabyte. A service whose big files change all the time and would have to stand still for more than a second gets no copy; it says so here.'), passkeyHint()),
     confirmLabel: 'Keep a copy',
   } : {
     title: `Start ${v.name} from a backup by itself?`,
-    message: `If ${machineName(v)} does not answer for the time you chose, ${v.name} starts on another server with the data of its latest backup. Galactus has to be up for that.`,
-    detail: h('div', { class: 'dp-form' }, note('Everything written since that backup is lost, also if the server comes back later. If the server is only cut off from Galactus, both run until it is reached again.', { tone: 'warning', icon: 'alert' }),
+    message: `If ${machineName(v)} does not answer for the time you chose, ${v.name} starts on another server with the data of its latest backup. Raincall has to be up for that.`,
+    detail: h('div', { class: 'dp-form' }, note('Everything written since that backup is lost, also if the server comes back later. If the server is only cut off from Raincall, both run until it is reached again.', { tone: 'warning', icon: 'alert' }),
       h('p', { class: 'muted small' }, 'Frequent backups keep the loss small: Settings, Backups.'), passkeyHint()),
     confirmLabel: 'Start by itself',
   }))) return;
@@ -397,7 +397,7 @@ function serviceRow() {
     access.hidden = !v.url;
     open.input.checked = !!v.published;
     open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
-    mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
+    mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Raincall login')), open);
     const lost = ifLost(v);
     failover.hidden = !v.spec.persistent && !lost;
     const choice = failoverChoice(v);
@@ -507,7 +507,7 @@ function openDomain(cluster) {
     };
     return {
       body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true }, domainField,
-        h('p', { class: 'muted small' }, 'In the DNS, point the wildcard name ', h('span', { class: 'mono' }, `*.${cluster.domain || 'apps.example.org'}`), ' to all servers of the cluster. The records are listed under DNS records. The servers then answer for the projects themselves, and only ask Galactus whether somebody is logged in.'),
+        h('p', { class: 'muted small' }, 'In the DNS, point the wildcard name ', h('span', { class: 'mono' }, `*.${cluster.domain || 'apps.example.org'}`), ' to all servers of the cluster. The records are listed under DNS records. The servers then answer for the projects themselves, and only ask Raincall whether somebody is logged in.'),
         h('p', { class: 'muted small' }, preview
           ? `Each address opens once its certificate is there. Links under ${preview} lead to the new one from then on. Leave the field empty to go back.`
           : 'An address works once its certificate is there.'),
@@ -560,7 +560,7 @@ function clusterBlock(s, ctx, id) {
       { icon: 'trash', label: 'Delete', danger: true, disabled: c.machines.length > 0, hint: c.machines.length ? 'Remove its servers first' : '', run: () => removeCluster(c) },
     ], { title: c.name });
   } });
-  const none = empty('production', 'No servers yet', 'Galactus installs them, decides which service runs where, and moves services when a server is gone.',
+  const none = empty('production', 'No servers yet', 'Raincall installs them, decides which service runs where, and moves services when a server is gone.',
     button('Add a server', { icon: 'plus', kind: 'primary', onclick: add }), { compact: true });
   const machines = h('div', { class: 'grid wide-cards' });
   const projects = h('div', { class: 'grid wide-cards' });

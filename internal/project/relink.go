@@ -107,7 +107,7 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 			}
 		case p.GitHubRepo == "":
 			_, newest, _ := s.commitsBetween(ctx, fresh, "", "refs/heads/"+head)
-			err = fmt.Errorf("%w: %s has a history of its own (its newest commit is %q), and this project's code exists only here, so it is not replaced. Link an empty repository, without a README or licence, or let Galactus create a new one. To work on the code in %s, create a new project from it",
+			err = fmt.Errorf("%w: %s has a history of its own (its newest commit is %q), and this project's code exists only here, so it is not replaced. Link an empty repository, without a README or licence, or let Raincall create a new one. To work on the code in %s, create a new project from it",
 				core.ErrConflict, repo, newest, repo)
 		default:
 			err = s.replaceRepo(ctx, p, next, fresh)

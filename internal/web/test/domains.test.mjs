@@ -12,7 +12,7 @@ test('a service has its address, where it works meanwhile, and domains of its ow
   assert.deepEqual(domainsOf({ spec: {} }), []);
 });
 
-test('a domain of one\'s own shows its certificate once Galactus has it', () => {
+test('a domain of one\'s own shows its certificate once Raincall has it', () => {
   const v = (c) => ({ spec: { domains: ['shop.example.org'] }, domain_certificates: [{ domain: 'shop.example.org', ...c }] });
   assert.deepEqual(domainsOf(v({ state: 'waiting', error: 'no' }))[0].status, null, 'its server may have one');
   assert.equal(domainsOf(v({ state: 'valid', ends_at: '2027-01-01T00:00:00Z' }))[0].status[1], 'ok');

@@ -203,7 +203,7 @@ function galactusView(g, line) {
     case 'cancel':
       return { ...base, job: str(g.args[0]), title: `${g.sub} ${g.args[0] || ''}`.trim(), verb: g.sub === 'logs' ? 'Job logs' : 'Cancel job' };
     default:
-      return { ...base, title: `galactus ${g.sub}`, verb: 'Galactus' };
+      return { ...base, title: `galactus ${g.sub}`, verb: 'Raincall' };
   }
 }
 

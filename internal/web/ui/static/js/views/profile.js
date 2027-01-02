@@ -45,7 +45,7 @@ function passkeys(s) {
   const sec = section('Passkeys', { id: 'passkeys', actions: add });
   const logout = h('button', { class: 'btn btn-danger-quiet', type: 'button' }, icon('logout'), 'Log out');
   sec.append(
-    h('p', { class: 'st-lead' }, 'Passkeys are the only way into Galactus. Each one lives on a device or a security key and is unlocked with its fingerprint, face or PIN.'),
+    h('p', { class: 'st-lead' }, 'Passkeys are the only way into Raincall. Each one lives on a device or a security key and is unlocked with its fingerprint, face or PIN.'),
     list, hint,
     group(setting('Log out of this browser', 'Ends this login and stops push notifications to this device. Your passkeys stay.', logout)));
 
@@ -100,7 +100,7 @@ function passkeys(s) {
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
       return {
         body: [
-          h('p', { class: 'muted' }, 'The passkey is created on the device you are using now. To add another device, open Galactus on it, log in with a passkey you already have (a phone or password manager can lend one across devices), and add one there.'),
+          h('p', { class: 'muted' }, 'The passkey is created on the device you are using now. To add another device, open Raincall on it, log in with a passkey you already have (a phone or password manager can lend one across devices), and add one there.'),
           field('Name', name, 'Shown in the list, so you know which one to remove if a device is lost.'),
           h('p', { class: 'st-foot' }, 'You are first asked to confirm with a passkey you already have, unless you did so in the last few minutes.'),
           err,
@@ -187,15 +187,15 @@ function notifications(s) {
     action.hidden = st !== 'on' && st !== 'off';
     action.className = st === 'off' ? 'btn btn-sm btn-primary' : 'btn btn-sm';
     action.textContent = st === 'on' ? 'Turn off' : 'Turn on';
-    hint.textContent = st === 'on' ? 'Questions and trouble that Galactus cannot settle by itself reach this device even when Galactus is closed.'
-      : st === 'off' ? 'Get told when something needs you, even when Galactus is closed.'
-        : 'Notifications when Galactus is closed.';
+    hint.textContent = st === 'on' ? 'Questions and trouble that Raincall cannot settle by itself reach this device even when Raincall is closed.'
+      : st === 'off' ? 'Get told when something needs you, even when Raincall is closed.'
+        : 'Notifications when Raincall is closed.';
     let why = null;
     if (st === 'denied') why = note('Notifications are blocked for this site in the browser. Allow them in the site settings (the icon next to the address, or the system settings for an installed app), then reload this page.', { tone: 'warning', icon: 'alert' });
     if (st === 'unsupported') {
       why = !window.isSecureContext ? note('Push needs HTTPS. This page was not loaded over a secure connection.', { tone: 'warning', icon: 'lock' })
-        : isIOS() && !isStandalone() ? note('On an iPhone or iPad, push only works for apps on the Home Screen. Tap Share, then “Add to Home Screen”, open Galactus from its new icon and come back to this page.', { icon: 'info' })
-          : note('This browser does not support push notifications. In-app notifications still work while Galactus is open.', { icon: 'info' });
+        : isIOS() && !isStandalone() ? note('On an iPhone or iPad, push only works for apps on the Home Screen. Tap Share, then “Add to Home Screen”, open Raincall from its new icon and come back to this page.', { icon: 'info' })
+          : note('This browser does not support push notifications. In-app notifications still work while Raincall is open.', { icon: 'info' });
     }
     fill(explain, why);
     test.disabled = !('Notification' in window) || Notification.permission === 'denied';
@@ -217,7 +217,7 @@ function notifications(s) {
     const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
     if (perm !== 'granted') { await check(); throw new Error('Notifications are not allowed for this site, so nothing can be shown.'); }
     const reg = await within(navigator.serviceWorker.ready, 5000, 'The service worker is not running. Reload the page and try again.');
-    await reg.showNotification('Galactus test', {
+    await reg.showNotification('Raincall test', {
       body: 'This is how a notification looks on this device.',
       icon: new URL('../../icons/icon-192.png', import.meta.url).pathname,
       badge: new URL('../../icons/badge-96.png', import.meta.url).pathname,
@@ -240,11 +240,11 @@ function notifications(s) {
     group(push,
       setting('Test notification', 'Shows one locally, without going through the server.', test),
       setting('Notification centre', 'What happened recently, newest first.', button('Open', { icon: 'bell', size: 'sm', onclick: () => openNotifications() })),
-      setting('Show when something worked', 'Also tell about finished turns, shipped work, live deployments and saved changes while Galactus is open. Off, only questions, errors, warnings and notices; Home shows what agents finished. Push never tells about success.', success)),
+      setting('Show when something worked', 'Also tell about finished turns, shipped work, live deployments and saved changes while Raincall is open. Off, only questions, errors, warnings and notices; Home shows what agents finished. Push never tells about success.', success)),
     err, explain,
     h('div', { class: 'st-sub' }, h('span', { class: 'label' }, 'What to be told about')),
     group(kinds),
-    h('p', { class: 'st-foot' }, 'These switches are kept in this browser. They decide which events can pop up while Galactus is open and which pushes this device shows; a push for a muted kind arrives silently, because browsers insist on showing every push.'));
+    h('p', { class: 'st-foot' }, 'These switches are kept in this browser. They decide which events can pop up while Raincall is open and which pushes this device shows; a push for a muted kind arrives silently, because browsers insist on showing every push.'));
 
   paint('');
   check();

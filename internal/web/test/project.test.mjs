@@ -11,7 +11,7 @@ test('settingsOf keeps the editable fields only', () => {
   assert.deepEqual(settingsOf(null), { name: '', default_agent: '', account_id: '', ai_traces: '', audience: '', delivery: '', auto_push: '', stand_in: '', isolation: '' });
 });
 
-test('the address of Galactus says which projects never name it', () => {
+test('the address of Raincall says which projects never name it', () => {
   const p = (id, ai_traces, archived = false) => ({ id, ai_traces, archived });
   assert.equal(hiddenTracesNote([]), null);
   assert.equal(hiddenTracesNote([p('a', 'visible'), p('b', 'hidden', true)]), null);

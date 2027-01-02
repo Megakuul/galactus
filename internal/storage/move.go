@@ -73,7 +73,7 @@ func (d *Disks) Begin(ctx context.Context, path, to string, keep uint64) (_ *Mov
 		return nil, fmt.Errorf("%s is on that disk already", path)
 	}
 	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSymlink != 0 && d.target(path) == "" {
-		return nil, cmp.Or(err, fmt.Errorf("%s is a link that Galactus did not make", path))
+		return nil, cmp.Or(err, fmt.Errorf("%s is a link that Raincall did not make", path))
 	}
 	if to == "" && d.On(filepath.Dir(path)) != "" {
 		return nil, fmt.Errorf("%s was linked to another disk by hand, so what is in it stays there", filepath.Dir(path))

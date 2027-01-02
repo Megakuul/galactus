@@ -409,7 +409,7 @@ func TestMachineInstallInterrupted(t *testing.T) {
 	kvPutJSON(context.Background(), w.kv, nsMachines, m.ID, rec)
 	w.start()
 	got, log := endOf(t, w, m.ID)
-	if got.State != core.MachineInterrupted || !strings.Contains(got.Error, "runs Galactus restarted or crashed") || got.EndedAt.IsZero() || !strings.Contains(log, "INTERRUPTED: ") {
+	if got.State != core.MachineInterrupted || !strings.Contains(got.Error, "runs Raincall restarted or crashed") || got.EndedAt.IsZero() || !strings.Contains(log, "INTERRUPTED: ") {
 		t.Errorf("%+v\n%s", got, log)
 	}
 	os.Remove(prog) // ends the orphaned stand-in

@@ -153,7 +153,7 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			name = "Passkey"
 		}
 		writeJSON(w, 200, obj{"publicKey": obj{
-			"rp":               obj{"name": "Galactus (devserver)", "id": hostOnly(r.Host)},
+			"rp":               obj{"name": "Raincall (devserver)", "id": hostOnly(r.Host)},
 			"user":             obj{"name": "owner", "displayName": "Owner", "id": b64(randBytes(16))},
 			"challenge":        s.newRegistration(challenge{name: name, login: s.loginKey(r), invite: in.Invite, userName: in.UserName}),
 			"pubKeyCredParams": []obj{{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257}},
